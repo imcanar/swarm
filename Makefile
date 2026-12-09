@@ -1,4 +1,4 @@
-export JAVA_HOME ?= $(shell brew --prefix openjdk@21)
+export JAVA_HOME ?= $(shell mise where java)
 export ANDROID_HOME ?= /opt/homebrew/share/android-commandlinetools
 export ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/29.0.14206865
 export PATH := $(JAVA_HOME)/bin:$(HOME)/go/bin:$(PATH)
@@ -19,7 +19,7 @@ snapshot:
 # anacrolix/torrent: disable_libutp keeps its C++ uTP out (no libc++ in the APK);
 # -checklinkname=0 lets pion link to net internals on Android.
 android-aar: snapshot
-	rm -rf $(BUILDDIR) && mkdir -p $(BUILDDIR)
+	rm -rf $(BUILDDIR) && mkdir -p $(BUILDDIR) android/app/libs
 	rsync -a core/ $(BUILDDIR)/core/
 	cd $(BUILDDIR)/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
 
