@@ -65,6 +65,7 @@ func webViewOpener(dataDir string) windowOpener {
 			w.Bind("cpWatch", h.watch)
 			w.Bind("cpDownload", h.download)
 			w.Bind("cpLicenses", h.licenses)
+			w.Bind("cpSource", h.source)
 			w.Bind("cpForget", h.forget)
 			w.Bind("cpSetVpn", h.setVpn)
 			w.Bind("cpSetEngine", h.setEngine)

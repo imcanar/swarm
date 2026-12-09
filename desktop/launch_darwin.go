@@ -31,6 +31,8 @@ func goLauncherMessage(fn, arg *C.char) *C.char {
 		h.download()
 	case "licenses":
 		h.licenses()
+	case "source":
+		h.source()
 	case "forget":
 		h.forget(C.GoString(arg))
 	case "setVpn":

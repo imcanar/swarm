@@ -170,7 +170,7 @@ func app() int {
 			saveVpn(data, mode)
 			mobile.SetVpn(mode, data)
 		}
-		launch = makeLaunch(open, view, download, func() { openInBrowser(notices) }, forget, setVpn,
+		launch = makeLaunch(open, view, download, func() { openInBrowser(notices) }, func() { openInBrowser(repoURL) }, forget, setVpn,
 			func(mode string) string { return engine.set(mode == "on") },
 			func(req string) string { return listsReply(data, req) },
 			func(kv string) {

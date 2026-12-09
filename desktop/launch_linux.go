@@ -52,6 +52,7 @@ window.cpAsk = (fn, arg) => new Promise(r => { window._cpQueue.push(r); cpPost(f
 window.cpWatch = t => cpAsk('watch', t);
 window.cpDownload = () => cpPost('download', '');
 window.cpLicenses = () => cpPost('licenses', '');
+window.cpSource = () => cpPost('source', '');
 window.cpForget = id => cpPost('forget', id);
 window.cpSetVpn = m => cpPost('setVpn', m);
 window.cpSetEngine = m => cpAsk('setEngine', m);
@@ -165,6 +166,8 @@ var messageCallback = purego.NewCallback(func(manager, result, data uintptr) uin
 		h.download()
 	case "licenses":
 		h.licenses()
+	case "source":
+		h.source()
 	case "forget":
 		h.forget(msg.Arg)
 	case "setVpn":

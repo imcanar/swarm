@@ -132,4 +132,5 @@
     <string name="backup_failed">No se ha podido hacer la copia.</string>
     <string name="backup_bad">Ese archivo no es una copia de Swarm ni de CanalPeer.</string>
     <string name="backup_done">Hecho: %1$d listas añadidas, %2$d juntadas con las tuyas, %3$d canales nuevos.</string>
+    <string name="source_code">El código de Swarm en GitHub</string>
 </resources>

@@ -13,6 +13,7 @@ static NSString *const bridge =
 	@"window.cpWatch = t => cpAsk('watch', t);"
 	@"window.cpDownload = () => webkit.messageHandlers.cp.postMessage({fn: 'download', arg: ''});"
 	@"window.cpLicenses = () => webkit.messageHandlers.cp.postMessage({fn: 'licenses', arg: ''});"
+	@"window.cpSource = () => webkit.messageHandlers.cp.postMessage({fn: 'source', arg: ''});"
 	@"window.cpForget = id => webkit.messageHandlers.cp.postMessage({fn: 'forget', arg: id});"
 	@"window.cpSetVpn = m => webkit.messageHandlers.cp.postMessage({fn: 'setVpn', arg: m});"
 	@"window.cpSetEngine = m => cpAsk('setEngine', m);"

@@ -134,4 +134,5 @@
     <string name="backup_failed">The backup could not be made.</string>
     <string name="backup_bad">That file is not a Swarm or CanalPeer backup.</string>
     <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
+    <string name="source_code">Swarm\'s code on GitHub</string>
 </resources>
