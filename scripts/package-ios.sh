@@ -5,7 +5,8 @@
 #   package-ios.sh release  -> dist/CanalPeer-<v>-ios.ipa, privacy-checked
 #   package-ios.sh publish  -> upload that .ipa to the canalpeer bucket
 set -euo pipefail
-shopt -s inherit_errexit # failures inside $(...) stop the script too
+# Failures inside $(...) stop the script too (bash 4.4+; macOS's bash 3.2 lacks it).
+shopt -s inherit_errexit 2>/dev/null || true
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat ios/VERSION)

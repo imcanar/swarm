@@ -11,6 +11,8 @@ extension Color {
     static let accent = Color(hex: 0x5fb8a0)
     static let onAccent = Color(hex: 0x0b1512)
     static let err = Color(hex: 0xe5677f)
+    static let tile = Color(hex: 0x1f242c) // behind a logo
+    static let on = Color(hex: 0x4cc38a) // a channel someone broadcasts now
 
     init(hex: UInt32) {
         self.init(red: Double(hex >> 16 & 0xff) / 255, green: Double(hex >> 8 & 0xff) / 255, blue: Double(hex & 0xff) / 255)

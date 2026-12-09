@@ -15,7 +15,7 @@ struct CanalPeerApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { HomeView() }
+        WindowGroup { RootView() }
     }
 }
 

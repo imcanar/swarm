@@ -1,17 +1,69 @@
 import Mobile
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Launcher screen, as Android's: paste an id when there is no link to tap,
-/// or pick one of the channels this device played.
+/// The app: its tabs, the player over them, and links opened from elsewhere.
+struct RootView: View {
+    @StateObject private var app = AppModel()
+    @State private var tab = Tab.lists
+    @State private var notes: String?
+
+    enum Tab { case lists, watch, settings }
+
+    var body: some View {
+        TabView(selection: $tab) {
+            ListsView()
+                .tabItem { Label(t("lists_tab"), systemImage: "list.bullet.rectangle") }
+                .tag(Tab.lists)
+            HomeView()
+                .tabItem { Label(t("watch_tab"), systemImage: "play.circle") }
+                .tag(Tab.watch)
+            SettingsTab()
+                .tabItem { Label(t("settings"), systemImage: "gearshape") }
+                .tag(Tab.settings)
+        }
+        .tint(.accent)
+        .toolbarBackground(Color.panel, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(.dark, for: .tabBar)
+        .environmentObject(app)
+        .overlay(alignment: .bottom) {
+            if let toast = app.toast {
+                Text(toast).font(.outfit(.callout)).foregroundStyle(Color.text).multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.panel, in: Capsule())
+                    .overlay(Capsule().stroke(Color.line, lineWidth: 1))
+                    .padding(.horizontal, 24).padding(.bottom, 72)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: app.toast)
+        .fullScreenCover(item: Binding(get: { app.playing.map(Channel.init) }, set: { app.playing = $0?.id })) { ch in
+            PlayerScreen(id: ch.id).environmentObject(app)
+        }
+        .onOpenURL { url in
+            if let id = normalize(url.absoluteString) { app.playing = id }
+        }
+        .alert(t("whats_new", appVersion), isPresented: Binding(get: { notes != nil }, set: { if !$0 { notes = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(notes ?? "")
+        }
+        // Without lists yet, the tab to paste a link in comes first.
+        .onAppear { if app.lists.isEmpty { tab = .watch } }
+        .task { notes = notesToShow() }
+    }
+}
+
+/// The Watch tab, as Android's launcher: paste an id when there is no link to
+/// tap, or pick one of the channels this device played.
 struct HomeView: View {
-    @State private var playing: String?
+    @EnvironmentObject private var app: AppModel
     @State private var input = ""
     @State private var bad = false
     @State private var update: Update?
     @State private var recent: [Recent] = []
-    @State private var settings = false
-    @State private var notes: String?
-    @State private var copied = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -19,7 +71,7 @@ struct HomeView: View {
             Color.bg.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 0) {
-                    Image("Mark").resizable().frame(width: 96, height: 96).accessibilityHidden(true)
+                    Image("Mark").resizable().frame(width: 88, height: 88).accessibilityHidden(true)
                         .padding(.top, 32)
                     Wordmark().padding(.bottom, 8)
                     Text(t("tagline")).font(.outfit(.subheadline)).foregroundStyle(Color.muted)
@@ -38,7 +90,7 @@ struct HomeView: View {
                         Text(t("version", appVersion)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
                             .padding(.top, 20)
                     }
-                    .frame(maxWidth: 420)
+                    .frame(maxWidth: 520)
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity)
@@ -46,62 +98,42 @@ struct HomeView: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .onTapGesture { focused = false }
-        .overlay(alignment: .topTrailing) {
-            Button { settings = true } label: {
-                Image(systemName: "gearshape").font(.system(size: 22)).frame(width: 56, height: 56)
-            }
-            .foregroundStyle(Color.muted)
-            .accessibilityLabel(t("settings"))
-        }
-        .overlay(alignment: .bottom) {
-            if copied {
-                Text(t("recent_copied")).font(.outfit(.callout)).foregroundStyle(Color.text)
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.panel, in: Capsule())
-                    .overlay(Capsule().stroke(Color.line, lineWidth: 1))
-                    .padding(.bottom, 24)
-            }
-        }
-        .sheet(isPresented: $settings) {
-            SettingsView(inUse: MobileVpnInUse()) { MobileSetVpn($0, dataDir) }
-        }
-        .alert(t("whats_new", appVersion), isPresented: Binding(get: { notes != nil }, set: { if !$0 { notes = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(notes ?? "")
-        }
-        .onOpenURL { url in
-            if let id = normalize(url.absoluteString) { playing = id }
-        }
         // The player may have just added a channel to the list.
-        .fullScreenCover(item: Binding(get: { playing.map(Channel.init) }, set: { playing = $0?.id }),
-                         onDismiss: { recent = recents() }) { ch in
-            PlayerScreen(id: ch.id)
-        }
+        .onChange(of: app.playing) { if $0 == nil { recent = recents() } }
         // Only here, never in the middle of a channel.
         .task {
             recent = recents()
-            notes = notesToShow()
             update = await newerVersion()
         }
     }
 
     @ViewBuilder private var form: some View {
-        TextField("", text: $input, prompt: Text(t("input_hint")).foregroundColor(.muted))
-            .font(.outfit(.body))
-            .foregroundStyle(Color.text)
-            .tint(.accent)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            .submitLabel(.go)
-            .focused($focused)
-            .onSubmit(watch)
-            .onChange(of: input) { _ in bad = false }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 48)
-            .background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .stroke(bad ? Color.err : focused ? Color.accent : Color.line, lineWidth: 1))
+        HStack(spacing: 8) {
+            TextField("", text: $input, prompt: Text(t("input_hint")).foregroundColor(.muted))
+                .font(.outfit(.body))
+                .foregroundStyle(Color.text)
+                .tint(.accent)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.go)
+                .focused($focused)
+                .onSubmit(watch)
+                .onChange(of: input) { _ in bad = false }
+            if input.isEmpty {
+                Button {
+                    input = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                } label: {
+                    Image(systemName: "doc.on.clipboard").frame(width: 40, height: 44)
+                }
+                .foregroundStyle(Color.muted)
+                .accessibilityLabel(t("paste"))
+            }
+        }
+        .padding(.leading, 14)
+        .frame(minHeight: 48)
+        .background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(bad ? Color.err : focused ? Color.accent : Color.line, lineWidth: 1))
         if bad {
             Text(t("err_bad_input")).font(.outfit(.footnote)).foregroundStyle(Color.err)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -109,25 +141,30 @@ struct HomeView: View {
         Button(t("watch"), action: watch).buttonStyle(AccentButton())
     }
 
-    // The channels this device played, under Watch. A long press copies the
-    // whole link, to paste elsewhere (another device, a chat).
+    // The channels this device played, under Watch. A long press offers to
+    // save one to a list, star it or copy its link.
     @ViewBuilder private var recentList: some View {
         Text(t("recent")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20)
         ForEach(recent) { e in
+            let ch = ListChannel(id: e.id, name: e.name)
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(e.name.isEmpty ? t("recent_unnamed", shortId(e.id)) : e.name)
-                        .font(.outfit(.body)).foregroundStyle(Color.text).lineLimit(1)
+                    Text(ch.title).font(.outfit(.body)).foregroundStyle(Color.text).lineLimit(1)
                     Text(agoText(e.at) + " · " + shortId(e.id))
                         .font(.outfit(.footnote)).foregroundStyle(Color.muted).lineLimit(1)
                 }
                 Spacer(minLength: 8)
+                Button { Task { await app.toggleFav(ch) } } label: {
+                    Image(systemName: app.isFav(e.id) ? "star.fill" : "star").frame(width: 44, height: 56)
+                }
+                .foregroundStyle(app.isFav(e.id) ? Color.accent : Color.muted)
+                .accessibilityLabel(t(app.isFav(e.id) ? "fav_remove" : "fav_add"))
                 Button {
                     MobileForget(dataDir, e.id)
                     recent = recents()
                 } label: {
-                    Image(systemName: "xmark").frame(width: 48, height: 56)
+                    Image(systemName: "xmark").frame(width: 44, height: 56)
                 }
                 .foregroundStyle(Color.muted)
                 .accessibilityLabel(t("recent_remove"))
@@ -136,14 +173,19 @@ struct HomeView: View {
             .frame(minHeight: 56)
             .background(Color.panel, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
-            .onTapGesture { playing = e.id }
-            .onLongPressGesture {
-                UIPasteboard.general.string = "acestream://\(e.id)"
-                copied = true
-                Task {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    copied = false
+            .onTapGesture { app.playing = e.id }
+            .contextMenu {
+                ForEach(Array(app.lists.enumerated()), id: \.offset) { i, l in
+                    if !l.isFav {
+                        Button { Task { await app.add(ch, to: i) } } label: {
+                            Label(t("save_to", l.name), systemImage: "plus")
+                        }
+                    }
                 }
+                Button {
+                    UIPasteboard.general.string = aceLink(e.id)
+                    app.say(t("recent_copied"))
+                } label: { Label(t("copy_link"), systemImage: "link") }
             }
             .accessibilityAddTraits(.isButton)
         }
@@ -153,8 +195,69 @@ struct HomeView: View {
         guard let id = normalize(input) else { bad = true; return }
         bad = false
         focused = false
-        playing = id
+        app.playing = id
     }
+}
+
+/// The Settings tab: the VPN, the backup of the lists, and what this app is.
+struct SettingsTab: View {
+    @EnvironmentObject private var app: AppModel
+    @State private var exported: ShareFile?
+    @State private var picking = false
+    @State private var backupNote: String?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.bg.ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    SettingsView(inUse: MobileVpnInUse()) { MobileSetVpn($0, dataDir) }
+                    backup.padding(.horizontal, 24)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
+                        Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        Text(t("version", appVersion)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                    }
+                    .padding(.horizontal, 24)
+                }
+                .frame(maxWidth: 560, alignment: .leading)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .sheet(item: $exported) { ShareSheet(items: [$0.url]) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText, .data]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { return backupNote = t("backup_bad") }
+            let text = String(decoding: data, as: UTF8.self)
+            Task { backupNote = await app.restoreBackup(text) }
+        }
+    }
+
+    // Every list in one file, to take them to another device (or back).
+    private var backup: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("backup_title")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
+            HStack(spacing: 12) {
+                Button {
+                    Task {
+                        if let url = await app.exportBackup() { exported = ShareFile(url: url) } else { backupNote = t("backup_failed") }
+                    }
+                } label: { Label(t("backup_export"), systemImage: "square.and.arrow.up") }
+                    .buttonStyle(AccentButton())
+                Button { picking = true } label: { Label(t("backup_import"), systemImage: "square.and.arrow.down") }
+                    .buttonStyle(AccentButton())
+            }
+            Text(backupNote ?? t("backup_help")).font(.outfit(.footnote))
+                .foregroundStyle(backupNote == nil ? Color.muted : Color.accent)
+        }
+    }
+}
+
+struct ShareFile: Identifiable {
+    let url: URL
+    var id: URL { url }
 }
 
 /// One channel this device played, as the core lists them (MobileHistory).
@@ -219,7 +322,7 @@ struct SettingsView: View {
 
 /// What changed in this version, from the core's changelog, once after each
 /// update and never on a fresh install; nil for nothing to show.
-private func notesToShow() -> String? {
+func notesToShow() -> String? {
     let seen = UserDefaults.standard.string(forKey: "notes_seen")
     UserDefaults.standard.set(appVersion, forKey: "notes_seen")
     guard let seen, seen != appVersion else { return nil }
