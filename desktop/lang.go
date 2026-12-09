@@ -22,6 +22,7 @@ var (
 	txtWillInstall     = "Swarm %s will be installed when you close the app."
 	txtCannotPrepare   = "Swarm could not prepare its player."
 	txtCannotStart     = "Swarm could not start its player."
+	txtOpenLinks       = "Open acestream:// links with Swarm?"
 )
 
 // langOf reads a locale name ("es_ES.UTF-8", "es-419", "en-US") as the
@@ -73,4 +74,5 @@ func useLanguage(lang string) {
 	txtWillInstall = "Swarm %s se instalará cuando cierres la app."
 	txtCannotPrepare = "Swarm no ha podido preparar su reproductor."
 	txtCannotStart = "Swarm no ha podido iniciar su reproductor."
+	txtOpenLinks = "¿Abrir los enlaces acestream:// con Swarm?"
 }

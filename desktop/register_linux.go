@@ -58,7 +58,7 @@ func ensureRegistered(exe, dataDir string) {
 	case regNothing:
 		return
 	case regAsk:
-		yes, asked := askYesNo("Open acestream:// links with Swarm?")
+		yes, asked := askYesNo(txtOpenLinks)
 		if !asked {
 			return // no way to ask here: leave the other app, ask next time
 		}
