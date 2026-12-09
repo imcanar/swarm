@@ -26,7 +26,7 @@ var controlsLua []byte
 // The controls over the video are our script (controls.lua); mpv's own are off.
 func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 	args := []string{
-		"--idle=yes", "--force-window=yes", "--title=CanalPeer", "--keep-open=yes",
+		"--idle=yes", "--force-window=yes", "--title=Swarm", "--keep-open=yes",
 		"--no-input-default-bindings", "--input-conf=" + inputConfPath,
 		"--input-ipc-server=" + ipcPath,
 		"--network-timeout=300", "--stream-lavf-o=reconnect=1,reconnect_streamed=1",
@@ -36,10 +36,10 @@ func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 		"--osc=no",
 	}
 	if runtime.GOOS == "linux" {
-		// The desktop matches the window to canalpeer.desktop: our name and icon.
+		// The desktop matches the window to swarm.desktop: our name and icon.
 		// --gpu-sw: without GPU drivers (a VM, a bare install) mpv 0.41 rejects
 		// Mesa's software renderer, falls back to X11 and aborts on an assertion.
-		args = append(args, "--x11-name=canalpeer", "--wayland-app-id=canalpeer", "--gpu-sw=yes")
+		args = append(args, "--x11-name=swarm", "--wayland-app-id=swarm", "--gpu-sw=yes")
 	}
 	if controlsPath != "" {
 		args = append(args, "--script="+controlsPath)

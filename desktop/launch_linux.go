@@ -196,8 +196,8 @@ func webViewOpener(string) windowOpener {
 			bg := [4]float64{0x0f / 255.0, 0x11 / 255.0, 0x15 / 255.0, 1} // no white flash before the page
 			gtk.webViewBackground(v, &bg)
 			w := gtk.windowNew(0)
-			gtk.windowSetTitle(w, "CanalPeer")
-			gtk.windowSetIconName(w, "canalpeer")
+			gtk.windowSetTitle(w, "Swarm")
+			gtk.windowSetIconName(w, "swarm")
 			gtk.windowSetSize(w, launcherWidth, launcherHeight)
 			gtk.windowSetPosition(w, 1) // centre
 			gtk.containerAdd(w, v)

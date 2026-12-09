@@ -20,7 +20,7 @@ func registrationDecision(current, ourExe string, saved *bool) regAction {
 		return regRegister
 	case strings.EqualFold(exe, ourExe):
 		return regNothing
-	case strings.EqualFold(exe[strings.LastIndexAny(exe, `\/`)+1:], "CanalPeer.exe"):
+	case strings.EqualFold(exe[strings.LastIndexAny(exe, `\/`)+1:], "Swarm.exe"):
 		return regRegister // our own app from an older folder: follow the move
 	case saved != nil && *saved:
 		return regRegister

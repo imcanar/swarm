@@ -55,7 +55,7 @@ func webViewOpener(dataDir string) windowOpener {
 				DataPath:  filepath.Join(dataDir, "webview2"),
 				AutoFocus: true,
 				WindowOptions: webview2.WindowOptions{
-					Title: "CanalPeer", Width: width, Height: height, IconId: 1, Center: true,
+					Title: "Swarm", Width: width, Height: height, IconId: 1, Center: true,
 				},
 			})
 			ready <- w

@@ -126,7 +126,7 @@ func TestEventsCloseWhenMpvGoes(t *testing.T) {
 func TestMpvArgsNeverTimeOutOnLoopback(t *testing.T) {
 	args := strings.Join(mpvArgs("/tmp/x.sock", "/tmp/input.conf", "/tmp/controls.lua"), " ")
 	for _, want := range []string{"--network-timeout=300", "reconnect=1", "reconnect_streamed=1",
-		"--input-ipc-server=/tmp/x.sock", "--input-conf=/tmp/input.conf", "--no-input-default-bindings", "--title=CanalPeer"} {
+		"--input-ipc-server=/tmp/x.sock", "--input-conf=/tmp/input.conf", "--no-input-default-bindings", "--title=Swarm"} {
 		if !strings.Contains(args, want) {
 			t.Errorf("missing %s in %s", want, args)
 		}

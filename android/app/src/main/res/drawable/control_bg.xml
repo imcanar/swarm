@@ -10,7 +10,7 @@
     </item>
     <item>
         <shape android:shape="oval">
-            <solid android:color="#660f1115" />
+            <solid android:color="#660e0f13" />
         </shape>
     </item>
 </selector>

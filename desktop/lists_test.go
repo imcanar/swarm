@@ -66,7 +66,7 @@ func TestWriteBackup(t *testing.T) {
 	now := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	a, err := writeBackup(dir, folder, now)
 	b, err2 := writeBackup(dir, folder, now)
-	if err != nil || err2 != nil || filepath.Base(a) != "canalpeer-lists-2026-12-09.json" || filepath.Base(b) != "canalpeer-lists-2026-12-09-2.json" {
+	if err != nil || err2 != nil || filepath.Base(a) != "swarm-lists-2026-12-09.json" || filepath.Base(b) != "swarm-lists-2026-12-09-2.json" {
 		t.Fatalf("%s %v, %s %v", a, err, b, err2)
 	}
 	text, _ := os.ReadFile(a)

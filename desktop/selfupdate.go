@@ -22,14 +22,14 @@ import (
 
 // stageUpdate extracts a release (a zip, a tar.gz on Linux) into dest and
 // returns what replaces the installed app: dest itself on Windows,
-// dest/CanalPeer.app on macOS, dest/CanalPeer on Linux.
+// dest/Swarm.app on macOS, dest/Swarm on Linux.
 func stageUpdate(archive, dest, goos string) (string, error) {
 	if goos == "linux" {
 		if err := extractTarGz(archive, dest); err != nil {
 			return "", err
 		}
-		root := filepath.Join(dest, "CanalPeer")
-		if _, err := os.Stat(filepath.Join(root, "canalpeer")); err != nil {
+		root := filepath.Join(dest, "Swarm")
+		if _, err := os.Stat(filepath.Join(root, "swarm")); err != nil {
 			return "", errors.New("update is missing the app")
 		}
 		return root, nil
@@ -53,10 +53,10 @@ func stageUpdate(archive, dest, goos string) (string, error) {
 			return "", err
 		}
 	}
-	root, want := dest, filepath.Join(dest, "CanalPeer.exe")
+	root, want := dest, filepath.Join(dest, "Swarm.exe")
 	if goos == "darwin" {
-		root = filepath.Join(dest, "CanalPeer.app")
-		want = filepath.Join(root, "Contents", "MacOS", "canalpeer")
+		root = filepath.Join(dest, "Swarm.app")
+		want = filepath.Join(root, "Contents", "MacOS", "swarm")
 	}
 	if _, err := os.Stat(want); err != nil {
 		return "", errors.New("update is missing the app")
@@ -158,9 +158,9 @@ func extract(f *zip.File, path string) error {
 // exeName is the app's executable inside its install folder (Windows, Linux).
 func exeName(goos string) string {
 	if goos == "windows" {
-		return "CanalPeer.exe"
+		return "Swarm.exe"
 	}
-	return "canalpeer"
+	return "swarm"
 }
 
 // applyExeUpdate copies the staged files over the install of the running exe,
@@ -200,7 +200,7 @@ func applyMacUpdate(staged, installed, trash string) error {
 	if err := os.MkdirAll(trash, 0o755); err != nil {
 		return err
 	}
-	old := filepath.Join(trash, fmt.Sprintf("CanalPeer-%d.app", time.Now().UnixNano()))
+	old := filepath.Join(trash, fmt.Sprintf("Swarm-%d.app", time.Now().UnixNano()))
 	if err := os.Rename(installed, old); err != nil {
 		return err
 	}
@@ -266,7 +266,7 @@ func selfUpdateTarget(goos string) (string, bool) {
 			return "", false
 		}
 	}
-	probe := filepath.Join(parent, ".canalpeer-write-test")
+	probe := filepath.Join(parent, ".swarm-write-test")
 	if err := os.WriteFile(probe, nil, 0o600); err != nil {
 		return "", false
 	}

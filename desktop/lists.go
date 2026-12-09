@@ -103,12 +103,12 @@ func isDir(p string) bool {
 	return err == nil && st.IsDir()
 }
 
-// writeBackup saves every list of dir in folder, as canalpeer-lists-<date>.json
+// writeBackup saves every list of dir in folder, as swarm-lists-<date>.json
 // (with -2, -3… when that name is taken), and returns its path.
 func writeBackup(dir, folder string, now time.Time) (string, error) {
 	var r struct{ Backup string }
 	json.Unmarshal([]byte(lists.Reply(dir, `{"export":true}`)), &r)
-	base := "canalpeer-lists-" + now.Format("2006-01-02")
+	base := "swarm-lists-" + now.Format("2006-01-02")
 	for n := 1; n < 100; n++ {
 		name := base + ".json"
 		if n > 1 {

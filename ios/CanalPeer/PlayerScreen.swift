@@ -298,7 +298,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var audioTracks: [AudioTrack] = []
 
     private var id = ""
-    private var title = "CanalPeer"
+    private var title = "Swarm"
     private var session: MobileSession?
     private var timer: Timer?
     private var opened = false

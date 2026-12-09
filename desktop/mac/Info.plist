@@ -2,11 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key><string>com.canalpeer.desktop</string>
-	<key>CFBundleName</key><string>CanalPeer</string>
-	<key>CFBundleDisplayName</key><string>CanalPeer</string>
-	<key>CFBundleExecutable</key><string>canalpeer</string>
-	<key>CFBundleIconFile</key><string>canalpeer</string>
+	<key>CFBundleIdentifier</key><string>io.github.imcanar.swarm.desktop</string>
+	<key>CFBundleName</key><string>Swarm</string>
+	<key>CFBundleDisplayName</key><string>Swarm</string>
+	<key>CFBundleExecutable</key><string>swarm</string>
+	<key>CFBundleIconFile</key><string>swarm</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>VERSION</string>
 	<key>CFBundleVersion</key><string>VERSION</string>

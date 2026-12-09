@@ -10,7 +10,7 @@ import (
 //go:embed mpvbin
 var mpvFiles embed.FS
 
-// embeddedMpv writes the carried mpv under %LOCALAPPDATA%\CanalPeer\mpv.
+// embeddedMpv writes the carried mpv under %LOCALAPPDATA%\Swarm\mpv.
 func embeddedMpv() (string, error) {
 	src, err := fs.Sub(mpvFiles, "mpvbin")
 	if err != nil {
@@ -20,5 +20,5 @@ func embeddedMpv() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return ensureMpv(src, filepath.Join(base, "CanalPeer", "mpv"))
+	return ensureMpv(src, filepath.Join(base, "Swarm", "mpv"))
 }

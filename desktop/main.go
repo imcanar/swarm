@@ -1,4 +1,4 @@
-// Command canalpeer is the CanalPeer desktop player: the shared core joins the
+// Command swarm is the Swarm desktop player: the shared core joins the
 // swarm on this machine and a bundled mpv shows the stream.
 package main
 
@@ -52,7 +52,7 @@ func app() int {
 	if exe, err := os.Executable(); err == nil {
 		ensureRegistered(exe, data)
 	}
-	logf, _ := os.OpenFile(filepath.Join(data, "canalpeer.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	logf, _ := os.OpenFile(filepath.Join(data, "swarm.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	log.SetOutput(logf)
 
 	conf, script := filepath.Join(data, "input.conf"), filepath.Join(data, "controls.lua")
@@ -245,19 +245,19 @@ func dataDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
-	dir := filepath.Join(base, "CanalPeer")
+	dir := filepath.Join(base, "Swarm")
 	os.MkdirAll(dir, 0o755)
 	return dir
 }
 
 func ipcPath(bin string) string {
 	if runtime.GOOS == "windows" {
-		return fmt.Sprintf(`\\.\pipe\canalpeer-mpv-%d`, os.Getpid())
+		return fmt.Sprintf(`\\.\pipe\swarm-mpv-%d`, os.Getpid())
 	}
 	if filepath.Base(bin) == flatpakWrapper { // Flatpak gives mpv a /tmp of its own
 		return filepath.Join(filepath.Dir(bin), fmt.Sprintf("mpv-%d.sock", os.Getpid()))
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("canalpeer-mpv-%d.sock", os.Getpid()))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("swarm-mpv-%d.sock", os.Getpid()))
 }
 
 // mpvBinary is the mpv shipped inside the app (CANALPEER_MPV overrides it for
@@ -278,10 +278,10 @@ func mpvBinary(data string) (string, error) {
 		if p, ok := flatpakMpv(data); ok {
 			return p, nil
 		}
-		return "", errors.New("CanalPeer plays video with mpv, which is not installed.\n\nInstall it from your distribution, for example:\n\nsudo apt install mpv\n\nor install mpv from Flathub (Discover on a Steam Deck).")
+		return "", errors.New("Swarm plays video with mpv, which is not installed.\n\nInstall it from your distribution, for example:\n\nsudo apt install mpv\n\nor install mpv from Flathub (Discover on a Steam Deck).")
 	}
 	exe, _ := os.Executable()
-	return filepath.Join(filepath.Dir(exe), "..", "Resources", "CanalPeer.app", "Contents", "MacOS", "mpv"), nil
+	return filepath.Join(filepath.Dir(exe), "..", "Resources", "Swarm.app", "Contents", "MacOS", "mpv"), nil
 }
 
 // linkArg is the acestream:// link Windows passes as an argument, if any;

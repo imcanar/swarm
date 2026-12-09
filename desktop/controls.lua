@@ -1,4 +1,4 @@
--- CanalPeer's controls over the video, like the iPhone app's: they show on
+-- Swarm's controls over the video, like the iPhone app's: they show on
 -- mouse move, hide after 4 s unless paused, and every button sends the same
 -- script-message the keys do (input.conf), so the app decides everything.
 
@@ -6,9 +6,9 @@ local assdraw = require "mp.assdraw"
 local utils = require "mp.utils"
 
 local HIDE_AFTER = 4
-local INK = "F7F5F3" -- BGR of #f3f5f7
-local ACCENT = "A0B85F" -- BGR of #5fb8a0
-local PANEL = "1F1916" -- BGR of #16191f
+local INK = "F4F2F1" -- BGR of #f1f2f4
+local ACCENT = "3DB3F2" -- BGR of #f2b33d
+local PANEL = "1F1917" -- BGR of #17191f
 -- No dimming of the picture: a thin dark outline keeps the icons readable on any frame.
 local OUTLINE = "\\bord1.5\\3c&H15110F&\\shad0"
 

@@ -5,7 +5,7 @@
     <string name="lists_tab">Channels</string>
     <string name="watch_tab">Watch</string>
     <string name="about">About</string>
-    <string name="about_text">CanalPeer plays AceStream channels peer to peer. Your lists stay on this device: they are only downloaded from the links you give.</string>
+    <string name="about_text">Swarm plays AceStream channels peer to peer. Your lists stay on this device: they are only downloaded from the links you give.</string>
     <string name="done">Done</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
@@ -132,6 +132,6 @@
     <string name="backup_import">Import</string>
     <string name="backup_help">Every list in one file, favourites included, to take them to another device. Importing one adds its lists to yours: nothing here is lost.</string>
     <string name="backup_failed">The backup could not be made.</string>
-    <string name="backup_bad">That file is not a CanalPeer backup.</string>
+    <string name="backup_bad">That file is not a Swarm or CanalPeer backup.</string>
     <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
 </resources>

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Packages the CanalPeer desktop app with a bundled official mpv.
-#   package-desktop.sh mac      -> desktop/build.noindex/CanalPeer.app (.noindex: Spotlight skips it)
-#   package-desktop.sh linux x64|arm64 -> dist/CanalPeer-<v>-linux-<arch>.tar.gz (plays with the system's mpv)
-#   package-desktop.sh release  -> dist/CanalPeer-<v>-windows-x64.exe (the download), -windows-x64.zip
+# Packages the Swarm desktop app with a bundled official mpv.
+#   package-desktop.sh mac      -> desktop/build.noindex/Swarm.app (.noindex: Spotlight skips it)
+#   package-desktop.sh linux x64|arm64 -> dist/Swarm-<v>-linux-<arch>.tar.gz (plays with the system's mpv)
+#   package-desktop.sh release  -> dist/Swarm-<v>-windows-x64.exe (the download), -windows-x64.zip
 #                                  (for 1.0.x self-updaters), -mac.zip and both -linux tarballs, privacy-checked
 #   package-desktop.sh publish  -> release, then upload them to the canalpeer bucket and GitHub
 #   package-desktop.sh publish-linux -> only the Linux tarballs, into the release VERSION already has
@@ -33,7 +33,7 @@ fetch() { # name sha
 # The bundled mpv is GPL-2.0-or-later: ship the notice with every package.
 license_notice() { # dir
 	cat > "$1/THIRD-PARTY-NOTICES.txt" <<NOTICE
-CanalPeer includes mpv $MPV_VERSION (https://mpv.io), unmodified official build,
+Swarm includes mpv $MPV_VERSION (https://mpv.io), unmodified official build,
 licensed under the GNU General Public License version 2 or later.
 Source code: https://github.com/mpv-player/mpv/tree/$MPV_VERSION
 License text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
@@ -47,8 +47,8 @@ stage() { # copy sources to a neutral path
 }
 
 icon_icns() { # out.icns
-	local set=$BUILDDIR/canalpeer.iconset; mkdir -p "$set"
-	local svg=desktop/linux/canalpeer.svg
+	local set=$BUILDDIR/swarm.iconset; mkdir -p "$set"
+	local svg=desktop/linux/swarm.svg
 	for s in 16 32 128 256 512; do
 		rsvg-convert -w $s -h $s "$svg" -o "$set/icon_${s}x${s}.png"
 		rsvg-convert -w $((s*2)) -h $((s*2)) "$svg" -o "$set/icon_${s}x${s}@2x.png"
@@ -60,29 +60,29 @@ mac() {
 	fetch mpv-$MPV_VERSION-macos-14-arm.zip $MPV_MAC_SHA
 	stage
 	(cd "$BUILDDIR/desktop" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$BUILDDIR/canalpeer" .)
-	local app=$OUT/CanalPeer.app
+		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$BUILDDIR/swarm" .)
+	local app=$OUT/Swarm.app
 	rm -rf "$app" && mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-	cp "$BUILDDIR/canalpeer" "$app/Contents/MacOS/canalpeer"
+	cp "$BUILDDIR/swarm" "$app/Contents/MacOS/swarm"
 	sed "s/VERSION/$VERSION/g" desktop/mac/Info.plist > "$app/Contents/Info.plist"
-	icon_icns "$app/Contents/Resources/canalpeer.icns"
+	icon_icns "$app/Contents/Resources/swarm.icns"
 	# The player window belongs to the bundled mpv.app: give it our name and icon
-	# so the Dock shows CanalPeer, then re-sign it ad hoc (free, no Apple account).
+	# so the Dock shows Swarm, then re-sign it ad hoc (free, no Apple account).
 	# The Dock names a running app after its bundle folder, not CFBundleName: the
-	# folder is CanalPeer.app too (it was "CanalPeer Player.app" up to 1.5.1).
+	# folder is Swarm.app too .
 	local tmp=$BUILDDIR/mpvzip; mkdir -p "$tmp"
 	unzip -q -o "$CACHE/mpv-$MPV_VERSION-macos-14-arm.zip" -d "$tmp"
 	tar xzf "$tmp/mpv.tar.gz" -C "$tmp"
-	local player="$app/Contents/Resources/CanalPeer.app"
+	local player="$app/Contents/Resources/Swarm.app"
 	mv "$tmp/mpv.app" "$player"
-	plutil -replace CFBundleName -string "CanalPeer" "$player/Contents/Info.plist"
-	plutil -replace CFBundleDisplayName -string "CanalPeer" "$player/Contents/Info.plist" 2>/dev/null || \
-		plutil -insert CFBundleDisplayName -string "CanalPeer" "$player/Contents/Info.plist"
-	plutil -replace CFBundleIdentifier -string "com.canalpeer.player" "$player/Contents/Info.plist"
+	plutil -replace CFBundleName -string "Swarm" "$player/Contents/Info.plist"
+	plutil -replace CFBundleDisplayName -string "Swarm" "$player/Contents/Info.plist" 2>/dev/null || \
+		plutil -insert CFBundleDisplayName -string "Swarm" "$player/Contents/Info.plist"
+	plutil -replace CFBundleIdentifier -string "io.github.imcanar.swarm.player" "$player/Contents/Info.plist"
 	plutil -remove CFBundleDocumentTypes "$player/Contents/Info.plist" 2>/dev/null || true
 	plutil -remove CFBundleURLTypes "$player/Contents/Info.plist" 2>/dev/null || true
 	local icon; icon=$(plutil -extract CFBundleIconFile raw "$player/Contents/Info.plist")
-	cp "$app/Contents/Resources/canalpeer.icns" "$player/Contents/Resources/${icon%.icns}.icns"
+	cp "$app/Contents/Resources/swarm.icns" "$player/Contents/Resources/${icon%.icns}.icns"
 	# macOS prefers the asset catalog (CFBundleIconName -> Assets.car, mpv's own
 	# icon) over CFBundleIconFile: drop both so the Dock shows our icns.
 	plutil -remove CFBundleIconName "$player/Contents/Info.plist" 2>/dev/null || true
@@ -103,10 +103,10 @@ windows() {
 	(cd "$raw" && shasum -a 256 mpv.exe vulkan-1.dll THIRD-PARTY-NOTICES.txt) > "$bin/SHA256SUMS"
 	for f in mpv.exe vulkan-1.dll THIRD-PARTY-NOTICES.txt; do gzip -9 -n -c "$raw/$f" > "$bin/$f.gz"; done
 	local png=$BUILDDIR/icon.png
-	rsvg-convert -w 256 -h 256 desktop/linux/canalpeer.svg -o "$png"
+	rsvg-convert -w 256 -h 256 desktop/linux/swarm.svg -o "$png"
 	(cd "$BUILDDIR/desktop" && go run github.com/tc-hib/go-winres@v0.3.3 simply \
-		--icon "$png" --manifest gui --product-name CanalPeer --file-version "$VERSION" --product-version "$VERSION" >/dev/null && \
-		GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$VERSION" -o "$BUILDDIR/win/CanalPeer.exe" .)
+		--icon "$png" --manifest gui --product-name Swarm --file-version "$VERSION" --product-version "$VERSION" >/dev/null && \
+		GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$VERSION" -o "$BUILDDIR/win/Swarm.exe" .)
 	echo "$BUILDDIR/win"
 }
 
@@ -117,20 +117,20 @@ linux() { # x64|arm64
 	local arch=$1 goarch
 	case $arch in x64) goarch=amd64 ;; arm64) goarch=arm64 ;; *) echo "linux x64|arm64" >&2; exit 2 ;; esac
 	stage
-	local top=$BUILDDIR/linux-$arch dir=$BUILDDIR/linux-$arch/CanalPeer
+	local top=$BUILDDIR/linux-$arch dir=$BUILDDIR/linux-$arch/Swarm
 	mkdir -p "$dir"
 	(cd "$BUILDDIR/desktop" && GOOS=linux GOARCH=$goarch CGO_ENABLED=0 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$dir/canalpeer" .)
+		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$dir/swarm" .)
 	cat > "$dir/THIRD-PARTY-NOTICES.txt" <<NOTICE
-CanalPeer plays video with mpv (https://mpv.io) installed from your distribution;
+Swarm plays video with mpv (https://mpv.io) installed from your distribution;
 it does not include mpv. mpv is licensed under the GNU General Public License
 version 2 or later: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
 NOTICE
 	privacy_check "$dir"
 	mkdir -p dist
-	local out=dist/CanalPeer-$VERSION-linux-$arch.tar.gz
+	local out=dist/Swarm-$VERSION-linux-$arch.tar.gz
 	# Owner root and no macOS metadata: nothing of this machine in the archive.
-	COPYFILE_DISABLE=1 tar -C "$top" --uid 0 --gid 0 --uname root --gname root --no-mac-metadata --no-xattrs -czf "$ROOT/$out" CanalPeer
+	COPYFILE_DISABLE=1 tar -C "$top" --uid 0 --gid 0 --uname root --gname root --no-mac-metadata --no-xattrs -czf "$ROOT/$out" Swarm
 	echo "$out"
 }
 
@@ -153,19 +153,19 @@ release() {
 		exit 1
 	fi
 	mkdir -p dist
-	local exe=dist/CanalPeer-$VERSION-windows-x64.exe win=dist/CanalPeer-$VERSION-windows-x64.zip mac_zip=dist/CanalPeer-$VERSION-mac.zip
+	local exe=dist/Swarm-$VERSION-windows-x64.exe win=dist/Swarm-$VERSION-windows-x64.zip mac_zip=dist/Swarm-$VERSION-mac.zip
 	windows >/dev/null
 	local w=$BUILDDIR/win
 	license_notice "$w"
 	privacy_check "$w"
-	cp "$w/CanalPeer.exe" "$exe"
-	# What installed 1.0.x self-updaters download: a zip with CanalPeer.exe in it.
-	rm -f "$win" && (cd "$w" && zip -qr "$ROOT/$win" CanalPeer.exe THIRD-PARTY-NOTICES.txt)
+	cp "$w/Swarm.exe" "$exe"
+	# What installed 1.0.x self-updaters download: a zip with Swarm.exe in it.
+	rm -f "$win" && (cd "$w" && zip -qr "$ROOT/$win" Swarm.exe THIRD-PARTY-NOTICES.txt)
 	mac >/dev/null
-	license_notice "$OUT/CanalPeer.app/Contents/Resources"
-	codesign --force -s - "$OUT/CanalPeer.app" 2>/dev/null
-	privacy_check "$OUT/CanalPeer.app"
-	rm -f "$mac_zip" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$OUT/CanalPeer.app" "$mac_zip"
+	license_notice "$OUT/Swarm.app/Contents/Resources"
+	codesign --force -s - "$OUT/Swarm.app" 2>/dev/null
+	privacy_check "$OUT/Swarm.app"
+	rm -f "$mac_zip" && ditto -c -k --norsrc --noextattr --noacl --keepParent "$OUT/Swarm.app" "$mac_zip"
 	linux x64; linux arm64
 	echo "$exe"; echo "$win"; echo "$mac_zip"
 }
@@ -202,15 +202,15 @@ ship() { # build-function names...
 }
 
 publish() {
-	ship release CanalPeer-$VERSION-windows-x64.exe CanalPeer-$VERSION-windows-x64.zip CanalPeer-$VERSION-mac.zip \
-		CanalPeer-$VERSION-linux-x64.tar.gz CanalPeer-$VERSION-linux-arm64.tar.gz
+	ship release Swarm-$VERSION-windows-x64.exe Swarm-$VERSION-windows-x64.zip Swarm-$VERSION-mac.zip \
+		Swarm-$VERSION-linux-x64.tar.gz Swarm-$VERSION-linux-arm64.tar.gz
 }
 
 # publish-linux adds the Linux builds to a version already out for the other
 # systems. desktop.json keeps its version, so no other system is offered anything.
 linux_both() { linux x64; linux arm64; }
 publish_linux() {
-	ship linux_both CanalPeer-$VERSION-linux-x64.tar.gz CanalPeer-$VERSION-linux-arm64.tar.gz
+	ship linux_both Swarm-$VERSION-linux-x64.tar.gz Swarm-$VERSION-linux-arm64.tar.gz
 }
 
 case "${1:-}" in

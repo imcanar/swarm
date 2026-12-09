@@ -331,19 +331,35 @@ func notesToShow() -> String? {
     return items.isEmpty ? nil : items.map { "• \($0)" }.joined(separator: "\n\n")
 }
 
-/// What the site publishes for /download/ios: the app has no store to update it.
-struct Update: Decodable {
+/// The newest .ipa published in the project's GitHub releases: the app has
+/// no store to update it.
+struct Update {
     let version: String
     let url: URL
 }
 
+/// Where Swarm's releases are published.
+let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases/latest")!
+
+private struct Release: Decodable {
+    let tag_name: String
+    let assets: [Asset]
+    struct Asset: Decodable {
+        let name: String
+        let browser_download_url: URL
+    }
+}
+
 /// The published version when it is newer than this one; nil when not, or when
-/// the site is unreachable (the app works the same without it).
+/// GitHub is unreachable (the app works the same without it).
 func newerVersion() async -> Update? {
-    let request = URLRequest(url: URL(string: "https://canalpeer.com/app/ios.json")!, cachePolicy: .reloadIgnoringLocalCacheData)
+    var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
     guard let (data, _) = try? await URLSession.shared.data(for: request),
-          let latest = try? JSONDecoder().decode(Update.self, from: data),
-          latest.version.compare(appVersion, options: .numeric) == .orderedDescending
+          let release = try? JSONDecoder().decode(Release.self, from: data),
+          let ipa = release.assets.first(where: { $0.name.hasSuffix("-ios.ipa") })
     else { return nil }
-    return latest
+    let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
+    guard version.compare(appVersion, options: .numeric) == .orderedDescending else { return nil }
+    return Update(version: version, url: ipa.browser_download_url)
 }

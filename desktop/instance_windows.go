@@ -10,7 +10,7 @@ import (
 
 // A named pipe, not AF_UNIX in %TEMP%: user names with accents (José, Begoña)
 // must not break it. One pipe per Windows user.
-func instancePath() string { return `\\.\pipe\canalpeer-` + os.Getenv("USERNAME") }
+func instancePath() string { return `\\.\pipe\swarm-` + os.Getenv("USERNAME") }
 
 func listenInstance(path string) (net.Listener, error) { return winio.ListenPipe(path, nil) }
 

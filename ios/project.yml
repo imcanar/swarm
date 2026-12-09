@@ -1,7 +1,8 @@
 # XcodeGen spec: `make ios-project` generates CanalPeer.xcodeproj (not in git).
+# The project keeps its CanalPeer target name; the app shows itself as Swarm.
 name: CanalPeer
 options:
-  bundleIdPrefix: com.canalpeer
+  bundleIdPrefix: io.github.imcanar
   deploymentTarget:
     iOS: "16.0"
 settings:
@@ -28,7 +29,7 @@ targets:
       - sdk: libresolv.tbd
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.canalpeer.app
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.imcanar.swarm
         ENABLE_BITCODE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Keeps the builder's paths out of the binary.
@@ -38,7 +39,7 @@ targets:
     info:
       path: CanalPeer/Info.plist
       properties:
-        CFBundleDisplayName: CanalPeer
+        CFBundleDisplayName: Swarm
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
@@ -56,9 +57,9 @@ targets:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # Send to TV looks for CanalPeer TVs on the LAN.
-        NSLocalNetworkUsageDescription: CanalPeer looks for TVs on your network to play a channel on them.
+        # Send to TV looks for Swarm (and CanalPeer) TVs on the LAN: both advertise _canalpeer._tcp.
+        NSLocalNetworkUsageDescription: Swarm looks for TVs on your network to play a channel on them.
         NSBonjourServices: [_canalpeer._tcp]
         CFBundleURLTypes:
-          - CFBundleURLName: com.canalpeer.app.acestream
+          - CFBundleURLName: io.github.imcanar.swarm.acestream
             CFBundleURLSchemes: [acestream]

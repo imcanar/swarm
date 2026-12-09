@@ -21,7 +21,7 @@ func ensureRegistered(exe, dataDir string) {
 	case regNothing:
 		return
 	case regAsk:
-		yes := askYesNo("CanalPeer", "Open acestream:// links with CanalPeer?")
+		yes := askYesNo("Swarm", "Open acestream:// links with Swarm?")
 		s.HandleLinks = &yes
 		saveSettings(dataDir, s)
 		if !yes {
@@ -67,7 +67,7 @@ func askYesNo(title, text string) bool {
 // alert tells the user something went wrong before any window exists.
 func alert(text string) {
 	const mbOK, mbIconError = 0x0, 0x10
-	t, _ := syscall.UTF16PtrFromString("CanalPeer")
+	t, _ := syscall.UTF16PtrFromString("Swarm")
 	m, _ := syscall.UTF16PtrFromString(text)
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(
 		0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), mbOK|mbIconError)

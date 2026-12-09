@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The site's palette and type (canalpeer-web/docs/brand.md).
+/// Swarm's palette (brand/README.md) and type.
 extension Color {
-    static let bg = Color(hex: 0x0f1115)
-    static let panel = Color(hex: 0x16191f)
-    static let line = Color(hex: 0x2b313a)
-    static let text = Color(hex: 0xe8ebef)
-    static let ink = Color(hex: 0xf3f5f7)
-    static let muted = Color(hex: 0xadb4be)
-    static let accent = Color(hex: 0x5fb8a0)
-    static let onAccent = Color(hex: 0x0b1512)
+    static let bg = Color(hex: 0x0e0f13)
+    static let panel = Color(hex: 0x17191f)
+    static let line = Color(hex: 0x2a2e37)
+    static let text = Color(hex: 0xe8eaee)
+    static let ink = Color(hex: 0xf1f2f4)
+    static let muted = Color(hex: 0xa3a9b3)
+    static let accent = Color(hex: 0xf2b33d) // honey
+    static let onAccent = Color(hex: 0x0e0f13)
     static let err = Color(hex: 0xe5677f)
     static let tile = Color(hex: 0x1f242c) // behind a logo
     static let on = Color(hex: 0x4cc38a) // a channel someone broadcasts now
@@ -49,12 +49,11 @@ private extension Font.TextStyle {
     }
 }
 
-/// The logotype: "canal" regular, "peer" bold in the accent.
+/// The logotype: "swarm" in bold, lower case.
 struct Wordmark: View {
     var body: some View {
-        (Text("canal").font(.outfit(.largeTitle)).foregroundColor(.ink)
-            + Text("peer").font(.outfit(.largeTitle, .bold)).foregroundColor(.accent))
-            .accessibilityLabel("CanalPeer")
+        Text("swarm").font(.outfit(.largeTitle, .bold)).foregroundColor(.ink)
+            .accessibilityLabel("Swarm")
     }
 }
 

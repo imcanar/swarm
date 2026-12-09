@@ -180,7 +180,7 @@ class EngineService : Service() {
             val off = PendingIntent.getService(c, 0, Intent(c, EngineService::class.java).setAction(ACTION_TURN_OFF),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             return NotificationCompat.Builder(c, CHANNEL)
-                .setSmallIcon(R.drawable.mark)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(c.getString(R.string.engine_notif))
                 .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

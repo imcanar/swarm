@@ -47,8 +47,8 @@ var launcherEN = map[string]string{
 	"vpnOffHelp":       "Never through WARP.",
 	"vpnInUse":         "In use now: through WARP",
 	"engineTitle":      "Engine for other apps",
-	"engineOffHelp":    "Only CanalPeer plays the channels.",
-	"engineOnHelp":     "Other apps on this computer, like list players, can play AceStream channels through CanalPeer at 127.0.0.1:6878 while CanalPeer is open.",
+	"engineOffHelp":    "Only Swarm plays the channels.",
+	"engineOnHelp":     "Other apps on this computer, like list players, can play AceStream channels through Swarm at 127.0.0.1:6878 while Swarm is open.",
 	"shareTitle":       "Sharing with others",
 	"shareNormal":      "Normal",
 	"shareNormalHelp":  "Like any peer: you pass on what you receive, which keeps channels going for everyone.",
@@ -164,7 +164,7 @@ var launcherEN = map[string]string{
 	"backupHelp":       "Every list in one file, favourites included, to take them to another device. Importing one adds its lists to yours: nothing here is lost.",
 	"backupSaved":      "Saved as {0} in {1}.",
 	"backupFailed":     "The backup could not be saved: {0}",
-	"backupBad":        "That file is not a CanalPeer backup.",
+	"backupBad":        "That file is not a Swarm or CanalPeer backup.",
 	"backupDone":       "Done: {0} lists added, {1} joined to yours, {2} new channels.",
 }
 
@@ -211,8 +211,8 @@ var launcherES = map[string]string{
 	"vpnOffHelp":       "Nunca por WARP.",
 	"vpnInUse":         "En uso ahora: por WARP",
 	"engineTitle":      "Motor para otras apps",
-	"engineOffHelp":    "Solo CanalPeer reproduce los canales.",
-	"engineOnHelp":     "Otras apps de este ordenador, como los reproductores de listas, pueden reproducir canales AceStream a través de CanalPeer en 127.0.0.1:6878 mientras CanalPeer esté abierto.",
+	"engineOffHelp":    "Solo Swarm reproduce los canales.",
+	"engineOnHelp":     "Otras apps de este ordenador, como los reproductores de listas, pueden reproducir canales AceStream a través de Swarm en 127.0.0.1:6878 mientras Swarm esté abierto.",
 	"shareTitle":       "Compartir con otros",
 	"shareNormal":      "Normal",
 	"shareNormalHelp":  "Como cualquier par: reenvías lo que recibes, y así los canales siguen funcionando para todos.",
@@ -328,7 +328,7 @@ var launcherES = map[string]string{
 	"backupHelp":       "Todas las listas en un archivo, favoritos incluidos, para llevarlas a otro dispositivo. Al importar una, sus listas se suman a las tuyas: no se pierde nada.",
 	"backupSaved":      "Guardada como {0} en {1}.",
 	"backupFailed":     "No se ha podido guardar la copia: {0}",
-	"backupBad":        "Ese archivo no es una copia de CanalPeer.",
+	"backupBad":        "Ese archivo no es una copia de Swarm ni de CanalPeer.",
 	"backupDone":       "Hecho: {0} listas añadidas, {1} juntadas con las tuyas, {2} canales nuevos.",
 }
 

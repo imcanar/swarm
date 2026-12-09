@@ -15,7 +15,7 @@ func instancePath() string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "canalpeer.sock")
+	return filepath.Join(dir, "swarm.sock")
 }
 
 func listenInstance(path string) (net.Listener, error) { return net.Listen("unix", path) }

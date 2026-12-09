@@ -21,9 +21,9 @@
     <string name="info_button">Info</string>
     <string name="fullscreen">Vollbild</string>
     <string name="err_bad_input">Das ist keine Inhalts-ID und kein acestream://-Link.</string>
-    <string name="update_banner">CanalPeer %s ist verfügbar</string>
+    <string name="update_banner">Swarm %s ist verfügbar</string>
     <string name="watch">Ansehen</string>
-    <string name="update_available">CanalPeer %1$s ist verfügbar (installiert: %2$s). Jetzt installieren?</string>
+    <string name="update_available">Swarm %1$s ist verfügbar (installiert: %2$s). Jetzt installieren?</string>
     <string name="update_install">Installieren</string>
     <string name="update_later">Später</string>
     <string name="update_failed">Das Update konnte nicht heruntergeladen werden.</string>
@@ -38,14 +38,14 @@
     <string name="update_downloading">Update wird heruntergeladen…</string>
     <string name="update_downloading_pct">Update wird heruntergeladen… %1$d%%</string>
     <string name="update_installer">Bestätige die Installation auf dem nächsten Bildschirm. Wähle dies, um es erneut zu versuchen.</string>
-    <string name="update_permission">Um Updates zu installieren, erlaube CanalPeer, Apps zu installieren. Aktiviere dies auf dem nächsten Bildschirm und wähle dann erneut Installieren.</string>
+    <string name="update_permission">Um Updates zu installieren, erlaube Swarm, Apps zu installieren. Aktiviere dies auf dem nächsten Bildschirm und wähle dann erneut Installieren.</string>
     <string name="update_open_settings">Einstellungen öffnen</string>
     <string name="live">Live</string>
     <string name="behind_live">−%d s</string>
     <string name="pip">Bild-in-Bild</string>
     <string name="video_auto_hint">Automatisch: der Decoder des Geräts und bei Fehlern die Software. Fast immer die beste Wahl.</string>
     <string name="video_software_hint">Software: probiere es, wenn Kanäle schwarz bleiben, einfrieren oder ruckeln. Braucht mehr Akku.</string>
-    <string name="whats_new">Neu in CanalPeer %s</string>
+    <string name="whats_new">Neu in Swarm %s</string>
     <string name="paste">Einfügen</string>
     <string name="paste_empty">Nichts zum Einfügen: Kopiere zuerst einen Link.</string>
     <string name="phone_hint">Vom Handy aus: Code scannen oder %1$s öffnen und den Link dort eingeben oder einfügen.</string>
@@ -75,9 +75,9 @@
     <string name="err_hung">Der Videodecoder des Geräts reagiert nicht. Starte das Gerät neu.</string>
     <string name="send_to_tv">Auf anderem Gerät wiedergeben</string>
     <string name="send_searching">Suche nach Geräten…</string>
-    <string name="send_kind_canalpeer">CanalPeer</string>
+    <string name="send_kind_canalpeer">Swarm</string>
     <string name="send_kind_dlna">DLNA</string>
-    <string name="send_movie_dlna">Dieser Inhalt kann nur auf Geräten mit CanalPeer wiedergegeben werden</string>
+    <string name="send_movie_dlna">Dieser Inhalt kann nur auf Geräten mit Swarm wiedergegeben werden</string>
     <string name="send_dlna_soon">Verfügbar, sobald die Wiedergabe beginnt</string>
     <string name="playing_on">Wiedergabe auf %s</string>
     <string name="send_stop">Stopp</string>
@@ -95,9 +95,9 @@
     <string name="engine">Engine für andere Apps</string>
     <string name="engine_off">Aus</string>
     <string name="engine_on">An</string>
-    <string name="engine_off_help">Nur CanalPeer spielt die Kanäle ab.</string>
-    <string name="engine_on_help">Andere Apps auf diesem Gerät, etwa Listen-Player, können AceStream-Kanäle über CanalPeer unter 127.0.0.1:6878 abspielen. Bleibt im Hintergrund aktiv.</string>
-    <string name="engine_notif">CanalPeer-Engine an: andere Apps können Kanäle darüber abspielen</string>
+    <string name="engine_off_help">Nur Swarm spielt die Kanäle ab.</string>
+    <string name="engine_on_help">Andere Apps auf diesem Gerät, etwa Listen-Player, können AceStream-Kanäle über Swarm unter 127.0.0.1:6878 abspielen. Bleibt im Hintergrund aktiv.</string>
+    <string name="engine_notif">Swarm-Engine an: andere Apps können Kanäle darüber abspielen</string>
     <string name="engine_turn_off">Ausschalten</string>
     <string name="engine_port_busy">Port 6878 ist belegt: Schließe zuerst Ace Stream.</string>
 </resources>

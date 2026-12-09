@@ -60,7 +60,7 @@ void cpShowLauncher(char *html) {
 		launcher.window = [[NSWindow alloc] initWithContentRect:frame
 			styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
 			backing:NSBackingStoreBuffered defer:NO];
-		launcher.window.title = @"CanalPeer";
+		launcher.window.title = @"Swarm";
 		launcher.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 		launcher.window.releasedWhenClosed = NO;
 		launcher.window.backgroundColor = [NSColor colorWithRed:0x0f/255.0 green:0x11/255.0 blue:0x15/255.0 alpha:1];

@@ -13,7 +13,6 @@ import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextWatcher
-import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.KeyEvent
 import android.view.View
@@ -40,9 +39,8 @@ class MainActivity : Activity() {
         Mobile.reportOpen(if (touchDevice(packageManager)) "android" else "android-tv", BuildConfig.VERSION_NAME, vpnMode, historyDir())
         input = findViewById(R.id.input)
         error = findViewById(R.id.error)
-        findViewById<TextView>(R.id.wordmark).text = SpannableStringBuilder("canalpeer").apply {
-            setSpan(ForegroundColorSpan(getColor(R.color.accent)), 5, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(StyleSpan(Typeface.BOLD), 5, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        findViewById<TextView>(R.id.wordmark).text = SpannableStringBuilder("swarm").apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         findViewById<TextView>(R.id.version).text = getString(R.string.version, BuildConfig.VERSION_NAME)
         val gear = findViewById<View>(R.id.settings_button)

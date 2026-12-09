@@ -21,9 +21,9 @@
     <string name="info_button">Información</string>
     <string name="fullscreen">Pantalla completa</string>
     <string name="err_bad_input">Eso no es un ID de contenido ni un enlace acestream://.</string>
-    <string name="update_banner">CanalPeer %s está disponible</string>
+    <string name="update_banner">Swarm %s está disponible</string>
     <string name="watch">Ver</string>
-    <string name="update_available">CanalPeer %1$s está disponible (tienes la %2$s). ¿Instalarla ahora?</string>
+    <string name="update_available">Swarm %1$s está disponible (tienes la %2$s). ¿Instalarla ahora?</string>
     <string name="update_install">Instalar</string>
     <string name="update_later">Más tarde</string>
     <string name="update_failed">No se pudo descargar la actualización.</string>
@@ -38,14 +38,14 @@
     <string name="update_downloading">Descargando la actualización…</string>
     <string name="update_downloading_pct">Descargando la actualización… %1$d%%</string>
     <string name="update_installer">Confirma la instalación en la siguiente pantalla. Pulsa aquí para volver a intentarlo.</string>
-    <string name="update_permission">Para instalar actualizaciones, permite que CanalPeer instale aplicaciones. En la siguiente pantalla, actívalo y vuelve para elegir Instalar de nuevo.</string>
+    <string name="update_permission">Para instalar actualizaciones, permite que Swarm instale aplicaciones. En la siguiente pantalla, actívalo y vuelve para elegir Instalar de nuevo.</string>
     <string name="update_open_settings">Abrir ajustes</string>
     <string name="live">En directo</string>
     <string name="behind_live">−%d s</string>
     <string name="pip">Imagen en imagen</string>
     <string name="video_auto_hint">Automática: el decodificador del aparato y, si falla, el software. Casi siempre es la mejor opción.</string>
     <string name="video_software_hint">Software: pruébalo si los canales se ven en negro, se congelan o dan tirones. Gasta más batería.</string>
-    <string name="whats_new">Novedades de CanalPeer %s</string>
+    <string name="whats_new">Novedades de Swarm %s</string>
     <string name="paste">Pegar</string>
     <string name="paste_empty">No hay nada que pegar: copia antes un enlace.</string>
     <string name="phone_hint">Desde tu móvil: escanea el código o abre %1$s, y escribe o pega allí el enlace.</string>
@@ -75,9 +75,9 @@
     <string name="err_hung">El decodificador de vídeo del dispositivo no responde. Reinicia el dispositivo.</string>
     <string name="send_to_tv">Reproducir en otro dispositivo</string>
     <string name="send_searching">Buscando dispositivos…</string>
-    <string name="send_kind_canalpeer">CanalPeer</string>
+    <string name="send_kind_canalpeer">Swarm</string>
     <string name="send_kind_dlna">DLNA</string>
-    <string name="send_movie_dlna">Este contenido solo se puede reproducir en dispositivos con CanalPeer</string>
+    <string name="send_movie_dlna">Este contenido solo se puede reproducir en dispositivos con Swarm</string>
     <string name="send_dlna_soon">Disponible cuando empiece la reproducción</string>
     <string name="playing_on">Reproduciendo en %s</string>
     <string name="send_stop">Detener</string>
@@ -95,9 +95,9 @@
     <string name="engine">Motor para otras apps</string>
     <string name="engine_off">Desactivado</string>
     <string name="engine_on">Activado</string>
-    <string name="engine_off_help">Solo CanalPeer reproduce los canales.</string>
-    <string name="engine_on_help">Otras apps de este dispositivo, como los reproductores de listas, pueden reproducir canales AceStream a través de CanalPeer en 127.0.0.1:6878. Sigue activo en segundo plano.</string>
-    <string name="engine_notif">Motor de CanalPeer activo: otras apps pueden reproducir canales a través de él</string>
+    <string name="engine_off_help">Solo Swarm reproduce los canales.</string>
+    <string name="engine_on_help">Otras apps de este dispositivo, como los reproductores de listas, pueden reproducir canales AceStream a través de Swarm en 127.0.0.1:6878. Sigue activo en segundo plano.</string>
+    <string name="engine_notif">Motor de Swarm activo: otras apps pueden reproducir canales a través de él</string>
     <string name="engine_turn_off">Desactivar</string>
     <string name="engine_port_busy">El puerto 6878 está en uso: cierra Ace Stream primero.</string>
 </resources>

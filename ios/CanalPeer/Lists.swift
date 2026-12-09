@@ -395,7 +395,7 @@ final class AppModel: ObservableObject {
         struct Reply: Decodable { let backup: String? }
         guard let text = decode(Reply.self, await core(Req()))?.backup else { return nil }
         let day = Date().formatted(.iso8601.year().month().day())
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("canalpeer-lists-\(day).json")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("swarm-lists-\(day).json")
         do { try Data(text.utf8).write(to: url, options: .atomic) } catch { return nil }
         return url
     }
