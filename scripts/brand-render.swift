@@ -18,6 +18,8 @@ struct Job: Decodable {
     let mark: Mark
     let box: [Double] // x, y (from the top) and size of the 200 x 200 mark
     let text: Label?
+    let texts: [Label]? // more lines, for the README and social images
+    let ghost: [Double]? // x, y, size of a faint, larger copy of the mark behind
 }
 
 struct Mark: Decodable {
@@ -64,24 +66,41 @@ for job in spec.jobs {
         ctx.fillPath()
     }
 
+    if let g = job.ghost {
+        drawMark(ctx, job.mark, g, alpha: 0.07)
+    }
+    drawMark(ctx, job.mark, job.box, alpha: 1)
+
+    for t in (job.text.map { [$0] } ?? []) + (job.texts ?? []) {
+        draw(ctx, t)
+    }
+
+    let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
+    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: job.out))
+    print("wrote \(job.out.split(separator: "/").suffix(3).joined(separator: "/")) \(job.w)x\(job.h)")
+}
+
+func drawMark(_ ctx: CGContext, _ mark: Mark, _ box: [Double], alpha: Double) {
     ctx.saveGState()
-    ctx.translateBy(x: job.box[0], y: job.box[1])
-    ctx.scaleBy(x: job.box[2] / 200, y: job.box[2] / 200)
-    for d in job.mark.dots {
-        ctx.setFillColor(color(spec.honey, d[3]))
+    ctx.translateBy(x: box[0], y: box[1])
+    ctx.scaleBy(x: box[2] / 200, y: box[2] / 200)
+    for d in mark.dots {
+        ctx.setFillColor(color(spec.honey, d[3] * alpha))
         ctx.fillEllipse(in: CGRect(x: d[0] - d[2], y: d[1] - d[2], width: 2 * d[2], height: 2 * d[2]))
     }
-    let c = job.mark.centre
+    let c = mark.centre
     let disk = CGMutablePath()
     disk.addEllipse(in: CGRect(x: 100 - c.r, y: 100 - c.r, width: 2 * c.r, height: 2 * c.r))
     disk.addLines(between: c.tri.map { CGPoint(x: $0[0], y: $0[1]) })
     disk.closeSubpath()
     ctx.addPath(disk)
-    ctx.setFillColor(color(spec.honey))
+    ctx.setFillColor(color(spec.honey, alpha))
     ctx.fillPath(using: .evenOdd)
     ctx.restoreGState()
+}
 
-    if let t = job.text {
+func draw(_ ctx: CGContext, _ t: Label) {
+    do {
         let descs = CTFontManagerCreateFontDescriptorsFromURL(URL(fileURLWithPath: t.font) as CFURL) as! [CTFontDescriptor]
         let font = CTFontCreateWithFontDescriptor(descs[0], t.size, nil)
         let str = NSAttributedString(string: t.s, attributes: [
@@ -96,8 +115,4 @@ for job in spec.jobs {
         CTLineDraw(CTLineCreateWithAttributedString(str), ctx)
         ctx.restoreGState()
     }
-
-    let rep = NSBitmapImageRep(cgImage: ctx.makeImage()!)
-    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: job.out))
-    print("wrote \(job.out.split(separator: "/").suffix(3).joined(separator: "/")) \(job.w)x\(job.h)")
 }

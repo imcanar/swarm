@@ -1,6 +1,7 @@
 # AGENTS.md
 
-Guidance for coding agents working in this repository. Read `README.md` too.
+Guidance for coding agents working in this repository. Read `docs/DEVELOPMENT.md` too
+(how each app is built and released); `README.md` is the project's front page.
 
 CanalPeer native players: each device joins the AceStream swarm itself and plays
 the live stream, with no server in between. The server-side web player is the

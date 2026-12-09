@@ -16,6 +16,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HONEY = "#F2B33D"
 NIGHT = "#0E0F13"
 TEXT = "#F1F2F4"
+MUTED = "#A3A9B3"
+TAGLINE = "Live AceStream channels, peer to peer."
+PLATFORMS = "iPhone  ·  Fire TV  ·  Android  ·  Windows  ·  Mac  ·  Linux"
 
 
 def dots(small):
@@ -129,6 +132,8 @@ def main():
     )
 
     font = str(ROOT / "android/app/src/main/res/font/outfit_bold.ttf")
+    regular = str(ROOT / "android/app/src/main/res/font/outfit_regular.ttf")
+    semibold = str(ROOT / "android/app/src/main/res/font/outfit_semibold.ttf")
     mark = lambda small: {"dots": dots(small), "centre": centre(small)}
     jobs = [
         # Square, opaque icons: iOS and the system round their corners.
@@ -140,6 +145,20 @@ def main():
         # Fire TV and Android TV: the banner on the launcher's row of apps.
         {"out": "android/app/src/main/res/drawable-xhdpi/banner.png", "w": 320, "h": 180, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [34, 42, 96],
          "text": {"s": "swarm", "x": 142, "baseline": 105, "size": 50, "font": font, "color": TEXT}},
+        # GitHub: the README's banner (rounded, so it sits on light and dark
+        # pages) and the repository's social preview (Settings > Social preview).
+        {"out": "brand/banner.png", "w": 1280, "h": 400, "bg": NIGHT, "radius": 28, "mark": mark(False), "box": [96, 80, 240], "ghost": [880, -150, 700],
+         "texts": [
+             {"s": "swarm", "x": 380, "baseline": 222, "size": 150, "font": font, "color": TEXT},
+             {"s": TAGLINE, "x": 386, "baseline": 285, "size": 36, "font": regular, "color": MUTED},
+             {"s": PLATFORMS, "x": 386, "baseline": 335, "size": 26, "font": semibold, "color": HONEY},
+         ]},
+        {"out": "brand/social-preview.png", "w": 1280, "h": 640, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [130, 190, 260], "ghost": [820, -120, 900],
+         "texts": [
+             {"s": "swarm", "x": 440, "baseline": 345, "size": 170, "font": font, "color": TEXT},
+             {"s": TAGLINE, "x": 447, "baseline": 418, "size": 40, "font": regular, "color": MUTED},
+             {"s": PLATFORMS, "x": 447, "baseline": 475, "size": 29, "font": semibold, "color": HONEY},
+         ]},
     ]
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as t:
         json.dump({"honey": HONEY, "jobs": [dict(j, out=str(ROOT / j["out"])) for j in jobs]}, t)

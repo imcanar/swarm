@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds a signed Android release from the current tree as dist/CanalPeer-<VERSION>-android.apk
+# Builds a signed Android release from the current tree as dist/Swarm-<VERSION>-android.apk
 # and uploads it to the R2 bucket "canalpeer", served at https://dl.canalpeer.com/.
 # Installed copies learn about it once canalpeer-web's web/public/app/latest.json
 # points at it.
@@ -16,8 +16,8 @@ source "$CANALPEER_SECRETS/release.env"
 source "$CANALPEER_R2_ENV"
 set +a
 version=$(cat VERSION)
-# The same pattern as the desktop zips: CanalPeer-<version>-<platform>.<ext>.
-apk="CanalPeer-$version-android.apk"
+# The same pattern as the desktop zips: Swarm-<version>-<platform>.<ext>.
+apk="Swarm-$version-android.apk"
 make android-release
 mkdir -p dist
 cp android/app/build/outputs/apk/release/app-release.apk "dist/$apk"

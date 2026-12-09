@@ -15,6 +15,9 @@ and faint, and none touches the disk.
 - `swarm-mark-white.svg`: on video and photos.
 - `icon-1024.png`, `icon-small-64.png`: the rounded-square app icon, for the
   desktop packages.
+- `banner.png`: the top of the README (1280 x 400).
+- `social-preview.png`: the image link previews show for the repository
+  (1280 x 640), set in the repository's Settings > Social preview.
 
 Every asset, the app icons and vectors included, comes from one geometry in
 `scripts/brand-assets.py`. Change it there and run, from the repository root,

@@ -10,7 +10,7 @@
 # active gh account is left alone.
 set -euo pipefail
 platform=$1 version=$2; shift 2
-repo=pineda89/canalpeer tag=v$version # one release per version, every platform's files in it
+repo=imcanar/swarm tag=v$version # one release per version, every platform's files in it
 GH_TOKEN=$(gh auth token --user "${repo%%/*}")
 export GH_TOKEN
 dl=https://github.com/$repo/releases/download/$tag
@@ -44,7 +44,7 @@ if assets=$(gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' 
 	gh release upload "$tag" -R "$repo" "$@"
 else
 	notes=$(cd core && go run ./cmd/changelog notes "$version")
-	gh release create "$tag" -R "$repo" --target master --title "CanalPeer $version" --notes "$notes" "$@"
+	gh release create "$tag" -R "$repo" --target master --title "Swarm $version" --notes "$notes" "$@"
 	# The whole history, in English, where it has always been.
 	put CHANGELOG.md "changelog $version" "$(cd core && go run ./cmd/changelog markdown)"
 fi
@@ -56,15 +56,15 @@ desktop)
 	# they carry (updateKey). The same "sig" goes into canalpeer-web's desktop.json.
 	: "${CANALPEER_UPDATE_KEY:?the update signing key (made by core/cmd/sign gen)}"
 	export CANALPEER_UPDATE_KEY
-	sig() { (cd core && go run ./cmd/sign "../dist/CanalPeer-$version-$1"); }
+	sig() { (cd core && go run ./cmd/sign "../dist/Swarm-$version-$1"); }
 	sw=$(sig windows-x64.zip) sm=$(sig mac.zip) sx=$(sig linux-x64.tar.gz) sa=$(sig linux-arm64.tar.gz)
 	body=$(printf '{\n  "version": "%s",\n  "windows": "%s",\n  "windowsExe": "%s",\n  "mac": "%s",\n  "linuxX64": "%s",\n  "linuxArm64": "%s",\n  "sig": {"windows": "%s", "mac": "%s", "linuxX64": "%s", "linuxArm64": "%s"}\n}\n' "$version" \
-		"$dl/CanalPeer-$version-windows-x64.zip" "$dl/CanalPeer-$version-windows-x64.exe" "$dl/CanalPeer-$version-mac.zip" \
-		"$dl/CanalPeer-$version-linux-x64.tar.gz" "$dl/CanalPeer-$version-linux-arm64.tar.gz" "$sw" "$sm" "$sx" "$sa")
+		"$dl/Swarm-$version-windows-x64.zip" "$dl/Swarm-$version-windows-x64.exe" "$dl/Swarm-$version-mac.zip" \
+		"$dl/Swarm-$version-linux-x64.tar.gz" "$dl/Swarm-$version-linux-arm64.tar.gz" "$sw" "$sm" "$sx" "$sa")
 	echo "$body" ;;
 android)
 	file=latest.json
-	body=$(printf '{\n  "version": "%s",\n  "url": "%s"\n}\n' "$version" "$dl/CanalPeer-$version-android.apk") ;;
+	body=$(printf '{\n  "version": "%s",\n  "url": "%s"\n}\n' "$version" "$dl/Swarm-$version-android.apk") ;;
 *) echo "unknown platform $platform" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
