@@ -1,6 +1,9 @@
 package main
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
 
 // appUpdate is what the app knows about updates, shared by the launcher and
 // whichever player is open: an offer to show, and a release staged to swap in.
@@ -58,10 +61,10 @@ func (a *appUpdate) banner() (text, url string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.next != nil {
-		return "CanalPeer " + a.next.version + " will be installed when you close the app.", ""
+		return fmt.Sprintf(txtWillInstall, a.next.version), ""
 	}
 	if a.offer != nil && a.offer.url != "" {
-		return "CanalPeer " + a.offer.version + " is available", a.offer.url
+		return fmt.Sprintf(txtAvailable, a.offer.version), a.offer.url
 	}
 	if a.offer != nil {
 		return a.offer.text, ""

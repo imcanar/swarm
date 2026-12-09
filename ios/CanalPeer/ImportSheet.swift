@@ -1,0 +1,284 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Importing a list: from a link, a pasted text or a file. What it finds is
+/// shown first (how many channels, with names, logos, guide), and saved only
+/// when the viewer says so: as a new list or into one of theirs.
+struct ImportSheet: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var link = ""
+    @State private var text = ""
+    @State private var into = -1 // -1: a new list
+    @State private var picking = false
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var found: FoundList?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let found {
+                    preview(found)
+                } else {
+                    source
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.bg.ignoresSafeArea())
+            .font(.outfit(.body))
+            .navigationTitle(t("import"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(t("cancel")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy {
+                        ProgressView()
+                    } else if let found {
+                        Button(t("save")) { Task { await save(found) } }.font(.outfit(.body, .semibold))
+                    } else {
+                        Button(t("check")) { Task { await check() } }.font(.outfit(.body, .semibold))
+                            .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+            .toolbarBackground(Color.bg, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+        }
+        .tint(.accent)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.m3uPlaylist, .plainText, .text, .data]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            if let data = try? Data(contentsOf: url) {
+                text = String(decoding: data, as: UTF8.self)
+                link = ""
+            }
+        }
+        .onAppear { into = app.current.map { $0.isFav ? -1 : app.open } ?? -1 }
+    }
+
+    // MARK: Where the list comes from
+
+    @ViewBuilder private var source: some View {
+        Section {
+            TextField(t("link_to_list"), text: $link)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button {
+                if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    if s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains("\n") { link = s } else { text = s }
+                }
+            } label: { Label(t("paste"), systemImage: "doc.on.clipboard") }
+        } header: {
+            Text(t("from_link"))
+        } footer: {
+            Text(t("from_link_help"))
+        }
+        .listRowBackground(Color.panel)
+
+        Section {
+            TextEditor(text: $text)
+                .frame(minHeight: 140)
+                .font(.system(.footnote, design: .monospaced))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button { picking = true } label: { Label(t("open_file"), systemImage: "folder") }
+        } header: {
+            Text(t("from_text"))
+        } footer: {
+            Text(t("import_text"))
+        }
+        .listRowBackground(Color.panel)
+
+        Section {
+            Picker(t("import_into_label"), selection: $into) {
+                Text(t("as_new_list")).tag(-1)
+                ForEach(Array(app.lists.enumerated()), id: \.offset) { i, l in
+                    if !l.isFav { Text(l.name).tag(i) }
+                }
+            }
+        }
+        .listRowBackground(Color.panel)
+
+        if let problem {
+            Section { Text(problem).foregroundStyle(Color.err) }.listRowBackground(Color.panel)
+        }
+    }
+
+    // MARK: What was found
+
+    @ViewBuilder private func preview(_ f: FoundList) -> some View {
+        let c = f.channels
+        Section {
+            row(t("info_channels"), "\(c.count)")
+            row(t("info_named"), t("info_of", Int64(c.filter { !$0.name.isEmpty }.count), Int64(c.count)))
+            row(t("info_logos"), t("info_of", Int64(c.filter { !($0.logo ?? "").isEmpty }.count), Int64(c.count)))
+            row(t("info_groups"), groupCount(c))
+            row(t("info_guide"), host(f.epg) ?? t("info_no"))
+            if let src = host(f.source) { row(t("info_link"), src) }
+        } header: {
+            Text(f.name.map { t("found_named", $0) } ?? t("found"))
+        } footer: {
+            Text(into >= 0 && app.lists.indices.contains(into) ? t("import_into", app.lists[into].name) : t("import_new"))
+        }
+        .listRowBackground(Color.panel)
+
+        Section {
+            ForEach(c.prefix(8)) { ch in
+                HStack(spacing: 12) {
+                    LogoView(link: ch.logo, name: ch.name, size: 32)
+                    Text(ch.title).lineLimit(1)
+                    Spacer()
+                    if let g = ch.group, !g.isEmpty { Text(g).font(.outfit(.footnote)).foregroundStyle(Color.muted).lineLimit(1) }
+                }
+            }
+            if c.count > 8 { Text(t("and_more", Int64(c.count - 8))).foregroundStyle(Color.muted) }
+        }
+        .listRowBackground(Color.panel)
+
+        Section {
+            Button(t("back")) { found = nil }
+        }
+        .listRowBackground(Color.panel)
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(Color.muted)
+            Spacer()
+            Text(value).foregroundStyle(Color.ink).multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func groupCount(_ c: [ListChannel]) -> String {
+        let n = grouped(c).filter { !$0.key.isEmpty }.count
+        return n == 0 ? t("info_none") : "\(n)"
+    }
+
+    // MARK: Doing it
+
+    /// A link (in its field, or alone in the text) is downloaded; anything
+    /// else is read as the list itself.
+    private func check() async {
+        problem = nil
+        busy = true
+        defer { busy = false }
+        var src = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        var r = FoundList(channels: [])
+        if src.isEmpty {
+            r = await app.parse(text)
+            let lone = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.channels.isEmpty, lone.hasPrefix("http"), !lone.contains(where: \.isWhitespace) { src = lone }
+        }
+        if !src.isEmpty {
+            do {
+                r = try await app.fetch(src)
+            } catch {
+                problem = (error as? ListError)?.text ?? error.localizedDescription
+                return
+            }
+        }
+        guard !r.channels.isEmpty else {
+            problem = t(src.isEmpty ? "no_channels_text" : "no_channels_link")
+            return
+        }
+        found = r
+    }
+
+    private func save(_ f: FoundList) async {
+        busy = true
+        let msg = await app.keep(f, into: into >= 0 ? into : nil)
+        busy = false
+        app.say(msg)
+        dismiss()
+    }
+}
+
+/// The open list's summary: what it has, its guide and its signal, to tell
+/// lists apart and see why one shows no logos or programmes.
+struct ListInfoView: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let l = app.current {
+                    let c = l.channels
+                    let n = Int64(c.count)
+                    Section {
+                        row(t("info_channels"), "\(c.count)")
+                        row(t("info_named"), t("info_of", Int64(c.filter { !$0.name.isEmpty }.count), n))
+                        row(t("info_logos"), t("info_of", Int64(c.filter { !($0.logo ?? "").isEmpty }.count), n),
+                            logoHosts(c).map { t("info_logo_from", $0) })
+                        row(t("info_tvg"), t("info_of", Int64(c.filter { !($0.tvg ?? "").isEmpty }.count), n))
+                        row(t("info_groups"), groupCount(c))
+                    }
+                    .listRowBackground(Color.panel)
+                    Section {
+                        row(t("info_guide"), guide(l), guideNote(l))
+                        row(t("info_link"), host(l.source) ?? t("info_no"))
+                        row(t("info_live"), liveCounts(c), app.liveChecking ? t("info_live_checking") : nil)
+                    }
+                    .listRowBackground(Color.panel)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.bg.ignoresSafeArea())
+            .font(.outfit(.body))
+            .navigationTitle(app.current?.name ?? "")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("close")) { dismiss() } } }
+            .toolbarBackground(Color.bg, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+        }
+        .tint(.accent)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ label: String, _ value: String, _ note: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).foregroundStyle(Color.muted)
+                Spacer()
+                Text(value).foregroundStyle(Color.ink).multilineTextAlignment(.trailing)
+            }
+            if let note { Text(note).font(.outfit(.footnote)).foregroundStyle(Color.muted) }
+        }
+    }
+
+    private func groupCount(_ c: [ListChannel]) -> String {
+        let n = grouped(c).filter { !$0.key.isEmpty }.count
+        return n == 0 ? t("info_none") : "\(n)"
+    }
+
+    /// Where the logos come from: the three hosts most of them are on.
+    private func logoHosts(_ c: [ListChannel]) -> String? {
+        var count: [String: Int] = [:]
+        for ch in c { if let h = host(ch.logo) { count[h, default: 0] += 1 } }
+        guard !count.isEmpty else { return nil }
+        return count.sorted { $0.value > $1.value }.prefix(3).map(\.key).joined(separator: ", ")
+    }
+
+    private func guide(_ l: ChannelList) -> String {
+        guard let epg = l.epg else { return t("info_no") }
+        let h = host(epg) ?? epg
+        let now = l.channels.filter { app.now[$0.id] != nil }.count
+        return app.guideInfo == nil ? h : t("info_guide_now", h, Int64(now))
+    }
+
+    private func guideNote(_ l: ChannelList) -> String? {
+        guard l.epg != nil else { return nil }
+        if app.guideLoading { return t("guide_loading") }
+        if let e = app.guideError { return t("guide_failed", e) }
+        return app.guideInfo.map { guideCoverage($0, l.channels.count) }
+    }
+
+    private func liveCounts(_ c: [ListChannel]) -> String {
+        let on = c.filter { app.live[$0.id]?.on == true }.count
+        let off = c.filter { app.live[$0.id]?.on == false }.count
+        return t("info_live_counts", Int64(on), Int64(off), Int64(c.count - on - off))
+    }
+}

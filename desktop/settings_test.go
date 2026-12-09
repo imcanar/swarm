@@ -50,3 +50,29 @@ func TestSettingsEngine(t *testing.T) {
 		t.Fatalf("after saving the engine off: %+v", s)
 	}
 }
+
+// Sharing and statistics: defaults, a change kept with the rest, unknown values refused.
+func TestSaveSetting(t *testing.T) {
+	dir := t.TempDir()
+	if s := loadSettings(dir); s.Upload != "normal" || !s.statsOn() {
+		t.Fatalf("defaults: %+v", s)
+	}
+	saveVpn(dir, "on")
+	if !saveSetting(dir, "upload", "limited") || !saveSetting(dir, "stats", "off") {
+		t.Fatal("a known setting was refused")
+	}
+	for _, kv := range [][2]string{{"upload", "fast"}, {"stats", "maybe"}, {"vpn", "off"}} {
+		if saveSetting(dir, kv[0], kv[1]) {
+			t.Errorf("%s=%s was accepted", kv[0], kv[1])
+		}
+	}
+	s := loadSettings(dir)
+	if s.Upload != "limited" || s.statsOn() || s.Vpn != "on" {
+		t.Fatalf("got %+v", s)
+	}
+	for mode, want := range map[string]int64{"normal": 0, "limited": limitedUploadKBps, "off": -1, "": 0} {
+		if got := uploadKBps(mode); got != want {
+			t.Errorf("uploadKBps(%q) = %d, want %d", mode, got, want)
+		}
+	}
+}

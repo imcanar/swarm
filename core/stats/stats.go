@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"canalpeer.com/core/route"
@@ -34,6 +35,9 @@ var Roots func() *x509.CertPool
 // Open reports that the app was opened. Without a dataDir no install id can
 // be kept, so nothing is sent.
 func Open(platform, version, dataDir string) {
+	if off.Load() { // not even an install id is made
+		return
+	}
 	if dataDir == "" {
 		log.Print("stats: no data dir, open not reported")
 		return
@@ -53,7 +57,17 @@ func Play(id string) {
 	go report("/api/app/play", map[string]string{"id": id})
 }
 
+// off is the viewer's "send no statistics" (SetEnabled(false)).
+var off atomic.Bool
+
+// SetEnabled turns the reports on or off for the whole process. Off, nothing
+// is sent from then on; an install id already made stays on the device.
+func SetEnabled(on bool) { off.Store(!on) }
+
 func report(path string, body any) {
+	if off.Load() {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if err := send(ctx, path, body); err != nil {

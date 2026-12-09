@@ -289,7 +289,8 @@ func TestMirrorKeyIsAES256(t *testing.T) {
 	}
 	// The workflow that seals the mirror carries its own copy of the key.
 	wf, err := os.ReadFile("../../.github/workflows/mirror.yml")
-	if err != nil || !strings.Contains(string(wf), "MIRROR_KEY: "+hex.EncodeToString(mirrorKey)+"\n") {
+	// A Windows checkout may carry CRLF line ends.
+	if err != nil || !strings.Contains(strings.ReplaceAll(string(wf), "\r\n", "\n"), "MIRROR_KEY: "+hex.EncodeToString(mirrorKey)+"\n") {
 		t.Fatalf("the mirror workflow does not seal with mirrorKey (%v)", err)
 	}
 	if _, err := openMirror(testKey, []byte("plain gzip, not sealed")); err == nil {

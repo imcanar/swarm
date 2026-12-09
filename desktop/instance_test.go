@@ -2,16 +2,12 @@ package main
 
 import (
 	"os"
-	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
 
-func sockPath(t *testing.T) string {
-	dir, _ := os.MkdirTemp("", "cpi") // short: Unix socket names are limited
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	return filepath.Join(dir, "i.sock")
-}
+func sockPath(t *testing.T) string { return testIPCPath(t) }
 
 func TestFirstInstanceIsPrimary(t *testing.T) {
 	_, primary, err := claimInstance(sockPath(t))
@@ -40,6 +36,9 @@ func TestSecondInstanceHandsOverURL(t *testing.T) {
 }
 
 func TestStaleSocketIsReclaimed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a named pipe dies with its process: nothing is left behind")
+	}
 	path := sockPath(t)
 	os.WriteFile(path, nil, 0o600) // left behind by a crashed instance
 	if _, primary, err := claimInstance(path); err != nil || !primary {

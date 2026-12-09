@@ -1,32 +1,40 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{or .Lang "en"}}">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 @font-face { font-family: Outfit; font-weight: 400; src: url(data:font/ttf;base64,{{.FontRegular}}) format("truetype"); }
 @font-face { font-family: Outfit; font-weight: 600; src: url(data:font/ttf;base64,{{.FontSemiBold}}) format("truetype"); }
 @font-face { font-family: Outfit; font-weight: 700; src: url(data:font/ttf;base64,{{.FontBold}}) format("truetype"); }
 :root {
-  --bg: #0f1115; --panel: #16191f; --line: #2b313a; --text: #e8ebef; --ink: #f3f5f7;
+  --bg: #0f1115; --panel: #16191f; --card: #12151a; --line: #2b313a; --text: #e8ebef; --ink: #f3f5f7;
   --muted: #adb4be; --accent: #5fb8a0; --on-accent: #0b1512; --err: #e5677f;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
+[hidden] { display: none !important; }
+/* A computer window: a header, then the lists and the recent channels side by
+   side, each scrolling on its own. A narrow window stacks them (see the end). */
 body {
-  background: var(--bg); color: var(--text); font: 16px/1.4 Outfit, system-ui, sans-serif;
-  display: flex; flex-direction: column; align-items: center; padding: 24px;
+  background: var(--bg); color: var(--text); font: 15px/1.4 Outfit, system-ui, sans-serif;
+  display: flex; flex-direction: column; gap: 14px; padding: 16px 20px 10px; overflow: hidden;
   user-select: none; -webkit-user-select: none; cursor: default;
 }
-.grow { flex: 1; }
-.mark { width: 96px; height: 96px; }
+.top { display: flex; align-items: center; gap: 20px; flex-shrink: 0; }
+.brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.mark { width: 44px; height: 44px; }
 .mark svg { width: 100%; height: 100%; }
-h1 { margin: 0 0 8px; font-size: 34px; font-weight: 400; color: var(--ink); }
+h1 { margin: 0; font-size: 24px; line-height: 1.1; font-weight: 400; color: var(--ink); }
 h1 b { font-weight: 700; color: var(--accent); }
-.tag { color: var(--muted); font-size: 15px; margin-bottom: 40px; }
-form { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; }
+.tag { color: var(--muted); font-size: 12px; }
+form#f { flex: 1; min-width: 0; max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.watch { display: flex; gap: 8px; }
+.watch input { flex: 1; min-width: 0; }
+.watch button { padding: 0 28px; }
 input {
-  font: inherit; color: var(--text); background: var(--panel); min-height: 48px; padding: 0 14px;
+  font: inherit; color: var(--text); background: var(--panel); min-height: 44px; padding: 0 14px;
   border: 1px solid var(--line); border-radius: 8px; outline: none; user-select: text; -webkit-user-select: text;
 }
 input::placeholder { color: var(--muted); }
@@ -36,41 +44,81 @@ input.bad { border-color: var(--err); }
 .error.shown { display: block; }
 button {
   font: inherit; font-weight: 600; color: var(--on-accent); background: var(--accent);
-  min-height: 48px; border: 0; border-radius: 8px; cursor: pointer;
+  min-height: 44px; border: 0; border-radius: 8px; cursor: pointer;
 }
 button:active { opacity: 0.8; }
 .banner {
-  width: 100%; max-width: 420px; padding: 12px; text-align: center; font-size: 15px;
+  flex-shrink: 0; padding: 10px 14px; font-size: 14px;
   border: 1px solid var(--accent); border-radius: 8px;
 }
 .banner a { color: var(--accent); font-weight: 600; cursor: pointer; margin-left: 6px; }
-.notes { margin: 8px 0 0; padding-left: 18px; text-align: left; color: var(--muted); font-size: 14px; }
-.notes li { margin-top: 4px; }
-.recent { width: 100%; max-width: 420px; margin-top: 24px; }
-.recent h2 { margin: 0 0 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
-.row { display: flex; gap: 6px; margin-top: 6px; }
+.notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; columns: 2 280px; }
+.notes li { margin-top: 2px; }
+.main {
+  flex: 1; min-height: 0; display: grid; gap: 16px;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
+}
+.main > :only-child { grid-column: 1 / -1; }
+.card {
+  min-height: 0; display: flex; flex-direction: column; padding: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+}
+.card h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -6px 0 0; padding-right: 6px; }
+.recent .scroll { display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; gap: 4px; }
 .row .play {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 14px; min-height: 48px;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 52px;
   background: var(--panel); color: var(--text); font-weight: 400; text-align: left; border: 2px solid transparent;
 }
+.row .play:hover { background: #1b1f26; }
 .row .play:focus-visible { border-color: var(--accent); outline: none; }
 .row .names { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Names show whole: up to two lines, and the tooltip has the rest. */
+.row .name {
+  overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.row .logo {
+  width: 40px; height: 40px; flex-shrink: 0; border-radius: 8px; background: #222831; overflow: hidden;
+  display: grid; place-items: center; color: var(--muted); font-weight: 600; font-size: 16px;
+}
+.row .logo img { width: 100%; height: 100%; object-fit: contain; }
+/* Whether anyone broadcasts the channel now (status.go): green yes, red no. */
+.row .logo { position: relative; }
+.row .logo .dot {
+  position: absolute; right: 2px; bottom: 2px; width: 11px; height: 11px; border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.row .logo .dot.on { background: #3ecf6e; }
+.row .logo .dot.off { background: #e5484d; }
+.row .now { display: flex; flex-direction: column; min-width: 0; margin-top: 2px; font-size: 13px; }
+.row .now:empty { display: none; }
+.row .now .prog { overflow-wrap: anywhere; color: var(--text); opacity: 0.9; } /* whole, over as many lines as it takes */
+.row .now .when { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.row .now .bar { flex: 1; height: 3px; background: var(--line); border-radius: 2px; }
+.row .now .bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .row .id { font: 12px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); cursor: copy; align-self: flex-start; }
 .row .id:hover { color: var(--accent); }
-.row .ago { color: var(--muted); font-size: 13px; white-space: nowrap; }
-.row .x { width: 48px; background: none; color: var(--muted); font-weight: 400; border: 2px solid transparent; }
+.row .ago { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.row .meta { display: flex; align-items: baseline; gap: 10px; }
+.row .x { width: 36px; background: none; color: var(--muted); font-weight: 400; border: 2px solid transparent; }
 .row .x:hover, .row .x:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
-footer { color: var(--muted); font-size: 13px; display: flex; gap: 12px; }
+.row .acts { display: flex; flex-direction: column; gap: 2px; }
+.row .acts .x { flex: 1; min-height: 0; width: 32px; padding: 0; font-size: 13px; }
+.row .x.star { font-size: 15px; }
+.row .x.star.on { color: #f5c542; }
+.recent .row .x { width: 28px; } /* three of them beside a recent channel */
+footer { flex-shrink: 0; color: var(--muted); font-size: 12px; display: flex; justify-content: center; gap: 12px; }
 footer a { color: var(--muted); cursor: pointer; text-decoration: underline; }
 .gear {
-  position: fixed; top: 12px; right: 12px; width: 44px; min-height: 44px; font-size: 22px; font-weight: 400;
-  background: none; color: var(--muted); border: 2px solid transparent; z-index: 2; /* above the open panel */
+  width: 44px; min-height: 44px; font-size: 22px; font-weight: 400; flex-shrink: 0;
+  background: none; color: var(--muted); border: 2px solid transparent;
 }
 .gear:hover, .gear:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
 .settings {
-  position: fixed; top: 0; right: 0; bottom: 0; width: 48%; padding: 24px 16px; display: none;
-  background: var(--panel); border-left: 1px solid var(--line); flex-direction: column; gap: 10px; z-index: 1;
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92%); padding: 24px 16px; display: none;
+  background: var(--panel); border-left: 1px solid var(--line); flex-direction: column; gap: 10px; z-index: 3; /* over the ⚙, which would sit on its ✕ */
+  overflow-y: auto; box-shadow: -12px 0 32px rgb(0 0 0 / 0.4);
 }
 .settings.open { display: flex; }
 .settings h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; color: var(--ink); display: flex; align-items: center; }
@@ -79,7 +127,7 @@ footer a { color: var(--muted); cursor: pointer; text-decoration: underline; }
   background: none; color: var(--muted); border: 2px solid transparent;
 }
 .settings .close:hover, .settings .close:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
-.settings h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.settings h3 { margin: 6px 0 0; font-size: 15px; font-weight: 600; }
 .settings .opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings .opt {
   flex: 1; min-height: 40px; padding: 0 8px; font-size: 14px; font-weight: 400;
@@ -91,50 +139,182 @@ footer a { color: var(--muted); cursor: pointer; text-decoration: underline; }
 .settings .inuse { color: var(--accent); }
 .settings .busy { color: var(--err); font-size: 13px; }
 .settings .busy:empty { display: none; }
+.listhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.listhead h2 { margin-right: 8px; }
+.listhead select {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--panel); min-height: 36px;
+  min-width: 180px; max-width: 360px; flex: 0 1 auto;
+  padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; outline: none;
+}
+.listhead select:focus-visible { border-color: var(--accent); }
+.listhead .search { flex: 1 1 200px; min-width: 160px; min-height: 36px; margin-left: auto; font-size: 14px; }
+.tool {
+  width: 36px; min-height: 36px; font-size: 18px; font-weight: 400; background: none; color: var(--muted);
+  border: 2px solid transparent;
+}
+.tool:hover, .tool:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
+.listmenu, .editor .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.listmenu button, .editor .acts button.alt {
+  flex: 1; min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 400;
+  background: var(--bg); color: var(--text); border: 2px solid var(--line);
+}
+.listmenu button { flex: 0 1 auto; }
+.listmenu button:hover, .listmenu button:focus-visible, .editor .acts button.alt:hover,
+.editor .acts button.alt:focus-visible { border-color: var(--accent); outline: none; }
+.listmenu .danger, .editor .acts .danger { color: var(--err); }
+.editor { margin-top: 8px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.editor p { margin: 0 0 8px; font-size: 14px; }
+.editor input, .editor textarea { width: 100%; }
+.editor .acts button { flex: 1; min-height: 40px; }
+.info { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; font-size: 14px; }
+.info dt { color: var(--dim); }
+.info dd { margin: 0; overflow-wrap: anywhere; }
+.info .groups { color: var(--dim); font-size: 13px; }
+textarea {
+  font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--text); background: var(--bg); min-height: 120px;
+  padding: 10px; border: 1px solid var(--line); border-radius: 8px; outline: none; resize: vertical;
+  user-select: text; -webkit-user-select: text;
+}
+textarea:focus { border-color: var(--accent); }
+.lists .hint, .lists .status { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.lists .status { color: var(--accent); }
+.lists .status:empty, .lists .hint:empty { display: none; }
+/* The channels fill the width in columns, as many as fit. */
+#listrows { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; }
+/* A group's name, a button that opens or closes it (closed at first). */
+.lists .group {
+  grid-column: 1 / -1; margin-top: 6px; padding: 8px 6px; min-height: 0; display: flex; align-items: center; gap: 8px;
+  background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; text-align: left;
+  font-size: 13px; font-weight: 600; color: var(--accent); letter-spacing: 0.04em; cursor: pointer;
+}
+.lists .group:first-child { margin-top: 0; }
+.lists .group:hover { background: rgb(255 255 255 / 0.03); }
+.lists .group:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.lists .group .arrow { width: 12px; color: var(--muted); transition: transform 0.15s; }
+.lists .group[aria-expanded="true"] .arrow { transform: rotate(90deg); }
+.lists .group .count { margin-left: auto; color: var(--muted); font-weight: 400; letter-spacing: 0; }
+form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+.addf input { flex: 2 1 220px; min-width: 0; min-height: 40px; font-size: 14px; }
+.addf #addname { flex: 1 1 160px; }
+.addf button { min-height: 40px; padding: 0 20px; }
+.lists .error { margin-top: 6px; }
+/* A narrow window: everything in one column, the page scrolls as a whole. */
+@media (max-width: 760px) {
+  html, body { height: auto; }
+  body { min-height: 100vh; overflow: visible; }
+  .top { flex-wrap: wrap; }
+  form#f { order: 3; flex-basis: 100%; max-width: none; }
+  .gear { margin-left: auto; }
+  .main { flex: none; display: flex; flex-direction: column; }
+  .card { min-height: auto; }
+  .scroll { overflow: visible; margin-right: 0; padding-right: 0; }
+}
 </style>
 </head>
 <body>
-<div class="grow"></div>
-<div class="mark">{{.Mark}}</div>
-<h1>canal<b>peer</b></h1>
-<div class="tag">P2P video player</div>
-<form id="f">
-  <input id="link" autofocus spellcheck="false" autocomplete="off" placeholder="Content ID or acestream:// link">
-  <div id="error" class="error">That is not a content ID or acestream:// link.</div>
-  <button type="submit">Watch</button>
-</form>
-{{if .Recent}}<section class="recent" id="recent">
-  <h2>Recent</h2>
-  {{range .Recent}}<div class="row" data-id="{{.ID}}">
-    <button class="play" type="button" title="Watch"><span class="names"><span class="name">{{.Name}}</span><span class="id" title="Copy the acestream:// link">{{.Short}}</span></span><span class="ago">{{.Ago}}</span></button>
-    <button class="x" type="button" title="Remove" aria-label="Remove">✕</button>
+<header class="top">
+  <div class="brand">
+    <div class="mark">{{.Mark}}</div>
+    <div><h1>canal<b>peer</b></h1><div class="tag">{{.T.tagline}}</div></div>
+  </div>
+  <form id="f">
+    <div class="watch">
+      <input id="link" autofocus spellcheck="false" autocomplete="off" placeholder="{{.T.linkPlaceholder}}">
+      <button type="submit">{{.T.watch}}</button>
+    </div>
+    <div id="error" class="error">{{.T.notALink}}</div>
+  </form>
+  <button class="gear" id="gear" type="button" title="{{.T.settings}}" aria-label="{{.T.settings}}" aria-controls="settings">⚙</button>
+</header>
+{{if .Banner}}<div class="banner">{{.Banner}}{{if eq .BannerAction "download"}}<a onclick="cpDownload()">{{.T.download}}</a>{{end}}
+{{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
+<main class="main">
+<section class="lists card" id="lists">
+  <div class="listhead">
+    <h2>{{.T.myLists}}</h2>
+    <select id="listsel" aria-label="{{.T.list}}"></select>
+    <button class="tool" id="listnew" type="button" title="{{.T.newList}}" aria-label="{{.T.newList}}">＋</button>
+    <button class="tool" id="listmore" type="button" title="{{.T.listOptions}}" aria-label="{{.T.listOptions}}" aria-expanded="false" aria-controls="listmenu">⋯</button>
+    <input class="search" id="listsearch" type="search" spellcheck="false" autocomplete="off" placeholder="{{.T.search}}" aria-label="{{.T.search}}" hidden>
+  </div>
+  <div class="listmenu" id="listmenu" hidden>
+    <button type="button" data-act="update" id="listupdate">{{.T.update}}</button>
+    <button type="button" data-act="info">{{.T.infoAct}}</button>
+    <button type="button" data-act="rename">{{.T.rename}}</button>
+    <button type="button" data-act="import">{{.T.import}}</button>
+    <button type="button" data-act="link">{{.T.linkAct}}</button>
+    <button type="button" data-act="epg">{{.T.guideAct}}</button>
+    <button type="button" data-act="export">{{.T.export}}</button>
+    <button type="button" data-act="delete" class="danger">{{.T.delete}}</button>
+  </div>
+  <div class="editor" id="listedit" hidden></div>
+  <div class="status" id="liststatus" role="status"></div>
+  <div class="hint" id="listguide"></div>
+  <div class="scroll">
+    <div id="listrows"></div>
+    <div class="hint" id="listhint"></div>
+  </div>
+  <form class="addf" id="addf">
+    <input id="addname" spellcheck="false" autocomplete="off" placeholder="{{.T.namePlaceholder}}" aria-label="{{.T.channelName}}">
+    <input id="addid" spellcheck="false" autocomplete="off" placeholder="{{.T.linkPlaceholder}}" aria-label="{{.T.contentIdOrLink}}">
+    <button type="submit">{{.T.add}}</button>
+  </form>
+  <div class="error" id="adderror"></div>
+</section>
+{{if .Recent}}<section class="recent card" id="recent">
+  <h2>{{.T.recent}}</h2>
+  <div class="scroll">
+  {{range .Recent}}<div class="row" data-id="{{.ID}}" data-name="{{.Name}}">
+    <button class="play" type="button" title="{{$.T.watch}}"><span class="names"><span class="name" title="{{.Name}}">{{.Name}}</span><span class="meta"><span class="id" title="{{$.T.copyLink}}">{{.Short}}</span><span class="ago">{{.Ago}}</span></span></span></button>
+    <button class="x save" type="button" title="{{$.T.saveToList}}" aria-label="{{$.T.saveToList}}">＋</button>
+    <button class="x forget" type="button" title="{{$.T.remove}}" aria-label="{{$.T.remove}}">✕</button>
   </div>{{end}}
+  </div>
 </section>{{end}}
-<div class="grow"></div>
-{{if .Banner}}<div class="banner">{{.Banner}}{{if eq .BannerAction "download"}}<a onclick="cpDownload()">Download</a>{{end}}
-{{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
-<div class="grow"></div>{{end}}
-<footer><span>Version {{.Version}}</span><a onclick="cpLicenses()">Licenses</a></footer>
-<button class="gear" id="gear" type="button" title="Settings" aria-label="Settings" aria-controls="settings">⚙</button>
-<aside class="settings" id="settings" aria-label="Settings">
-  <h2>Settings<button class="close" id="settingsclose" type="button" title="Close" aria-label="Close">✕</button></h2>
+</main>
+<footer><span>{{.T.version}} {{.Version}}</span><a onclick="cpLicenses()">{{.T.licenses}}</a></footer>
+<aside class="settings" id="settings" aria-label="{{.T.settings}}">
+  <h2>{{.T.settings}}<button class="close" id="settingsclose" type="button" title="{{.T.close}}" aria-label="{{.T.close}}">✕</button></h2>
   <h3>VPN (WARP)</h3>
   <div class="opts" role="group" aria-label="VPN (WARP)">
-    <button type="button" class="opt{{if eq .Vpn "auto"}} on{{end}}" data-mode="auto" data-help="Direct; through WARP if nothing connects.">Automatic</button>
-    <button type="button" class="opt{{if eq .Vpn "on"}} on{{end}}" data-mode="on" data-help="All the app goes through WARP.">On</button>
-    <button type="button" class="opt{{if eq .Vpn "off"}} on{{end}}" data-mode="off" data-help="Never through WARP.">Off</button>
+    <button type="button" class="opt{{if eq .Vpn "auto"}} on{{end}}" data-mode="auto" data-help="{{.T.vpnAutoHelp}}">{{.T.vpnAuto}}</button>
+    <button type="button" class="opt{{if eq .Vpn "on"}} on{{end}}" data-mode="on" data-help="{{.T.vpnOnHelp}}">{{.T.vpnOn}}</button>
+    <button type="button" class="opt{{if eq .Vpn "off"}} on{{end}}" data-mode="off" data-help="{{.T.vpnOffHelp}}">{{.T.vpnOff}}</button>
   </div>
   <div class="help" id="vpnhelp"></div>
-  {{if .VpnInUse}}<div class="inuse" id="inuse">In use now: through WARP</div>{{end}}
-  <h3>Engine for other apps</h3>
-  <div class="opts" role="group" aria-label="Engine for other apps">
-    <button type="button" class="opt{{if not .Engine}} on{{end}}" data-engine="off" data-help="Only CanalPeer plays the channels.">Off</button>
-    <button type="button" class="opt{{if .Engine}} on{{end}}" data-engine="on" data-help="Other apps on this computer, like list players, can play AceStream channels through CanalPeer at 127.0.0.1:6878 while CanalPeer is open.">On</button>
+  {{if .VpnInUse}}<div class="inuse" id="inuse">{{.T.vpnInUse}}</div>{{end}}
+  <h3>{{.T.engineTitle}}</h3>
+  <div class="opts" role="group" aria-label="{{.T.engineTitle}}">
+    <button type="button" class="opt{{if not .Engine}} on{{end}}" data-engine="off" data-help="{{.T.engineOffHelp}}">{{.T.off}}</button>
+    <button type="button" class="opt{{if .Engine}} on{{end}}" data-engine="on" data-help="{{.T.engineOnHelp}}">{{.T.on}}</button>
   </div>
   <div class="help" id="enginehelp"></div>
   <div class="busy" id="enginebusy" role="status">{{.EngineNote}}</div>
+  <h3>{{.T.shareTitle}}</h3>
+  <div class="opts" role="group" aria-label="{{.T.shareTitle}}">
+    <button type="button" class="opt{{if eq .Upload "normal" ""}} on{{end}}" data-upload="normal" data-help="{{.T.shareNormalHelp}}">{{.T.shareNormal}}</button>
+    <button type="button" class="opt{{if eq .Upload "limited"}} on{{end}}" data-upload="limited" data-help="{{.T.shareLimitedHelp}}">{{.T.shareLimited}}</button>
+    <button type="button" class="opt{{if eq .Upload "off"}} on{{end}}" data-upload="off" data-help="{{.T.shareOffHelp}}">{{.T.shareOff}}</button>
+  </div>
+  <div class="help" id="uploadhelp"></div>
+  <h3>{{.T.statsTitle}}</h3>
+  <div class="opts" role="group" aria-label="{{.T.statsTitle}}">
+    <button type="button" class="opt{{if .Stats}} on{{end}}" data-stats="on" data-help="{{.T.statsOnHelp}}">{{.T.statsOn}}</button>
+    <button type="button" class="opt{{if not .Stats}} on{{end}}" data-stats="off" data-help="{{.T.statsOffHelp}}">{{.T.statsOff}}</button>
+  </div>
+  <div class="help" id="statshelp"></div>
+  <h3>{{.T.backupTitle}}</h3>
+  <div class="opts" role="group" aria-label="{{.T.backupTitle}}">
+    <button type="button" class="opt" id="backupout">{{.T.backupExport}}</button>
+    <button type="button" class="opt" id="backupin">{{.T.backupImport}}</button>
+  </div>
+  <input type="file" id="backupfile" accept=".json,application/json" hidden>
+  <div class="help" id="backuphelp">{{.T.backupHelp}}</div>
 </aside>
 <script>
+// T holds the page's words in the app's language; f fills in its {0}, {1}...
+const T = {{.T}};
+const f = (s, ...a) => s.replace(/\{(\d)\}/g, (_, i) => a[+i]);
 const field = document.getElementById("link"), error = document.getElementById("error");
 document.getElementById("f").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -144,10 +324,642 @@ document.getElementById("f").addEventListener("submit", async (e) => {
   if (msg) error.textContent = msg;
 });
 field.addEventListener("input", () => { field.classList.remove("bad"); error.classList.remove("shown"); });
+// My lists: the viewer's own lists of channels. The page edits them and hands
+// the whole set to the app after each change (cpLists), which checks and
+// stores it in lists.json. Ids and names reach the page as JSON, shown as text.
+// A list may keep the link it came from (source), which Update downloads again.
+const $ = id => document.getElementById(id);
+let lists = {{.Lists}} || [], cur = 0;
+try { cur = +localStorage.getItem("cpList") || 0; } catch (e) {}
+const sel = $("listsel"), more = $("listmore"), menu = $("listmenu"), editor = $("listedit");
+const rowsEl = $("listrows"), hint = $("listhint"), statusEl = $("liststatus"), search = $("listsearch");
+const addf = $("addf"), addName = $("addname"), addId = $("addid"), addErr = $("adderror");
+const shortId = id => id.length <= 8 ? id : id.slice(0, 4) + "…" + id.slice(-4);
+const linkOf = id => id.startsWith("ih-") ? "acestream://?infohash=" + id.slice(3) : "acestream://" + id;
+const tidy = s => s.replace(/\s+/g, " ").trim().slice(0, 120);
+const isLink = s => /^https?:\/\/\S+$/i.test(s);
+// A name the app gave a list by itself, in either language: an import may replace it.
+const defaultName = /^(List \d+|Lista \d+|My channels|Mis canales)$/;
+// The search box shows once a list is this long.
+const searchFrom = 12;
+async function ask(req) {
+  try { return JSON.parse(await cpLists(JSON.stringify(req))); }
+  catch (e) { return {error: T.noAnswer}; }
+}
+// fetchList has the app download a list: it starts the download, then asks
+// how it went until it is done.
+async function fetchList(link) {
+  let r = await ask({fetch: link});
+  if (r.error) return {error: listError(r.error)};
+  const ticket = r.ticket;
+  for (;;) {
+    await new Promise(done => setTimeout(done, 400));
+    r = await ask({poll: ticket});
+    if (!r.pending) return r.error ? {error: listError(r.error)} : r;
+  }
+}
+// listError says in the page's language the app's reasons a download failed.
+function listError(e) {
+  const known = {"That is not an http:// or https:// link.": T.badLink, "That link cannot be opened.": T.fetchCantOpen,
+    "The link could not be opened. Check it, or try with the VPN on.": T.fetchFailed,
+    "The download was cut off. Try again.": T.fetchCut, "That link is too big to be a channel list.": T.fetchTooBig};
+  if (known[e]) return known[e];
+  const m = /^The link answered "(.*)"\.$/.exec(e);
+  if (!m) return e;
+  return f(T.fetchAnswered, m[1]) + (m[1].startsWith("429") ? " " + T.fetchBusy : "");
+}
+// Each change is stored in order, one after the other.
+let saving = Promise.resolve();
+function persist() {
+  const req = {save: lists};
+  saving = saving.then(async () => {
+    const r = await ask(req);
+    if (r.error) say(r.error, true);
+  });
+}
+let sayTimer;
+function say(text, bad) {
+  statusEl.textContent = text;
+  statusEl.style.color = bad ? "var(--err)" : "";
+  clearTimeout(sayTimer);
+  if (!bad) sayTimer = setTimeout(() => { statusEl.textContent = ""; }, 4000);
+}
+// addChannel puts c at the end of the open list, unless it is there already.
+function addChannel(c) {
+  const ch = lists[cur].channels;
+  if (ch.some(x => x.id === c.id)) return false;
+  ch.push({id: c.id, name: c.name || "", group: c.group || "", logo: c.logo || "", tvg: c.tvg || ""});
+  return true;
+}
+// Favourites: a list of their own (fav), always the first, made of the
+// channels starred in any list or in Recent. It goes away with its last one.
+const favs = () => lists[0]?.fav ? lists[0] : null;
+let favIds = new Set();
+function toggleFav(c, from) {
+  let fl = favs();
+  const name = c.name || shortId(c.id);
+  if (fl && fl.channels.some(x => x.id === c.id)) {
+    fl.channels = fl.channels.filter(x => x.id !== c.id);
+    say(f(T.favRemoved, name));
+  } else {
+    if (!fl) { fl = {name: T.favorites, fav: true, channels: []}; lists.unshift(fl); cur++; }
+    fl.channels.push({id: c.id, name: c.name || "", group: "", logo: c.logo || "", tvg: c.tvg || ""});
+    if (!fl.epg && from?.epg) fl.epg = from.epg; // the guide of the first list a favourite came from
+    say(f(T.favAdded, name));
+  }
+  render(); persist();
+}
+function starButton(on) {
+  const b = el("button", "x star" + (on ? " on" : ""), on ? "★" : "☆");
+  b.title = on ? T.favRemove : T.favAdd;
+  b.setAttribute("aria-label", b.title);
+  b.setAttribute("aria-pressed", on);
+  return b;
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  if (tag === "button") e.type = "button";
+  return e;
+}
+function copyLink(idEl, id) {
+  copyText(linkOf(id));
+  const was = idEl.textContent;
+  idEl.textContent = T.linkCopied;
+  setTimeout(() => { idEl.textContent = was; }, 1500);
+}
+// channelRow is the list's channel number i; prev is the channel shown above
+// it in its group (↑ swaps them), -1 for none, or while a search leaves rows
+// out, as ↑ would then jump over hidden ones.
+function channelRow(c, i, prev) {
+  const row = el("div", "row"), play = el("button", "play"), names = el("span", "names");
+  const idEl = el("span", "id", shortId(c.id));
+  idEl.title = T.copyLink;
+  play.title = T.watch;
+  const nameEl = el("span", "name", c.name || T.unnamed + shortId(c.id));
+  nameEl.title = nameEl.textContent + (c.group ? " · " + c.group : "");
+  names.append(nameEl, el("span", "now"), idEl);
+  play.append(logoOf(c.logo, c.name), names);
+  row.dataset.id = c.id;
+  play.addEventListener("click", e => { if (e.target !== idEl) cpWatch(c.id); });
+  idEl.addEventListener("click", () => copyLink(idEl, c.id));
+  const star = starButton(favIds.has(c.id)), up = el("button", "x", "↑"), x = el("button", "x", "✕");
+  star.addEventListener("click", () => toggleFav(c, lists[cur]));
+  up.title = T.moveUp; up.setAttribute("aria-label", T.moveUp);
+  x.title = T.removeFromList; x.setAttribute("aria-label", T.removeFromList);
+  if (prev < 0) up.style.visibility = "hidden";
+  up.addEventListener("click", () => {
+    const ch = lists[cur].channels;
+    [ch[prev], ch[i]] = [ch[i], ch[prev]];
+    render(); persist();
+    [...rowsEl.querySelectorAll(".row")].find(r => r.dataset.id === c.id)?.querySelector(".x")?.focus();
+  });
+  x.addEventListener("click", () => {
+    lists[cur].channels.splice(i, 1);
+    render(); persist();
+  });
+  const acts = el("span", "acts"); // ☆, ↑ and ✕ in a column: the name keeps the width
+  acts.append(star, up, x);
+  row.append(play, acts);
+  return row;
+}
+// logoOf is a channel's picture, or its first letter while there is none.
+// rawLink turns a link to a file's page on GitHub into the file itself, as
+// rawLink in lists.go does: lists often point there, and that page is HTML.
+function rawLink(u) {
+  // IPFS through a gateway that answers only browsers: one that hands out
+  // the file, as ipfsLinks in lists.go.
+  const ipfs = /^https?:\/\/(?:([a-z0-9-]+)\.(ipfs|ipns)\.|www\.)?(?:inbrowser\.(?:link|dev)|dweb\.link|ipfs\.io)(?::\d+)?(\/[^#]*)?$/i.exec(u || "");
+  if (ipfs) {
+    const gw = "https://ipfs.filebase.io/";
+    if (ipfs[1]) {
+      let name = ipfs[1].toLowerCase();
+      if (ipfs[2].toLowerCase() === "ipns" && name.includes("-")) name = name.replace(/--/g, "~").replace(/-/g, ".").replace(/~/g, "-");
+      return gw + ipfs[2].toLowerCase() + "/" + name + (ipfs[3] || "");
+    }
+    const p = /^\/(ipfs|ipns)\/([^\/?]+)(.*)$/.exec(ipfs[3] || "");
+    if (p) return gw + p[1] + "/" + p[2] + p[3];
+  }
+  const m = /^https?:\/\/(?:www\.)?github\.com\/([^\/]+)\/([^\/]+)\/(?:blob|raw)\/([^?#]+[^?#\/])/i.exec(u || "");
+  return m ? "https://raw.githubusercontent.com/" + m[1] + "/" + m[2] + "/" + m[3] : u;
+}
+// appLogo asks the app for a logo the page could not load (a site that
+// refuses the page, a picture it does not show): a data: link, or "" when the
+// app cannot either. Asked in batches, again while the app downloads them.
+const appLogos = new Map();
+let logoBatch = new Map(), logoTimer = 0;
+function appLogo(link) {
+  if (!appLogos.has(link)) {
+    appLogos.set(link, new Promise(done => logoBatch.set(link, done)));
+    clearTimeout(logoTimer);
+    logoTimer = setTimeout(() => { const b = logoBatch; logoBatch = new Map(); askLogos(b, 0); }, 150);
+  }
+  return appLogos.get(link);
+}
+async function askLogos(batch, tries) {
+  const r = await ask({logos: [...batch.keys()]}), got = r.logos || {};
+  for (const [link, done] of batch) {
+    if (link in got || !r.pending || tries >= 20) { done(got[link] || ""); batch.delete(link); }
+  }
+  if (batch.size) setTimeout(() => askLogos(batch, tries + 1), 2000);
+}
+function logoOf(link, name) {
+  const box = el("span", "logo"), letter = ((name || "").match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase();
+  box.setAttribute("aria-hidden", "true");
+  if (!link) { box.textContent = letter; return box; }
+  const img = new Image();
+  img.alt = ""; img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer";
+  img.onerror = () => {
+    img.replaceWith(letter); // keeps the mark of paintLive
+    appLogo(link).then(data => {
+      if (!data || !box.isConnected) return;
+      const again = new Image();
+      again.alt = ""; again.src = data;
+      box.firstChild?.nodeType === Node.TEXT_NODE ? box.firstChild.replaceWith(again) : box.prepend(again);
+    });
+  };
+  img.src = rawLink(link);
+  box.append(img);
+  return box;
+}
+// The programme guide of the open list: what each channel shows now, asked of
+// the app (which downloads the list's XMLTV apart) at most once a minute.
+let guide = {list: -1, at: 0, byId: new Map()}, guideTimer = 0, sentOpen = -1;
+const hm = s => new Date(s * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+function guideNote(text) { $("listguide").textContent = text; }
+// guideError says in the page's language the app's reasons it knows.
+function guideError(e) {
+  const known = [["the guide link opens a web page", T.guidePage], ["the guide link gives a WebGrab+Plus settings file", T.guideWebGrab], ["the guide link gives a Git LFS pointer", T.guideLFS],
+    ["the guide is compressed with xz", T.guideXz], ["the guide is compressed with bzip2", T.guideBz],
+    ["the guide link gives JSON", T.guideJSON], ["the guide link gives an empty file", T.guideEmpty],
+    ["the guide could not be downloaded", T.guideNoDownload]];
+  for (const [start, text] of known) if (e.startsWith(start)) return text;
+  if (e.startsWith("the guide link is not an XMLTV guide")) {
+    const m = /it begins "(.*)"\)$/.exec(e);
+    return T.guideNotXml + (m ? "; " + f(T.guideBegins, "«" + m[1].replace(/\\(.)/g, "$1") + "»") : "");
+  }
+  const none = /^the guide's XML has no programmes \(it begins with (<.*>)\)$/.exec(e);
+  if (none) return f(T.guideXMLNone, none[1]);
+  const bad = /^the guide's XML could not be read: (?:XML syntax error on line (\d+): )?(.*)$/.exec(e);
+  if (bad) return bad[1] ? f(T.guideXMLLine, bad[1], bad[2]) : f(T.guideXMLBad, bad[2]);
+  const m = /^the guide link answered "(.*)"$/.exec(e);
+  return m ? f(T.guideAnswered, m[1]) : e;
+}
+async function refreshGuide(force) {
+  const l = lists[cur];
+  if (!l || !l.epg) { guide = {list: cur, at: 0, byId: new Map()}; guideNote(""); paintGuide(); return; }
+  if (!force && guide.list === cur && guide.epg === l.epg && Date.now() - guide.at < 60000) { paintGuide(); return; }
+  const at = cur, link = l.epg;
+  const r = await ask({guide: {url: link, channels: l.channels.map(c => ({id: c.id, name: c.name, tvg: c.tvg || ""}))}});
+  if (at !== cur || lists[cur] !== l) return;
+  clearTimeout(guideTimer);
+  if (r.pending) { guideNote(T.guideLoading); guideTimer = setTimeout(() => refreshGuide(true), 3000); return; }
+  if (r.error) { guideNote(f(T.guideFailed, guideError(r.error))); guideTimer = setTimeout(() => refreshGuide(true), 600000); return; }
+  guideNote("");
+  guide = {list: cur, epg: link, at: Date.now(), info: r.info, byId: new Map(l.channels.map((c, i) => [c.id, (r.now || [])[i]]))};
+  guideTimer = setTimeout(() => refreshGuide(true), 60000);
+  paintGuide();
+}
+// paintGuide writes "21:00–22:30 · Title" and a bar of how far it is under
+// each channel the guide knows.
+function paintGuide() {
+  const t = Date.now() / 1000;
+  rowsEl.querySelectorAll(".row[data-id]").forEach(row => {
+    const span = row.querySelector(".now"), n = guide.byId.get(row.dataset.id);
+    span.replaceChildren();
+    span.title = "";
+    if (!n || n.e <= t) return;
+    const when = el("span", "when"), bar = el("span", "bar"), fill = el("i");
+    fill.style.width = Math.max(0, Math.min(100, (t - n.s) / (n.e - n.s) * 100)) + "%";
+    bar.append(fill);
+    when.append(hm(n.s) + "–" + hm(n.e), bar);
+    span.append(el("span", "prog", n.t), when);
+    span.title = n.t + (n.n ? "\n" + f(T.guideNext, n.n, hm(n.ns)) : "");
+  });
+}
+const guideTitle = id => guide.byId.get(id)?.t || "";
+// Whether each channel of the open list has anyone broadcasting it, asked of
+// the app (which asks the trackers apart) once a minute, every 3 s while
+// answers are coming.
+let live = {list: -1, at: 0, byId: new Map()}, liveTimer = null, infoShown = false;
+async function refreshLive(force) {
+  const l = lists[cur];
+  if (!l || !l.channels.length) return;
+  if (!force && live.list === cur && Date.now() - live.at < 60000) { paintLive(); return; }
+  const at = cur;
+  const r = await ask({status: l.channels.map(c => c.id)});
+  if (at !== cur || lists[cur] !== l) return;
+  clearTimeout(liveTimer);
+  if (live.list !== cur) live.byId = new Map();
+  for (const [id, v] of Object.entries(r.st || {})) live.byId.set(id, v);
+  live.list = cur; live.at = Date.now();
+  liveTimer = setTimeout(() => refreshLive(true), r.pending ? 3000 : 60000);
+  paintLive();
+}
+function paintLive() {
+  rowsEl.querySelectorAll(".row[data-id]").forEach(row => {
+    const box = row.querySelector(".logo"), v = live.byId.get(row.dataset.id);
+    if (!box) return;
+    let dot = box.querySelector(".dot");
+    if (!v) { dot?.remove(); box.removeAttribute("title"); return; }
+    if (!dot) { dot = el("span", "dot"); box.append(dot); }
+    dot.className = "dot " + v[0];
+    box.title = v[0] === "on" ? f(T.liveOn, v[1]) : T.liveOff; // the whole logo: the dot is small to aim at
+  });
+}
+// The groups the viewer opened, by list and name, kept across starts.
+const openGroups = new Set();
+try { JSON.parse(localStorage.getItem("cpGroups") || "[]").forEach(k => openGroups.add(k)); } catch (e) {}
+const groupKey = g => (lists[cur]?.name || "") + "\u0001" + g;
+// groupOrder is the order a list's channels are shown in, as groupOrder in
+// lists.go: each group's channels together, groups where each first appears,
+// and spellings that differ only in capitals as one group, named as most of
+// its channels write it. by: group key -> {idx: channel numbers, name}.
+const gKey = g => (g || "").trim().toLowerCase();
+function groupOrder(ch) {
+  const by = new Map();
+  ch.forEach((c, i) => {
+    const k = gKey(c.group);
+    if (!by.has(k)) by.set(k, {idx: [], spell: new Map()});
+    const e = by.get(k), g = (c.group || "").trim();
+    e.idx.push(i);
+    e.spell.set(g, (e.spell.get(g) || 0) + 1);
+  });
+  for (const e of by.values()) e.name = [...e.spell].reduce((a, b) => b[1] > a[1] ? b : a)[0];
+  return {order: [...by.values()].flatMap(e => e.idx), by};
+}
+function groupHead(group, key, open, count) {
+  const b = el("button", "group"), arrow = el("span", "arrow", "▸");
+  arrow.setAttribute("aria-hidden", "true");
+  b.append(arrow, el("span", "", group || T.other), el("span", "count", String(count)));
+  b.setAttribute("aria-expanded", open);
+  b.dataset.group = key;
+  b.addEventListener("click", () => {
+    if (search.value.trim()) return; // all open while searching
+    const k = groupKey(key);
+    if (openGroups.has(k)) openGroups.delete(k); else openGroups.add(k);
+    try { localStorage.setItem("cpGroups", JSON.stringify([...openGroups].slice(-500))); } catch (e) {}
+    render();
+    [...rowsEl.querySelectorAll(".group")].find(h => h.dataset.group === key)?.focus();
+  });
+  return b;
+}
+function render() {
+  if (favs() && !favs().channels.length) { lists.shift(); cur--; } // its last one went: persist follows
+  const has = lists.length > 0;
+  cur = Math.max(0, Math.min(cur, lists.length - 1));
+  favIds = new Set(favs()?.channels.map(c => c.id) || []);
+  const fav = has && !!lists[cur].fav;
+  for (const act of ["rename", "link"]) menu.querySelector(`[data-act="${act}"]`).hidden = fav;
+  paintRecentStars();
+  sel.hidden = more.hidden = addf.hidden = !has;
+  if (!has) menu.hidden = true;
+  sel.replaceChildren(...lists.map((l, i) => {
+    const o = new Option((l.fav ? "★ " + T.favorites : l.name) + " (" + l.channels.length + ")", i);
+    o.selected = i === cur;
+    return o;
+  }));
+  const ch = has ? lists[cur].channels : [];
+  $("listupdate").hidden = !(has && lists[cur].source);
+  search.hidden = ch.length < searchFrom;
+  if (search.hidden) search.value = "";
+  const q = search.value.trim().toLowerCase();
+  const grouped = ch.some(c => c.group);
+  const {order, by} = groupOrder(ch);
+  const parts = [];
+  let group = null, shown = 0, open = true, prev = -1;
+  order.forEach(i => {
+    const c = ch[i];
+    if (q && ![c.name, c.group, c.id, guideTitle(c.id)].some(s => (s || "").toLowerCase().includes(q))) return;
+    // A group's name heads its channels, all together; they show while it
+    // is open, and always while searching.
+    const k = gKey(c.group);
+    if (k !== group) {
+      group = k; prev = -1;
+      if (grouped) {
+        open = !!q || openGroups.has(groupKey(k));
+        parts.push(groupHead(by.get(k).name, k, open, by.get(k).idx.length));
+      }
+    }
+    if (!open) return;
+    parts.push(channelRow(c, i, q ? -1 : prev));
+    prev = i;
+    shown++;
+  });
+  rowsEl.replaceChildren(...parts);
+  hint.textContent = !has ? T.hintNoLists : !ch.length ? T.hintEmpty : q && !shown ? f(T.noMatches, search.value.trim()) : "";
+  try { localStorage.setItem("cpList", cur); } catch (e) {}
+  if (sentOpen !== cur) { sentOpen = cur; ask({open: cur}); } // the player's channel panel shows it too
+  refreshGuide(false);
+  refreshLive(false);
+}
+search.addEventListener("input", render);
+sel.addEventListener("change", () => {
+  const info = infoShown;
+  cur = +sel.value; search.value = ""; closeEditor(); render();
+  if (info) showInfo(); // to compare lists: the summary follows the one chosen
+});
+more.addEventListener("click", () => {
+  menu.hidden = !menu.hidden;
+  more.setAttribute("aria-expanded", !menu.hidden);
+});
+// The editor is one small form at a time: a list's name or link, a text to
+// import, or the question before deleting a list.
+function closeEditor() { editor.hidden = true; editor.replaceChildren(); infoShown = false; }
+function openEditor(parts, focus) {
+  menu.hidden = true;
+  more.setAttribute("aria-expanded", false);
+  editor.replaceChildren(...parts);
+  editor.hidden = false;
+  (focus || editor.querySelector("button")).focus();
+}
+function actions(main, label, onMain, danger) {
+  const acts = el("div", "acts"), ok = el("button", danger ? "alt danger" : "", label), no = el("button", "alt", T.cancel);
+  ok.addEventListener("click", onMain);
+  no.addEventListener("click", () => { closeEditor(); main.focus(); });
+  acts.append(ok, no);
+  return acts;
+}
+function nameEditor(title, value, done) {
+  const input = el("input");
+  input.value = value; input.placeholder = T.listName; input.spellcheck = false; input.maxLength = 120;
+  const save = () => { done(tidy(input.value)); closeEditor(); render(); persist(); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  openEditor([el("p", "", title), input, actions(sel, T.save, save)], input);
+  input.select();
+}
+$("listnew").addEventListener("click", () => nameEditor(T.newListTitle, "", name => {
+  lists.push({name: name || f(T.defaultName, lists.length + 1), channels: []});
+  cur = lists.length - 1;
+}));
+// update downloads the list's link again and takes its channels as they are
+// there now, keeping a name given here to a channel the link leaves unnamed.
+async function update(l) {
+  say(f(T.updating, l.name));
+  const btn = $("listupdate");
+  btn.disabled = true;
+  const r = await fetchList(l.source);
+  btn.disabled = false;
+  if (r.error) { say(r.error, true); return; }
+  const found = r.channels || [];
+  if (!found.length) { say(T.updateEmpty, true); return; }
+  const before = new Map(l.channels.map(c => [c.id, c]));
+  const now = new Set(found.map(c => c.id));
+  const fresh = found.filter(c => !before.has(c.id)).length;
+  const gone = l.channels.filter(c => !now.has(c.id)).length;
+  l.channels = found.map(c => ({id: c.id, name: c.name || before.get(c.id)?.name || "", group: c.group || "",
+    logo: c.logo || before.get(c.id)?.logo || "", tvg: c.tvg || before.get(c.id)?.tvg || ""}));
+  if (r.epg && !l.epg) l.epg = r.epg;
+  render(); persist();
+  say(f(T.updated, l.name, fresh, gone, found.length));
+}
+// guideCoverage says how much of a list of n channels the guide covers, and
+// why it shows nothing when it does not (from guideReply's info).
+function guideCoverage(gi, n) {
+  if (!gi) return "";
+  const day = s => new Date(s * 1000).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+  const now = Date.now() / 1000;
+  if (!gi.total && !gi.shows) return f(T.guideNoProgs, gi.chans);
+  if (!gi.known) return f(T.guideNoMatch, gi.chans);
+  if (!gi.shows && gi.last && gi.last < now) return f(T.guideOld, day(gi.first), day(gi.last));
+  if (!gi.shows) return f(T.guideElsewhen, gi.known, day(gi.first), day(gi.last));
+  return f(T.guideKnown, gi.known, n);
+}
+// showInfo sums up the open list: what it carries (names, logos, guide ids,
+// groups, a guide, a link) and how many channels are on air, as far as known.
+function showInfo() {
+  const l = lists[cur];
+  if (!l) return;
+  const ch = l.channels, n = ch.length, count = has => ch.filter(has).length;
+  const of = k => f(T.infoOf, k, n);
+  const host = u => { try { return new URL(u).host; } catch (e) { return u; } };
+  const groups = new Map();
+  for (const [k, e] of groupOrder(ch).by) if (k) groups.set(e.name, e.idx.length);
+  let on = 0, off = 0;
+  new Set(ch.map(c => c.id)).forEach(id => { const v = live.byId.get(id); if (v) v[0] === "on" ? on++ : off++; });
+  const unique = new Set(ch.map(c => c.id)).size;
+  let epg = T.infoNo, epgNote = "";
+  if (l.epg) {
+    epg = host(rawLink(l.epg));
+    if (guide.list === cur && guide.epg === l.epg) {
+      epg = f(T.infoGuideNow, epg, count(c => guide.byId.get(c.id)));
+      epgNote = guideCoverage(guide.info, n);
+    }
+  }
+  const dl = el("dl", "info"), row = (k, v, extra) => {
+    const dd = el("dd", "", v);
+    if (extra) dd.append(el("div", "groups", extra));
+    dl.append(el("dt", "", k), dd);
+  };
+  row(T.infoChannels, String(n));
+  row(T.infoNamed, of(count(c => c.name)));
+  // Whether the logos can be seen: a few are loaded here, as the rows would.
+  const logoLinks = [...new Set(ch.map(c => c.logo).filter(Boolean))];
+  const logoHosts = [...new Set(logoLinks.map(u => host(rawLink(u))))];
+  const logoNote = logoLinks.length ? f(T.infoLogoFrom, logoHosts.slice(0, 3).join(", ") + (logoHosts.length > 3 ? "…" : "")) : "";
+  row(T.infoLogos, of(count(c => c.logo)), logoNote);
+  if (logoLinks.length) {
+    const tried = logoLinks.filter((u, i) => i % Math.ceil(logoLinks.length / 8) === 0).slice(0, 8);
+    const dd = dl.lastElementChild.querySelector(".groups"), note = el("div", "groups", T.infoLogoTesting);
+    dd.after(note);
+    let seen = 0, done = 0;
+    const end = ok => { seen += ok; if (++done === tried.length) note.textContent = f(T.infoLogoSeen, seen, tried.length); };
+    tried.forEach(u => {
+      const img = new Image(), t = setTimeout(() => { img.onload = img.onerror = null; img.src = ""; appLogo(u).then(d => end(d ? 1 : 0)); }, 10000);
+      img.referrerPolicy = "no-referrer";
+      img.onload = () => { clearTimeout(t); end(img.naturalWidth > 0 ? 1 : 0); };
+      img.onerror = () => { clearTimeout(t); appLogo(u).then(d => end(d ? 1 : 0)); };
+      img.src = rawLink(u);
+    });
+  }
+  row(T.infoTvg, of(count(c => c.tvg)));
+  if (n > unique) row(T.infoRepeated, String(n - unique));
+  row(T.infoGroups, groups.size ? String(groups.size) : T.infoNone,
+    groups.size ? [...groups].map(([g, k]) => g + " (" + k + ")").join(" · ") : "");
+  row(T.infoGuide, epg, epgNote);
+  if (!l.fav) row(T.infoLink, l.source ? host(rawLink(l.source)) : T.infoNo);
+  row(T.infoLive, f(T.infoLiveCounts, on, off, unique - on - off));
+  const close = el("button", "alt", T.close);
+  close.addEventListener("click", () => { closeEditor(); more.focus(); });
+  const acts = el("div", "acts");
+  acts.append(close);
+  openEditor([el("p", "", f(T.infoTitle, l.fav ? "★ " + T.favorites : l.name)), dl, acts]);
+  infoShown = true;
+}
+menu.addEventListener("click", e => {
+  const act = e.target.dataset?.act;
+  if (!act || !lists.length) return;
+  const l = lists[cur];
+  if (act === "update" && l.source) { menu.hidden = true; update(l); }
+  if (act === "info") showInfo();
+  if (act === "rename") nameEditor(T.renameTitle, l.name, name => { if (name) l.name = name; });
+  if (act === "link" || act === "epg") {
+    // The list's link (Update) or its programme guide: one http(s) link, or none.
+    const key = act === "link" ? "source" : "epg", input = el("input"), err = el("div", "error");
+    input.value = l[key] || ""; input.placeholder = act === "link" ? T.linkField : T.guideField;
+    input.spellcheck = false; input.maxLength = 2048;
+    input.setAttribute("aria-label", act === "link" ? T.linkToListLabel : T.guideAct);
+    const save = () => {
+      const v = input.value.trim();
+      if (v && !isLink(v)) { err.textContent = T.badLink; err.classList.add("shown"); input.classList.add("bad"); return; }
+      l[key] = v;
+      guide.list = -1;
+      closeEditor(); render(); persist();
+      say(act === "link" ? (v ? T.linkSaved : T.linkRemoved) : (v ? T.guideSaved : T.guideRemoved));
+    };
+    input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+    input.addEventListener("input", () => { err.classList.remove("shown"); input.classList.remove("bad"); });
+    openEditor([el("p", "", f(act === "link" ? T.linkTitle : T.guideTitle, l.name)), input, err, actions(sel, T.save, save)], input);
+    input.select();
+  }
+  if (act === "delete") {
+    openEditor([el("p", "", f(T.deleteAsk, l.name, l.channels.length)),
+      actions(sel, T.delete, () => {
+        lists.splice(cur, 1);
+        cur = Math.max(0, cur - 1);
+        closeEditor(); render(); persist();
+        say(T.listDeleted);
+      }, true)]);
+  }
+  if (act === "export") {
+    menu.hidden = true;
+    const q = s => s.replace(/"/g, "'");
+    copyText("#EXTM3U\n" + l.channels.map(c => "#EXTINF:-1" + (c.group ? ' group-title="' + q(c.group) + '"' : "") + "," +
+      (c.name || shortId(c.id)) + "\n" + linkOf(c.id)).join("\n") + "\n");
+    say(l.channels.length ? f(T.copied, l.name) : T.nothingToCopy);
+  }
+  if (act === "import") {
+    const text = el("textarea"), file = el("input"), pick = el("button", "alt", T.openFile);
+    text.placeholder = T.importText;
+    text.spellcheck = false;
+    file.type = "file"; file.accept = ".m3u,.m3u8,.txt"; file.hidden = true;
+    file.addEventListener("change", async () => { if (file.files[0]) text.value = await file.files[0].text(); });
+    pick.addEventListener("click", () => file.click());
+    const link = el("input");
+    link.placeholder = T.linkToList; link.spellcheck = false;
+    link.setAttribute("aria-label", T.linkToListLabel);
+    link.style.marginTop = "8px";
+    let ok;
+    // A link (in its field, or alone in the box) is downloaded by the app;
+    // anything else is read as the list itself.
+    const run = async () => {
+      let src = link.value.trim(), r;
+      if (!src) {
+        r = await ask({parse: text.value});
+        const lone = text.value.trim();
+        if (!(r.channels || []).length && isLink(lone)) src = lone;
+      }
+      if (src) {
+        ok.disabled = true;
+        say(T.downloading);
+        r = await fetchList(src);
+        ok.disabled = false;
+        if (r.error) { say(r.error, true); return; }
+      }
+      const found = r.channels || [];
+      if (!found.length) { say(src ? T.noChannelsLink : T.noChannelsText, true); return; }
+      const wasEmpty = !l.channels.length;
+      // An empty list the viewer did not name takes the name of the list it gets.
+      if (src && r.name && wasEmpty && defaultName.test(l.name)) l.name = tidy(r.name);
+      // The list remembers its link, so Update can fetch it again; one that
+      // had channels of its own keeps the link it had.
+      if (src && (wasEmpty || !l.source)) l.source = src;
+      if (r.epg && !l.epg) l.epg = r.epg; // its programme guide
+      const n = found.filter(addChannel).length;
+      closeEditor(); render();
+      if (n || src) persist();
+      say(n ? f(T.added, n, found.length, l.name) : T.allThere);
+    };
+    link.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+    const acts = actions(sel, T.import, run);
+    ok = acts.querySelector("button:not(.alt)");
+    acts.prepend(pick);
+    openEditor([el("p", "", f(T.importInto, l.name)), text, link, file, acts], text);
+  }
+});
+addf.addEventListener("submit", async e => {
+  e.preventDefault();
+  const r = await ask({parse: addId.value});
+  const c = (r.channels || [])[0];
+  addErr.classList.toggle("shown", !c);
+  addId.classList.toggle("bad", !c);
+  if (!c) { addErr.textContent = T.notALink; return; }
+  if (!addChannel({id: c.id, name: tidy(addName.value) || c.name})) {
+    say(f(T.already, lists[cur].name), true);
+    return;
+  }
+  addName.value = addId.value = "";
+  render(); persist();
+  say(f(T.addedTo, lists[cur].name));
+  addName.focus();
+});
+addId.addEventListener("input", () => { addId.classList.remove("bad"); addErr.classList.remove("shown"); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !editor.hidden && !panel.classList.contains("open")) { e.preventDefault(); closeEditor(); sel.focus(); }
+});
+render();
+// paintRecentStars fills the ☆ of the recent channels that are favourites.
+function paintRecentStars() {
+  document.querySelectorAll("#recent .row").forEach(row => {
+    const b = row.querySelector(".star");
+    if (!b) return;
+    const on = favIds.has(row.dataset.id);
+    b.classList.toggle("on", on);
+    b.textContent = on ? "★" : "☆";
+    b.title = on ? T.favRemove : T.favAdd;
+    b.setAttribute("aria-label", b.title);
+    b.setAttribute("aria-pressed", on);
+  });
+}
 // Recent: a row plays its channel (an id is a valid link), its id copies the
 // whole link, its ✕ forgets it. Ids reach the script through data-id only.
+// A recent channel shows the logo it has in any list.
+const knownLogos = new Map();
+lists.forEach(l => l.channels.forEach(c => { if (c.logo && !knownLogos.has(c.id)) knownLogos.set(c.id, c.logo); }));
 document.querySelectorAll("#recent .row").forEach(row => {
   const id = row.dataset.id, idEl = row.querySelector(".id");
+  row.querySelector(".play").prepend(logoOf(knownLogos.get(id), row.dataset.name.startsWith(T.unnamed) ? "" : row.dataset.name));
   row.querySelector(".play").addEventListener("click", e => {
     if (e.target === idEl) return;
     cpWatch(id);
@@ -155,23 +967,40 @@ document.querySelectorAll("#recent .row").forEach(row => {
   idEl.addEventListener("click", () => {
     copyText("acestream://" + id);
     const was = idEl.textContent;
-    idEl.textContent = "Link copied";
+    idEl.textContent = T.linkCopied;
     setTimeout(() => { idEl.textContent = was; }, 1500);
   });
-  row.querySelector(".x").addEventListener("click", () => {
+  const star = starButton(false);
+  star.classList.add("fav");
+  row.querySelector(".save").before(star);
+  star.addEventListener("click", () => {
+    const name = row.dataset.name.startsWith(T.unnamed) ? "" : row.dataset.name;
+    toggleFav({id, name, logo: knownLogos.get(id)});
+  });
+  row.querySelector(".save").addEventListener("click", () => {
+    // Recent names a channel without one "Unnamed · …": the list shows that by itself.
+    const name = row.dataset.name.startsWith(T.unnamed) ? "" : row.dataset.name;
+    if (!lists.length) { lists.push({name: T.myChannels, channels: []}); cur = 0; }
+    const added = addChannel({id, name});
+    say(f(added ? T.savedTo : T.alreadyIn, lists[cur].name));
+    render();
+    if (added) persist();
+  });
+  row.querySelector(".forget").addEventListener("click", () => {
     cpForget(id);
-    const list = row.parentElement;
+    const recent = document.getElementById("recent");
     row.remove();
-    if (!list.querySelector(".row")) list.remove();
+    if (!recent.querySelector(".row")) recent.remove(); // the lists then take the whole width
   });
 });
+paintRecentStars();
 // Settings: the ⚙ opens a side panel; arrows move between its options, Enter
 // or a click chooses one (applied at once), Esc closes it.
 const gear = document.getElementById("gear"), panel = document.getElementById("settings");
 const all = [...panel.querySelectorAll(".opt")];
 const opts = [...panel.querySelectorAll("[data-mode]")], help = document.getElementById("vpnhelp");
 const chosen = () => panel.querySelector(".opt.on") || opts[0];
-help.textContent = chosen().dataset.help;
+help.textContent = (panel.querySelector("[data-mode].on") || opts[0]).dataset.help;
 function showPanel(open) {
   panel.classList.toggle("open", open);
   gear.setAttribute("aria-expanded", open);
@@ -190,6 +1019,26 @@ opts.forEach(b => b.addEventListener("click", () => {
   document.getElementById("inuse")?.remove(); // a snapshot of the old mode
   cpSetVpn(b.dataset.mode);
 }));
+// Backup: every list in one file, to take them to another device. Importing
+// one joins its lists to these: nothing here is lost (core/lists/backup.go).
+const backupFile = $("backupfile"), backupHelp = $("backuphelp");
+$("backupout").addEventListener("click", async () => {
+  await saving;
+  const r = await ask({backup: true});
+  backupHelp.textContent = r.error ? f(T.backupFailed, r.error) : f(T.backupSaved, r.file, r.folder);
+});
+$("backupin").addEventListener("click", () => backupFile.click());
+backupFile.addEventListener("change", async () => {
+  const file = backupFile.files[0];
+  backupFile.value = "";
+  if (!file) return;
+  await saving;
+  const r = await ask({restore: await file.text()});
+  if (r.error) { backupHelp.textContent = T.backupBad; return; }
+  lists = r.lists || [];
+  closeEditor(); render();
+  backupHelp.textContent = f(T.backupDone, r.added, r.joined, r.channels);
+});
 const engineOpts = [...panel.querySelectorAll("[data-engine]")], engineHelp = document.getElementById("enginehelp");
 const engineBusy = document.getElementById("enginebusy");
 function markEngine(b) {
@@ -207,6 +1056,19 @@ engineOpts.forEach(b => b.addEventListener("click", async () => {
     engineBusy.textContent = msg;
   }
 }));
+// Sharing and statistics: each choice is stored as key=value and applied at once.
+function setting(key, helpId) {
+  const bs = [...panel.querySelectorAll("[data-" + key + "]")], h = document.getElementById(helpId);
+  const mark = b => { bs.forEach(o => o.classList.toggle("on", o === b)); h.textContent = b.dataset.help; };
+  mark(panel.querySelector("[data-" + key + "].on") || bs[0]);
+  bs.forEach(b => b.addEventListener("click", () => {
+    if (b.classList.contains("on")) return;
+    mark(b);
+    cpSetting(key + "=" + b.dataset[key]);
+  }));
+}
+setting("upload", "uploadhelp");
+setting("stats", "statshelp");
 document.addEventListener("keydown", e => {
   if (!panel.classList.contains("open")) return;
   if (e.key === "Escape") { e.preventDefault(); showPanel(false); return; }

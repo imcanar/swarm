@@ -80,9 +80,10 @@ func TestLauncherSettingsPanel(t *testing.T) {
 			t.Errorf("launcher page lacks %q", want)
 		}
 	}
-	// Closable without Esc: a ✕ in the panel and a click outside it; the ⚙ stays above the panel.
+	// Closable without Esc: a ✕ in the panel and a click outside it; the panel
+	// covers the ⚙, which sits where its ✕ is.
 	for _, want := range []string{`id="settingsclose"`, `getElementById("settingsclose").addEventListener("click", () => showPanel(false))`,
-		"!panel.contains(e.target)", "z-index: 2"} {
+		"!panel.contains(e.target)", "z-index: 3"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("settings panel lacks the close affordance %q", want)
 		}
@@ -90,7 +91,7 @@ func TestLauncherSettingsPanel(t *testing.T) {
 	if strings.Contains(page, `class="opt on" data-mode="auto"`) || strings.Contains(page, `class="opt on" data-mode="off"`) {
 		t.Error("more than one mode marked")
 	}
-	if strings.Contains(page, "In use now: through WARP") {
+	if strings.Contains(page, `id="inuse"`) {
 		t.Error("in-use line shown while WARP is not in use")
 	}
 	if page := launcherHTML(launcherView{Version: "1.1.0", Vpn: "auto", VpnInUse: true}); !strings.Contains(page, "In use now: through WARP") ||

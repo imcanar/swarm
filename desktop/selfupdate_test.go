@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -162,6 +163,9 @@ func writeTarGz(t *testing.T, entries []tar.Header, body string) string {
 }
 
 func TestStageLinuxUpdateKeepsTheExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows files have no executable bit")
+	}
 	z := writeTarGz(t, []tar.Header{
 		{Name: "CanalPeer/", Typeflag: tar.TypeDir, Mode: 0o755},
 		{Name: "CanalPeer/canalpeer", Typeflag: tar.TypeReg, Mode: 0o755},

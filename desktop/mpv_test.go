@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// fakeMpv speaks mpv's JSON IPC on a Unix socket.
+// fakeMpv speaks mpv's JSON IPC on a Unix socket (a named pipe on Windows).
 type fakeMpv struct {
 	t     *testing.T
 	ln    net.Listener
@@ -22,10 +22,8 @@ type fakeMpv struct {
 }
 
 func newFakeMpv(t *testing.T) *fakeMpv {
-	dir, _ := os.MkdirTemp("", "cpmpv") // short path: Unix socket names are limited
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	path := filepath.Join(dir, "s")
-	ln, err := net.Listen("unix", path)
+	path := testIPCPath(t)
+	ln, err := listenTestIPC(path)
 	if err != nil {
 		t.Fatal(err)
 	}

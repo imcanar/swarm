@@ -43,6 +43,9 @@ func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 	}
 	if controlsPath != "" {
 		args = append(args, "--script="+controlsPath)
+		if uiLang == "es" { // controls.lua speaks Spanish too
+			args = append(args, "--script-opts=canalpeer-lang=es")
+		}
 	}
 	return args
 }

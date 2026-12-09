@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"canalpeer.com/core/lists"
 	"canalpeer.com/core/mobile"
 )
 
@@ -28,6 +29,7 @@ func main() {
 }
 
 func app() int {
+	useLanguage(systemLanguage())
 	// Windows starts a new process per clicked link: hand it to the open window.
 	instance := instancePath()
 	handed, primary, err := claimInstance(instance)
@@ -40,7 +42,7 @@ func app() int {
 	data := dataDir()
 	bin, err := mpvBinary(data)
 	if err != nil {
-		alert("CanalPeer could not prepare its player.\n\n" + err.Error())
+		alert(txtCannotPrepare + "\n\n" + err.Error())
 		return 1
 	}
 	if err := preflight(bin); err != nil {
@@ -61,8 +63,11 @@ func app() int {
 		}
 	}
 	// The route first: the update check and Sync already go through WARP when it is on.
+	lists.Version = version
 	settings := loadSettings(data)
 	mobile.SetVpn(settings.Vpn, data)
+	mobile.SetUpload(uploadKBps(settings.Upload))
+	mobile.SetStats(settings.statsOn())
 	// The engine for other apps lives as long as the app.
 	engine := &engineSwitch{dir: data, stop: mobile.StopEngine, start: func() error {
 		return mobile.StartEngine(&mobile.Options{CacheDir: data, DataDir: data})
@@ -85,11 +90,11 @@ func app() int {
 			removeLegacyMpv(filepath.Dir(exe)) // 1.0.x kept mpv next to the exe; this one carries it
 		}
 	}
-	var notes []string // what changed, on the launcher after updating itself; the UI is English
+	var notes []string // what changed, on the launcher after updating itself
 	if b, err := os.ReadFile(filepath.Join(data, "updated-to")); err == nil {
 		os.Remove(filepath.Join(data, "updated-to"))
-		up.set(offer{text: "Updated to CanalPeer " + strings.TrimSpace(string(b))})
-		notes = changelog.Notes(version, "en", "desktop")
+		up.set(offer{text: fmt.Sprintf(txtUpdatedTo, strings.TrimSpace(string(b)))})
+		notes = changelog.Notes(version, uiLang, "desktop")
 	}
 	go func() {
 		v, urls, sig, ok := checkForUpdate(version)
@@ -97,7 +102,7 @@ func app() int {
 			return
 		}
 		if !canUpdate || applyFailed(data, v) {
-			up.set(offer{fmt.Sprintf("CanalPeer %s is available — press U to download", v), urls[0], v})
+			up.set(offer{fmt.Sprintf(txtAvailablePressU, v), urls[0], v})
 			return
 		}
 		s, err := prepareUpdate(v, urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
@@ -132,7 +137,7 @@ func app() int {
 	if open := webViewOpener(data); open != nil {
 		view := func() launcherView {
 			text, url := up.banner()
-			v := launcherView{Version: version, Banner: text}
+			v := launcherView{Version: version, Lang: uiLang, Banner: text}
 			if url == "" && up.staged() == nil { // the "Updated to" line, not a newer release
 				v.Notes = notes
 			}
@@ -140,9 +145,11 @@ func app() int {
 				v.BannerAction = "download"
 			}
 			v.Recent = recentRows(mobile.History(data), time.Now())
+			v.Lists = loadLists(data)
 			s := loadSettings(data)
 			v.Vpn, v.VpnInUse = s.Vpn, mobile.VpnInUse()
 			v.Engine, v.EngineNote = s.Engine, engine.note()
+			v.Upload, v.Stats = s.Upload, s.statsOn()
 			return v
 		}
 		download := func() {
@@ -164,7 +171,17 @@ func app() int {
 			mobile.SetVpn(mode, data)
 		}
 		launch = makeLaunch(open, view, download, func() { openInBrowser(notices) }, forget, setVpn,
-			func(mode string) string { return engine.set(mode == "on") })
+			func(mode string) string { return engine.set(mode == "on") },
+			func(req string) string { return listsReply(data, req) },
+			func(kv string) {
+				key, value, _ := strings.Cut(kv, "=")
+				if !saveSetting(data, key, value) {
+					return
+				}
+				s := loadSettings(data)
+				mobile.SetUpload(uploadKBps(s.Upload))
+				mobile.SetStats(s.statsOn())
+			})
 	}
 	runFlow(first, links, launch, play)
 	if s := up.staged(); s != nil {
@@ -184,7 +201,7 @@ func playOnce(bin, link string, links <-chan string, conf, script, data, version
 	m, cmd, err := startMpv(ctx, bin, mpvArgs(ipc, conf, script), ipc)
 	if err != nil {
 		log.Print("mpv: ", err)
-		alert("CanalPeer could not start its player.\n\n" + err.Error())
+		alert(txtCannotStart + "\n\n" + err.Error())
 		return endQuit
 	}
 	release := killOnExit(func() { cmd.Process.Kill() })

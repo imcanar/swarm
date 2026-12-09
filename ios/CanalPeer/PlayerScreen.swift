@@ -8,7 +8,10 @@ private let liveMs: Int64 = 13_000 // the core never jumps nearer than ~12 s to 
 
 struct PlayerScreen: View {
     let id: String
+    @EnvironmentObject private var app: AppModel
     @StateObject private var model = PlayerModel()
+    @State private var current = "" // the channel playing: the panel and a swipe change it
+    @State private var panel = false
     @State private var controls = true
     @State private var info = false
     @State private var landscape = false
@@ -38,10 +41,24 @@ struct PlayerScreen: View {
                         .padding(24)
                 }
                 if controls { controlsLayer.transition(.opacity) }
+                if panel {
+                    ChannelPanel(list: app.panelList(for: current), current: current) { zap(to: $0) } close: {
+                        withAnimation(.easeInOut(duration: 0.2)) { panel = false }
+                    }
+                    .transition(.move(edge: .trailing))
+                }
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { show(!controls) }
+        .onTapGesture { if panel { withAnimation { panel = false } } else { show(!controls) } }
+        // A swipe up or down changes to the next or previous channel of the list.
+        .gesture(DragGesture(minimumDistance: 40).onEnded { g in
+            guard !panel, sentTo == nil, abs(g.translation.height) > abs(g.translation.width) * 1.5 else { return }
+            zap(g.translation.height < 0 ? 1 : -1)
+        })
+        // VoiceOver's actions for what a swipe does.
+        .accessibilityAction(named: t("next_channel")) { zap(1) }
+        .accessibilityAction(named: t("prev_channel")) { zap(-1) }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .sheet(isPresented: $settings) {
@@ -52,7 +69,7 @@ struct PlayerScreen: View {
             }
         }
         .sheet(isPresented: $sending) {
-            SendSheet(id: id) { tv in
+            SendSheet(id: current) { tv in
                 // The TV took the channel: this phone's player stops and says where it went.
                 sending = false
                 model.stop()
@@ -66,8 +83,14 @@ struct PlayerScreen: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            model.start(id)
+            current = id
+            model.start(id, title: titleOf(id))
             show(true)
+        }
+        // The panel's list stays fresh while it plays: its guide and signal.
+        .task {
+            let a = app
+            await a.watch { a.panelList(for: current) }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -79,6 +102,46 @@ struct PlayerScreen: View {
             if phase == .background { dismiss() }
         }
         .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended
+    }
+
+    /// A channel's name as its list has it, else its id's ends.
+    private func titleOf(_ cid: String) -> String {
+        app.panelList(for: cid)?.channels.first { $0.id == cid }?.title ?? shortId(cid)
+    }
+
+    private var title: String { titleOf(current.isEmpty ? id : current) }
+
+    /// The channels the arrows and swipes go through: the panel's list, as it shows them.
+    private var neighbours: [ListChannel] {
+        guard let l = app.panelList(for: current), l.channels.count > 1 else { return [] }
+        return grouped(l.channels).flatMap(\.items)
+    }
+
+    // The channel's name, and what it shows now when the guide knows.
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+            if let n = app.now[current] {
+                Text(n.t + (n.n.map { " · " + t("guide_next", $0, hhmm(n.ns ?? 0)) } ?? ""))
+                    .font(.outfit(.caption)).foregroundStyle(Color.muted).lineLimit(1)
+            }
+        }
+    }
+
+    /// Plays the channel step places from this one in the list, wrapping round.
+    private func zap(_ step: Int) {
+        let all = neighbours
+        guard !all.isEmpty else { return }
+        let i = all.firstIndex { $0.id == current } ?? (step > 0 ? -1 : 0)
+        zap(to: all[((i + step) % all.count + all.count) % all.count].id)
+    }
+
+    private func zap(to next: String) {
+        guard next != current else { return }
+        current = next
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        model.change(to: next, title: titleOf(next))
+        show(true)
     }
 
     // Paused with the controls up, Play is right there: the message would hide it.
@@ -101,14 +164,28 @@ struct PlayerScreen: View {
             VStack(spacing: 8) {
                 HStack(spacing: 0) {
                     button("xmark", t("stop")) { dismiss() }
-                    Spacer()
-                    if let toast = model.toast { Text(toast).font(.outfit(.callout, .semibold)).foregroundStyle(Color.accent) }
-                    Spacer()
+                    if let toast = model.toast {
+                        Spacer()
+                        Text(toast).font(.outfit(.callout, .semibold)).foregroundStyle(Color.accent)
+                        Spacer()
+                    } else {
+                        nowPlaying.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                    }
+                    if !neighbours.isEmpty {
+                        button("list.bullet", t("channels")) { withAnimation(.easeInOut(duration: 0.2)) { panel = true } }
+                    }
                     // Live channels and movies alike: shown once there is a choice to make.
                     if model.audioTracks.count > 1 { button("waveform", t("audio_track")) { audio = true } }
                     button("tv", t("send_to_tv")) { sending = true }
-                    button(info ? "info.circle.fill" : "info.circle", t("info_button")) { info.toggle() }
-                    button("gearshape", t("settings")) { settings = true }
+                    // What is used less waits in a menu: the bar fits a narrow phone.
+                    Menu {
+                        Button { info.toggle() } label: { Label(t("info_button"), systemImage: info ? "info.circle.fill" : "info.circle") }
+                        Button { settings = true } label: { Label(t("settings"), systemImage: "gearshape") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 24)).frame(width: 48, height: 56)
+                    }
+                    .foregroundStyle(Color.ink)
+                    .accessibilityLabel(t("settings"))
                     button(landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            t("fullscreen")) { rotate(!landscape) }
                 }
@@ -218,6 +295,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var audioTracks: [AudioTrack] = []
 
     private var id = ""
+    private var title = "CanalPeer"
     private var session: MobileSession?
     private var timer: Timer?
     private var opened = false
@@ -231,8 +309,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var audioChoice: Int32? // kept across reopens, which reset the player's own
     private var toastTask: Task<Void, Never>?
 
-    func start(_ id: String) {
+    func start(_ id: String, title: String? = nil) {
         self.id = id
+        if let title { self.title = title }
         let o = MobileOptions()
         o.contentID = id
         o.cacheDir = cacheDir
@@ -264,6 +343,26 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     // What the last session showed and how it cut say nothing of the next one.
     func restart() {
         stop()
+        reset()
+        start(id)
+    }
+
+    /// Plays another channel: a new session, as leaving and opening it would.
+    func change(to id: String, title: String) {
+        stop()
+        reset()
+        audioChoice = nil
+        audioTracks = []
+        vod = false
+        positionMs = 0
+        durationMs = 0
+        peers = 0
+        bufferedMs = 0
+        ended = false
+        start(id, title: title)
+    }
+
+    private func reset() {
         opened = false
         everReady = false
         stalledAt = nil
@@ -272,7 +371,6 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         cuts = 0
         paused = false
         overlay = t("resolving")
-        start(id)
     }
 
     // Pausing keeps downloading into the core's queue, so resuming leaves a bigger buffer.
@@ -457,9 +555,68 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func nowPlaying() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: "CanalPeer",
+            MPMediaItemPropertyTitle: title,
             MPNowPlayingInfoPropertyIsLiveStream: !vod,
             MPNowPlayingInfoPropertyPlaybackRate: paused ? 0.0 : 1.0,
         ]
+    }
+}
+
+/// The channels of the list playing, over the right of the picture: tap one to
+/// change to it, as the desktop player's panel.
+struct ChannelPanel: View {
+    let list: ChannelList?
+    let current: String
+    let play: (String) -> Void
+    let close: () -> Void
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(list?.name ?? t("channels")).font(.outfit(.headline, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                        Spacer()
+                        Button(action: close) { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .foregroundStyle(Color.muted)
+                            .accessibilityLabel(t("close"))
+                    }
+                    .padding(.leading, 16)
+                    if let list {
+                        ScrollViewReader { proxy in
+                            List {
+                                ForEach(grouped(list.channels)) { g in
+                                    Section {
+                                        ForEach(g.items) { c in
+                                            ChannelRow(channel: c, now: app.now[c.id], live: app.live[c.id], fav: false)
+                                                .contentShape(Rectangle())
+                                                .onTapGesture { play(c.id) }
+                                                .listRowBackground(c.id == current ? Color.accent.opacity(0.18) : Color.clear)
+                                                .listRowSeparatorTint(Color.line)
+                                                .id(c.id)
+                                        }
+                                    } header: {
+                                        if !g.key.isEmpty {
+                                            Text(g.name).font(.outfit(.footnote, .semibold)).foregroundStyle(Color.muted).textCase(nil)
+                                        }
+                                    }
+                                }
+                            }
+                            .listStyle(.plain)
+                            .scrollContentBackground(.hidden)
+                            .onAppear { proxy.scrollTo(current, anchor: .center) }
+                        }
+                    } else {
+                        Text(t("panel_no_list")).font(.outfit(.body)).foregroundStyle(Color.muted).padding(24)
+                        Spacer()
+                    }
+                }
+                .frame(width: min(380, geo.size.width * 0.9))
+                .background(Color.panel.opacity(0.97).ignoresSafeArea())
+                .overlay(alignment: .leading) { Rectangle().fill(Color.line).frame(width: 1).ignoresSafeArea() }
+            }
+        }
     }
 }

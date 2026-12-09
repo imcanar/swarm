@@ -44,6 +44,9 @@ type Status struct {
 	Vod       bool   // a movie: the player seeks by itself, there is no live edge
 	UpBps     int64  // live: bytes per second served to other peers, over the last 10 s
 	Outbound  string // "direct" | "warp": the route this session's swarm takes
+	// Unsigned: the channel's descriptor carries no key, so its pieces cannot
+	// be checked against the source's signature and play as peers send them.
+	Unsigned bool
 }
 
 type runner interface {
@@ -97,6 +100,7 @@ type Session struct {
 	name     string // the channel's name, for the history
 	recorded bool   // in the history already: a reconnect is the same viewing
 	bitrate  int64  // bytes per second, from the descriptor; see rate()
+	unsigned bool   // the descriptor has no key: pieces play unchecked
 	phase    string
 	err      string
 	sw       runner
@@ -231,7 +235,7 @@ func (s *Session) rateLocked() int64 {
 
 func (s *Session) Status() *Status {
 	s.mu.Lock()
-	st := &Status{Phase: s.phase, Err: s.err, Vod: s.vod, Outbound: s.outbound}
+	st := &Status{Phase: s.phase, Err: s.err, Vod: s.vod, Outbound: s.outbound, Unsigned: s.unsigned}
 	if r := s.rateLocked(); r > 0 {
 		st.QueuedMs = int64(s.pipe.Len()) * 1000 / r
 	}
@@ -350,6 +354,7 @@ func (s *Session) run(ctx context.Context, id string) {
 	}
 	s.mu.Lock()
 	s.bitrate = desc.Bitrate
+	s.unsigned = len(desc.PubKey) == 0
 	s.mu.Unlock()
 	s.set("searching", "")
 	began := time.Now()
@@ -366,6 +371,7 @@ func (s *Session) run(ctx context.Context, id string) {
 			Dialer:     dialer,
 			Desc:       desc,
 			Tuning:     tuningFor(desc.Bitrate, desc.PieceLength, coreBufferSeconds),
+			Peer:       ace.PeerConfig{UploadLimit: uploadLimit},
 			StartPiece: startPiece,
 			Out: func(b []byte) {
 				s.pipe.Write(b)
