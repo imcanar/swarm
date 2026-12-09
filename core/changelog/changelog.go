@@ -15,7 +15,8 @@ import (
 var data []byte
 
 // Entry is one version, newest first in the file. Date is empty until released.
-// Before 1.4.0 the desktop app had its own number.
+// Desktop is the desktop app's own number, when it had one (CanalPeer before
+// 1.4.0); Swarm's entries leave it empty.
 type Entry struct {
 	Version string   `json:"version"`
 	Date    string   `json:"date"`
@@ -93,7 +94,7 @@ func heading(e Entry) string {
 // Markdown is CHANGELOG.md for GitHub: released versions, newest first, in English.
 func Markdown() string {
 	var b strings.Builder
-	b.WriteString("# What's new in CanalPeer\n")
+	b.WriteString("# What's new in Swarm\n")
 	for _, e := range entries {
 		if e.Date == "" {
 			continue

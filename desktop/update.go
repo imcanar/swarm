@@ -20,11 +20,10 @@ import (
 	"canalpeer.com/core/route"
 )
 
-// Where the current desktop version is announced: the site and the public
-// repo, asked at once, so blocking canalpeer.com does not stop updates.
+// Where the current desktop version is announced: Swarm's GitHub releases,
+// each with a desktop.json beside its downloads. A list, so a mirror can be added.
 var releaseURLs = []string{
-	"https://canalpeer.com/app/desktop.json",
-	"https://github.com/pineda89/canalpeer/releases/latest/download/desktop.json",
+	"https://github.com/imcanar/swarm/releases/latest/download/desktop.json",
 }
 
 var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
@@ -70,7 +69,8 @@ func parseDesktopRelease(body []byte, platform string) (version, url string, ok 
 // updateKey is the public half of the key that signs releases (base64; made
 // by core/cmd/sign gen). While it is empty nothing can be verified, so the
 // app never updates itself and only tells the viewer about a new version.
-var updateKey = "3887HzifcYRQOKmyoVH+xolrghO7vTXMZIQIA10Ehpg="
+// Swarm has no signing key yet: CanalPeer's would reject Swarm's releases.
+var updateKey = ""
 
 // releaseSig is the signature a source gives for version's download on this
 // platform ("sig" in desktop.json, by the download's own name), "" if none does.
@@ -110,7 +110,7 @@ func verifyRelease(path, sig string) error {
 		return err
 	}
 	if !ed25519.Verify(key, h.Sum(nil), s) {
-		return errors.New("update: the download is not signed by CanalPeer")
+		return errors.New("update: the download is not signed by Swarm")
 	}
 	return nil
 }

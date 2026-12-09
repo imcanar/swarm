@@ -34,6 +34,9 @@ type PeerConfig struct {
 	OnHandshake func()
 	// OnMessage, when set, sees every frame the peer sends (diagnostics).
 	OnMessage func(peer netip.AddrPort, id int, payload []byte)
+	// UploadLimit, when set, says how much this device may serve to peers:
+	// bytes per second, 0 for no limit, UploadOff for nothing (upload.go).
+	UploadLimit func() int64
 }
 
 func (c *PeerConfig) defaults() {
@@ -118,7 +121,7 @@ func RunPeer(ctx context.Context, d Dialer, addr netip.AddrPort, cfg PeerConfig,
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		p.uploadLoop(ctx, conn, coord)
+		p.uploadLoop(ctx, conn, cfg, coord)
 	}()
 	go func() {
 		defer wg.Done()
@@ -185,13 +188,16 @@ func (p *peerState) requestLoop(ctx context.Context, src string, conn net.Conn, 
 
 // uploadLoop answers what the read loop queued: UNCHOKE for INTERESTED, a
 // PIECE for each REQUEST.
-func (p *peerState) uploadLoop(ctx context.Context, conn net.Conn, coord *Coordinator) {
+func (p *peerState) uploadLoop(ctx context.Context, conn net.Conn, cfg PeerConfig, coord *Coordinator) {
 	for {
 		var r ChunkRef
 		select {
 		case <-ctx.Done():
 			return
 		case <-p.unchoke:
+			if cfg.uploadLimit() == UploadOff { // the viewer shares nothing: the peer stays choked
+				continue
+			}
 			if _, err := conn.Write(BuildMessage(MsgUnchoke, nil)); err != nil {
 				conn.Close()
 				return
@@ -199,9 +205,16 @@ func (p *peerState) uploadLoop(ctx context.Context, conn net.Conn, coord *Coordi
 			continue
 		case r = <-p.uploads:
 		}
+		limit := cfg.uploadLimit()
+		if limit == UploadOff { // turned off since this peer was unchoked
+			continue
+		}
 		body, ok := coord.Serve(r.Piece, r.Chunk) // evicted meanwhile: not answered
 		if !ok {
 			continue
+		}
+		if limit > 0 && coord.up.wait(ctx, len(body), limit) != nil {
+			return
 		}
 		if _, err := conn.Write(BuildMessage(MsgPiece, body)); err != nil {
 			conn.Close()

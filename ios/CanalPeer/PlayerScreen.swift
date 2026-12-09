@@ -1,3 +1,4 @@
+import AVKit
 import MediaPlayer
 import Mobile
 import MobileVLCKit
@@ -8,7 +9,10 @@ private let liveMs: Int64 = 13_000 // the core never jumps nearer than ~12 s to 
 
 struct PlayerScreen: View {
     let id: String
+    @EnvironmentObject private var app: AppModel
     @StateObject private var model = PlayerModel()
+    @State private var current = "" // the channel playing: the panel and a swipe change it
+    @State private var panel = false
     @State private var controls = true
     @State private var info = false
     @State private var landscape = false
@@ -28,7 +32,7 @@ struct PlayerScreen: View {
                 PlayingOn(tv: tv) { dismiss() }
             } else {
                 // A UIKit view takes the touches before SwiftUI sees them: taps go to the screen.
-                VideoView(player: model.vlc).ignoresSafeArea().allowsHitTesting(false)
+                VideoView(sink: model.sink).ignoresSafeArea().allowsHitTesting(false)
                 if let message {
                     Text(message).font(.outfit(.body)).multilineTextAlignment(.center)
                         .padding(.horizontal, 18).padding(.vertical, 12)
@@ -38,10 +42,24 @@ struct PlayerScreen: View {
                         .padding(24)
                 }
                 if controls { controlsLayer.transition(.opacity) }
+                if panel {
+                    ChannelPanel(list: app.panelList(for: current), current: current) { zap(to: $0) } close: {
+                        withAnimation(.easeInOut(duration: 0.2)) { panel = false }
+                    }
+                    .transition(.move(edge: .trailing))
+                }
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { show(!controls) }
+        .onTapGesture { if panel { withAnimation { panel = false } } else { show(!controls) } }
+        // A swipe up or down changes to the next or previous channel of the list.
+        .gesture(DragGesture(minimumDistance: 40).onEnded { g in
+            guard !panel, sentTo == nil, abs(g.translation.height) > abs(g.translation.width) * 1.5 else { return }
+            zap(g.translation.height < 0 ? 1 : -1)
+        })
+        // VoiceOver's actions for what a swipe does.
+        .accessibilityAction(named: t("next_channel")) { zap(1) }
+        .accessibilityAction(named: t("prev_channel")) { zap(-1) }
         .statusBarHidden(!controls)
         .persistentSystemOverlays(controls ? .automatic : .hidden)
         .sheet(isPresented: $settings) {
@@ -52,7 +70,7 @@ struct PlayerScreen: View {
             }
         }
         .sheet(isPresented: $sending) {
-            SendSheet(id: id) { tv in
+            SendSheet(id: current) { tv in
                 // The TV took the channel: this phone's player stops and says where it went.
                 sending = false
                 model.stop()
@@ -66,19 +84,70 @@ struct PlayerScreen: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            model.start(id)
+            current = id
+            model.start(id, title: titleOf(id))
             show(true)
+        }
+        // The panel's list stays fresh while it plays: its guide and signal.
+        .task {
+            let a = app
+            await a.watch { a.panelList(for: current) }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             model.stop()
             if landscape { rotate(false) }
         }
-        // Leaving the app ends the stream: nothing downloads or uploads in the background.
+        // Leaving the app ends the stream, unless the picture goes on in its
+        // Picture in Picture window: nothing else downloads or uploads in the background.
+        // iOS opens that window as the app leaves; the check waits for it.
         .onChange(of: scenePhase) { phase in
-            if phase == .background { dismiss() }
+            guard phase == .background else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if UIApplication.shared.applicationState == .background && !model.pip { dismiss() }
+            }
         }
-        .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended
+        .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended, or its window was closed
+    }
+
+    /// A channel's name as its list has it, else its id's ends.
+    private func titleOf(_ cid: String) -> String {
+        app.panelList(for: cid)?.channels.first { $0.id == cid }?.title ?? shortId(cid)
+    }
+
+    private var title: String { titleOf(current.isEmpty ? id : current) }
+
+    /// The channels the arrows and swipes go through: the panel's list, as it shows them.
+    private var neighbours: [ListChannel] {
+        guard let l = app.panelList(for: current), l.channels.count > 1 else { return [] }
+        return grouped(l.channels).flatMap(\.items)
+    }
+
+    // The channel's name, and what it shows now when the guide knows.
+    private var nowPlaying: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+            if let n = app.now[current] {
+                Text(n.t + (n.n.map { " · " + t("guide_next", $0, hhmm(n.ns ?? 0)) } ?? ""))
+                    .font(.outfit(.caption)).foregroundStyle(Color.muted).lineLimit(1)
+            }
+        }
+    }
+
+    /// Plays the channel step places from this one in the list, wrapping round.
+    private func zap(_ step: Int) {
+        let all = neighbours
+        guard !all.isEmpty else { return }
+        let i = all.firstIndex { $0.id == current } ?? (step > 0 ? -1 : 0)
+        zap(to: all[((i + step) % all.count + all.count) % all.count].id)
+    }
+
+    private func zap(to next: String) {
+        guard next != current else { return }
+        current = next
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        model.change(to: next, title: titleOf(next))
+        show(true)
     }
 
     // Paused with the controls up, Play is right there: the message would hide it.
@@ -101,14 +170,28 @@ struct PlayerScreen: View {
             VStack(spacing: 8) {
                 HStack(spacing: 0) {
                     button("xmark", t("stop")) { dismiss() }
-                    Spacer()
-                    if let toast = model.toast { Text(toast).font(.outfit(.callout, .semibold)).foregroundStyle(Color.accent) }
-                    Spacer()
+                    if let toast = model.toast {
+                        Spacer()
+                        Text(toast).font(.outfit(.callout, .semibold)).foregroundStyle(Color.accent)
+                        Spacer()
+                    } else {
+                        nowPlaying.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+                    }
+                    if !neighbours.isEmpty {
+                        button("list.bullet", t("channels")) { withAnimation(.easeInOut(duration: 0.2)) { panel = true } }
+                    }
                     // Live channels and movies alike: shown once there is a choice to make.
                     if model.audioTracks.count > 1 { button("waveform", t("audio_track")) { audio = true } }
                     button("tv", t("send_to_tv")) { sending = true }
-                    button(info ? "info.circle.fill" : "info.circle", t("info_button")) { info.toggle() }
-                    button("gearshape", t("settings")) { settings = true }
+                    // What is used less waits in a menu: the bar fits a narrow phone.
+                    Menu {
+                        Button { info.toggle() } label: { Label(t("info_button"), systemImage: info ? "info.circle.fill" : "info.circle") }
+                        Button { settings = true } label: { Label(t("settings"), systemImage: "gearshape") }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.system(size: 24)).frame(width: 48, height: 56)
+                    }
+                    .foregroundStyle(Color.ink)
+                    .accessibilityLabel(t("settings"))
                     button(landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                            t("fullscreen")) { rotate(!landscape) }
                 }
@@ -183,17 +266,11 @@ private func clock(_ ms: Int64) -> String {
 }
 
 struct VideoView: UIViewRepresentable {
-    let player: VLCMediaPlayer
+    let sink: FrameSink
 
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = .black
-        v.isUserInteractionEnabled = false
-        player.drawable = v
-        return v
-    }
+    func makeUIView(context: Context) -> SampleView { SampleView(sink.layer) }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: SampleView, context: Context) {}
 }
 
 struct AudioTrack: Identifiable, Equatable {
@@ -202,7 +279,10 @@ struct AudioTrack: Identifiable, Equatable {
 }
 
 final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
-    let vlc = VLCMediaPlayer()
+    let sink = FrameSink()
+    let vlc: VLCMediaPlayer
+    private var pipController: AVPictureInPictureController?
+    @Published var pip = false // the picture plays in its floating window
     @Published var overlay: String? = t("resolving")
     @Published var peers: Int64 = 0
     @Published var bufferedMs: Int64 = 0
@@ -218,6 +298,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var audioTracks: [AudioTrack] = []
 
     private var id = ""
+    private var title = "Swarm"
     private var session: MobileSession?
     private var timer: Timer?
     private var opened = false
@@ -230,9 +311,30 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var seeking = false // the viewer jumped: the stall that follows is theirs, not a cut
     private var audioChoice: Int32? // kept across reopens, which reset the player's own
     private var toastTask: Task<Void, Never>?
+    private var restoring = false // the viewer is going back to the app from the window
 
-    func start(_ id: String) {
+    override init() {
+        // The player draws into the sink, whose layer can leave the app in
+        // Picture in Picture. VLCMediaPlayer takes over the libvlc player.
+        let library = VLCLibrary.shared()
+        if let player = libvlc_media_player_new(OpaquePointer(library.instance)) {
+            sink.attach(player)
+            vlc = VLCMediaPlayer(libVLCInstance: UnsafeMutableRawPointer(player), andLibrary: library)
+        } else {
+            vlc = VLCMediaPlayer()
+        }
+        super.init()
+        sink.aspect = { [weak self] in self?.sampleAspect() }
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        let c = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: sink.layer, playbackDelegate: self))
+        c.canStartPictureInPictureAutomaticallyFromInline = true
+        c.delegate = self
+        pipController = c
+    }
+
+    func start(_ id: String, title: String? = nil) {
         self.id = id
+        if let title { self.title = title }
         let o = MobileOptions()
         o.contentID = id
         o.cacheDir = cacheDir
@@ -256,6 +358,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         timer = nil
         vlc.delegate = nil
         vlc.stop()
+        sink.clear()
         session?.stop()
         session = nil
         openedAt += 1
@@ -264,6 +367,26 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     // What the last session showed and how it cut say nothing of the next one.
     func restart() {
         stop()
+        reset()
+        start(id)
+    }
+
+    /// Plays another channel: a new session, as leaving and opening it would.
+    func change(to id: String, title: String) {
+        stop()
+        reset()
+        audioChoice = nil
+        audioTracks = []
+        vod = false
+        positionMs = 0
+        durationMs = 0
+        peers = 0
+        bufferedMs = 0
+        ended = false
+        start(id, title: title)
+    }
+
+    private func reset() {
         opened = false
         everReady = false
         stalledAt = nil
@@ -272,7 +395,6 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         cuts = 0
         paused = false
         overlay = t("resolving")
-        start(id)
     }
 
     // Pausing keeps downloading into the core's queue, so resuming leaves a bigger buffer.
@@ -281,6 +403,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if paused { vlc.play() } else { vlc.pause() }
         paused.toggle()
         nowPlaying()
+        pipController?.invalidatePlaybackState()
     }
 
     // Back replays what the core kept; forward drops buffer toward live.
@@ -290,6 +413,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         seeking = true
         let behind = reopen(deltaMs)
         paused = false
+        pipController?.invalidatePlaybackState()
         say(behind <= liveMs ? t("live") : t("behind_live", behind / 1000))
     }
 
@@ -422,6 +546,15 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
     }
 
+    // The video track's sample aspect ratio, as the stream states it.
+    private func sampleAspect() -> (Int, Int)? {
+        let tracks = vlc.media?.tracksInformation as? [[String: Any]] ?? []
+        guard let v = tracks.first(where: { $0[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeVideo }),
+              let num = (v[VLCMediaTracksInformationSourceAspectRatio] as? NSNumber)?.intValue,
+              let den = (v[VLCMediaTracksInformationSourceAspectRatioDenominator] as? NSNumber)?.intValue else { return nil }
+        return (num, den)
+    }
+
     private func say(_ text: String) {
         toast = text
         toastTask?.cancel()
@@ -457,9 +590,119 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func nowPlaying() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
-            MPMediaItemPropertyTitle: "CanalPeer",
+            MPMediaItemPropertyTitle: title,
             MPNowPlayingInfoPropertyIsLiveStream: !vod,
             MPNowPlayingInfoPropertyPlaybackRate: paused ? 0.0 : 1.0,
         ]
+    }
+}
+
+/// The channels of the list playing, over the right of the picture: tap one to
+/// change to it, as the desktop player's panel.
+struct ChannelPanel: View {
+    let list: ChannelList?
+    let current: String
+    let play: (String) -> Void
+    let close: () -> Void
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text(list?.name ?? t("channels")).font(.outfit(.headline, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
+                        Spacer()
+                        Button(action: close) { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                            .foregroundStyle(Color.muted)
+                            .accessibilityLabel(t("close"))
+                    }
+                    .padding(.leading, 16)
+                    if let list {
+                        ScrollViewReader { proxy in
+                            List {
+                                ForEach(grouped(list.channels)) { g in
+                                    Section {
+                                        ForEach(g.items) { c in
+                                            ChannelRow(channel: c, now: app.now[c.id], live: app.live[c.id], fav: false)
+                                                .contentShape(Rectangle())
+                                                .onTapGesture { play(c.id) }
+                                                .listRowBackground(c.id == current ? Color.accent.opacity(0.18) : Color.clear)
+                                                .listRowSeparatorTint(Color.line)
+                                                .id(c.id)
+                                        }
+                                    } header: {
+                                        if !g.key.isEmpty {
+                                            Text(g.name).font(.outfit(.footnote, .semibold)).foregroundStyle(Color.muted).textCase(nil)
+                                        }
+                                    }
+                                }
+                            }
+                            .listStyle(.plain)
+                            .scrollContentBackground(.hidden)
+                            .onAppear { proxy.scrollTo(current, anchor: .center) }
+                        }
+                    } else {
+                        Text(t("panel_no_list")).font(.outfit(.body)).foregroundStyle(Color.muted).padding(24)
+                        Spacer()
+                    }
+                }
+                .frame(width: min(380, geo.size.width * 0.9))
+                .background(Color.panel.opacity(0.97).ignoresSafeArea())
+                .overlay(alignment: .leading) { Rectangle().fill(Color.line).frame(width: 1).ignoresSafeArea() }
+            }
+        }
+    }
+}
+
+// MARK: Picture in Picture
+
+// The floating window's play and pause, and its ±interval buttons, are the player's own.
+extension PlayerModel: AVPictureInPictureSampleBufferPlaybackDelegate {
+    func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying playing: Bool) {
+        DispatchQueue.main.async { if playing == self.paused { self.togglePause() } }
+    }
+
+    // Live: the window shows no timeline. A movie's position is the player's,
+    // not the layer's, so it is left out there too.
+    func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { paused }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval interval: CMTime,
+                                    completion: @escaping () -> Void) {
+        DispatchQueue.main.async {
+            self.jump(Int64(interval.seconds * 1000))
+            completion()
+        }
+    }
+}
+
+extension PlayerModel: AVPictureInPictureControllerDelegate {
+    func pictureInPictureControllerWillStartPictureInPicture(_ c: AVPictureInPictureController) {
+        pip = true
+    }
+
+    func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        pip = false
+    }
+
+    // The player screen never left: going back to the app finds it as it was.
+    func pictureInPictureController(_ c: AVPictureInPictureController,
+                                    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void) {
+        restoring = true
+        done(true)
+    }
+
+    // Closed from the window while the app is away: the stream ends, as leaving would have ended it.
+    func pictureInPictureControllerDidStopPictureInPicture(_ c: AVPictureInPictureController) {
+        pip = false
+        if !restoring && UIApplication.shared.applicationState != .active { ended = true }
+        restoring = false
     }
 }

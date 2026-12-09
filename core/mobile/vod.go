@@ -21,6 +21,8 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 
 	"canalpeer.com/core/ace"
+
+	"golang.org/x/time/rate"
 )
 
 // movie is the file a movie session serves.
@@ -143,6 +145,12 @@ func (s *Session) runMovie(ctx context.Context, raw []byte, warp ace.Dialer) {
 		cfg.TrackerListenPacket = func(string, string) (net.PacketConn, error) {
 			return &dialedPacketConn{d: warp, ready: make(chan struct{})}, nil
 		}
+	}
+	switch k := uploadKBps.Load(); { // the viewer's sharing choice (SetUpload)
+	case k < 0:
+		cfg.NoUpload, cfg.Seed = true, false
+	case k > 0:
+		cfg.UploadRateLimiter = rate.NewLimiter(rate.Limit(k*1000), 256<<10)
 	}
 	if s.d.clientConfig != nil {
 		s.d.clientConfig(cfg)

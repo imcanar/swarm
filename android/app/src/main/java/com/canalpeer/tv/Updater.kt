@@ -16,11 +16,10 @@ import java.net.URL
 import kotlin.concurrent.thread
 import mobile.Mobile
 
-// Where the current version is announced: the site and the public repo, asked at
-// once, so blocking canalpeer.com does not stop updates.
+// Where the current version is announced: Swarm's GitHub releases, each with a
+// latest.json beside its APK. A list, so a mirror can be added.
 private val LATEST = listOf(
-    "https://canalpeer.com/app/latest.json",
-    "https://github.com/pineda89/canalpeer/releases/latest/download/latest.json",
+    "https://github.com/imcanar/swarm/releases/latest/download/latest.json",
 )
 private const val TIMEOUT_MS = 15_000
 

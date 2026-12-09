@@ -4,19 +4,20 @@ import "testing"
 
 func TestRegistrationDecision(t *testing.T) {
 	yes, no := true, false
-	const ours = `C:\cp\CanalPeer.exe`
+	const ours = `C:\cp\Swarm.exe`
 	cases := []struct {
 		cur   string
 		saved *bool
 		want  regAction
 	}{
 		{"", nil, regRegister},                                    // nobody handles it
-		{`"C:\cp\CanalPeer.exe" "%1"`, nil, regNothing},           // already ours
-		{`"c:\CP\canalpeer.exe" "%1"`, nil, regNothing},           // Windows paths ignore case
+		{`"C:\cp\Swarm.exe" "%1"`, nil, regNothing},               // already ours
+		{`"c:\CP\swarm.exe" "%1"`, nil, regNothing},               // Windows paths ignore case
 		{`"C:\AceStream\ace_player.exe" "%1"`, nil, regAsk},       // someone else: ask
 		{`"C:\AceStream\ace_player.exe" "%1"`, &yes, regRegister}, // said yes, Ace Stream took it back
 		{`"C:\AceStream\ace_player.exe" "%1"`, &no, regNothing},   // said no: never ask again
-		{`"D:\old\CanalPeer.exe" "%1"`, nil, regRegister},         // our app, moved: follow it
+		{`"D:\old\Swarm.exe" "%1"`, nil, regRegister},             // our app, moved: follow it
+		{`"D:\old\CanalPeer.exe" "%1"`, nil, regAsk},              // CanalPeer is another app: ask
 	}
 	for _, c := range cases {
 		if got := registrationDecision(c.cur, ours, c.saved); got != c.want {

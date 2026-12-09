@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// The real changelog must stay valid: both languages, item for item, no version twice.
 func TestEveryEntryHasBothLanguages(t *testing.T) {
 	seen := map[string]bool{}
 	for _, e := range All() {
@@ -18,10 +19,32 @@ func TestEveryEntryHasBothLanguages(t *testing.T) {
 	}
 }
 
+// The rest checks the rules on a fixed history, so it holds as versions are added.
+func fixture(t *testing.T) {
+	saved := entries
+	t.Cleanup(func() { entries = saved })
+	entries = []Entry{
+		{Version: "1.2.0", En: []string{"Unreleased"}, Es: []string{"Sin publicar"}},
+		{Version: "1.1.0", Date: "2027-02-01", En: []string{
+			"Faster start for everyone",
+			"Android: sound fix",
+			"Windows, Mac and Linux: a single file",
+			"iPhone: lists",
+		}, Es: []string{
+			"Arranque más rápido para todos",
+			"Android: arreglo del sonido",
+			"Windows, Mac y Linux: un solo archivo",
+			"iPhone: listas",
+		}},
+		{Version: "1.0.0", Date: "2027-01-01", Desktop: "0.9.0", En: []string{"First version"}, Es: []string{"Primera versión"}},
+	}
+}
+
 func TestNotesInTheViewersLanguage(t *testing.T) {
-	es := Notes("1.4.3", "es", "android")
-	en := Notes("1.4.3", "fr", "android") // no French notes: English
-	if len(es) != 1 || !strings.Contains(es[0], "sonido") || len(en) != 1 || !strings.Contains(en[0], "sound") {
+	fixture(t)
+	es := Notes("1.0.0", "es", "android")
+	en := Notes("1.0.0", "fr", "android") // no French notes: English
+	if len(es) != 1 || es[0] != "Primera versión" || len(en) != 1 || en[0] != "First version" {
 		t.Fatalf("es %q en %q", es, en)
 	}
 	if Notes("9.9.9", "en", "") != nil {
@@ -29,50 +52,48 @@ func TestNotesInTheViewersLanguage(t *testing.T) {
 	}
 }
 
-// GitHub gets only released versions, newest first.
-func TestMarkdownSkipsUnreleased(t *testing.T) {
-	md := Markdown()
-	if strings.Contains(md, "## 1.5.0") && Find("1.5.0").Date == "" {
-		t.Fatal("unreleased version in the markdown")
-	}
-	if !strings.Contains(md, "## 1.4.4 (2026-11-01)\n\n- ") || strings.Index(md, "## 1.4.4") > strings.Index(md, "## 1.4.3") {
-		t.Fatalf("markdown:\n%s", md)
-	}
-	if !strings.Contains(md, "## 1.3.0 · desktop 1.2.0 (2026-10-29)") {
-		t.Fatal("older versions name the desktop's number")
-	}
-}
-
-func TestReadyForRelease(t *testing.T) {
-	if err := Ready("1.4.4"); err != nil {
-		t.Fatal(err)
-	}
-	if Ready("9.9.9") == nil {
-		t.Fatal("a version with no entry is not ready")
-	}
-}
-
-// Each app sees its own items: "Android…" only on Android, "Windows…"/"Mac…" only on the computer.
+// Each app sees its own items: "Android…" only on Android, "Windows…"/"Mac…"
+// only on the computer, "iPhone…" only on the iPhone.
 func TestNotesForEachApp(t *testing.T) {
-	if n := Notes("1.4.3", "en", "desktop"); len(n) != 0 {
-		t.Fatalf("an Android-only change on desktop: %q", n)
+	fixture(t)
+	for platform, want := range map[string][]string{
+		"android": {"Faster start for everyone", "Android: sound fix"},
+		"desktop": {"Faster start for everyone", "Windows, Mac and Linux: a single file"},
+		"ios":     {"Faster start for everyone", "iPhone: lists"},
+	} {
+		if got := Notes("1.1.0", "en", platform); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("%s: %q", platform, got)
+		}
 	}
-	if n := Notes("1.2.0", "en", "android"); len(n) != 2 { // not "Windows: a single file"
-		t.Fatalf("android 1.2.0: %q", n)
-	}
-	if n := Notes("1.4.2", "en", "desktop"); len(n) != 1 {
-		t.Fatalf("a change for everyone is missing on desktop: %q", n)
-	}
-	if n := Notes("1.2.0", "en", ""); len(n) != 3 {
+	if n := Notes("1.1.0", "en", ""); len(n) != 4 {
 		t.Fatalf("the site and GitHub get every item: %q", n)
 	}
 }
 
-func TestNotesKeepIPhoneItemsToTheIPhone(t *testing.T) {
-	if n := Notes("1.8.1", "en", "android"); len(n) != 1 {
-		t.Fatalf("Android gets only the change for everyone: %q", n)
+// GitHub gets only released versions, newest first.
+func TestMarkdownSkipsUnreleased(t *testing.T) {
+	fixture(t)
+	md := Markdown()
+	if !strings.HasPrefix(md, "# What's new in Swarm\n") || strings.Contains(md, "1.2.0") {
+		t.Fatalf("markdown:\n%s", md)
 	}
-	if n := Notes("1.8.1", "en", "ios"); len(n) != 2 {
-		t.Fatalf("the iPhone gets its own item too: %q", n)
+	if !strings.Contains(md, "## 1.1.0 (2027-02-01)\n\n- Faster start") || strings.Index(md, "## 1.1.0") > strings.Index(md, "## 1.0.0") {
+		t.Fatalf("markdown:\n%s", md)
+	}
+	if !strings.Contains(md, "## 1.0.0 · desktop 0.9.0 (2027-01-01)") {
+		t.Fatal("a version with its own desktop number names it")
+	}
+}
+
+func TestReadyForRelease(t *testing.T) {
+	fixture(t)
+	if err := Ready("1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if Ready("1.2.0") == nil {
+		t.Fatal("a version with no date is not ready")
+	}
+	if Ready("9.9.9") == nil {
+		t.Fatal("a version with no entry is not ready")
 	}
 }

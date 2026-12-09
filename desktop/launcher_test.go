@@ -8,7 +8,7 @@ import (
 func TestLauncherHTML(t *testing.T) {
 	page := launcherHTML(launcherView{Version: "1.1.0"})
 	for _, want := range []string{"Content ID or acestream:// link", ">Watch<", "Version 1.1.0",
-		"P2P video player", "#5fb8a0", "@font-face", "Licenses", "That is not a content ID"} {
+		"P2P video player", "#f2b33d", "@font-face", "Licenses", "That is not a content ID"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("launcher page lacks %q", want)
 		}
@@ -16,8 +16,8 @@ func TestLauncherHTML(t *testing.T) {
 	if strings.Contains(page, `class="banner"`) {
 		t.Error("banner shown with nothing to say")
 	}
-	page = launcherHTML(launcherView{Version: "1.1.0", Banner: "CanalPeer 1.2.0 is available", BannerAction: "download"})
-	for _, want := range []string{`class="banner"`, "CanalPeer 1.2.0 is available", "cpDownload()"} {
+	page = launcherHTML(launcherView{Version: "1.1.0", Banner: "Swarm 1.2.0 is available", BannerAction: "download"})
+	for _, want := range []string{`class="banner"`, "Swarm 1.2.0 is available", "cpDownload()"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("banner page lacks %q", want)
 		}
@@ -34,7 +34,7 @@ func TestLauncherEscapesBanner(t *testing.T) {
 
 // After updating itself, the launcher lists what changed.
 func TestLauncherShowsNotes(t *testing.T) {
-	page := launcherHTML(launcherView{Version: "1.5.0", Banner: "Updated to CanalPeer 1.5.0",
+	page := launcherHTML(launcherView{Version: "1.5.0", Banner: "Updated to Swarm 1.5.0",
 		Notes: []string{"Picture in picture", "Works on <Android 7>"}})
 	if !strings.Contains(page, `class="notes"`) || !strings.Contains(page, "<li>Picture in picture</li>") ||
 		!strings.Contains(page, "&lt;Android 7&gt;") {
@@ -80,9 +80,10 @@ func TestLauncherSettingsPanel(t *testing.T) {
 			t.Errorf("launcher page lacks %q", want)
 		}
 	}
-	// Closable without Esc: a ✕ in the panel and a click outside it; the ⚙ stays above the panel.
+	// Closable without Esc: a ✕ in the panel and a click outside it; the panel
+	// covers the ⚙, which sits where its ✕ is.
 	for _, want := range []string{`id="settingsclose"`, `getElementById("settingsclose").addEventListener("click", () => showPanel(false))`,
-		"!panel.contains(e.target)", "z-index: 2"} {
+		"!panel.contains(e.target)", "z-index: 3"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("settings panel lacks the close affordance %q", want)
 		}
@@ -90,7 +91,7 @@ func TestLauncherSettingsPanel(t *testing.T) {
 	if strings.Contains(page, `class="opt on" data-mode="auto"`) || strings.Contains(page, `class="opt on" data-mode="off"`) {
 		t.Error("more than one mode marked")
 	}
-	if strings.Contains(page, "In use now: through WARP") {
+	if strings.Contains(page, `id="inuse"`) {
 		t.Error("in-use line shown while WARP is not in use")
 	}
 	if page := launcherHTML(launcherView{Version: "1.1.0", Vpn: "auto", VpnInUse: true}); !strings.Contains(page, "In use now: through WARP") ||
@@ -102,7 +103,7 @@ func TestLauncherSettingsPanel(t *testing.T) {
 func TestLauncherEngine(t *testing.T) {
 	page := launcherHTML(launcherView{Version: "1.1.0", Vpn: "auto"})
 	for _, want := range []string{"Engine for other apps", `class="opt on" data-engine="off"`, `data-engine="on"`,
-		"Only CanalPeer plays the channels.", "127.0.0.1:6878 while CanalPeer is open.", "cpSetEngine("} {
+		"Only Swarm plays the channels.", "127.0.0.1:6878 while Swarm is open.", "cpSetEngine("} {
 		if !strings.Contains(page, want) {
 			t.Errorf("launcher page lacks %q", want)
 		}

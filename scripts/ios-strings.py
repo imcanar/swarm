@@ -1,20 +1,40 @@
 #!/usr/bin/env python3
 """Writes the iPhone app's Localizable.strings from Android's strings.xml, so
-every text has one copy and both apps say the same in the same languages."""
+every text has one copy and both apps say the same in the same languages,
+plus the iPhone app's own texts (ios/texts/values*/strings.xml). A language
+without one of those gets its English text: a missing key would show as the
+key itself."""
 import pathlib
 import re
 import xml.etree.ElementTree as ET
 
 root = pathlib.Path(__file__).resolve().parent.parent
-for xml in sorted((root / "android/app/src/main/res").glob("values*/strings.xml")):
-    lang = xml.parent.name.removeprefix("values").lstrip("-") or "en"
-    lines = []
+
+
+def read(xml):
+    out = {}
+    if not xml.exists():
+        return out
     for s in ET.parse(xml).getroot().iter("string"):
         v = (s.text or "").replace("\\'", "'")
         assert "\\" not in v, f"{xml}: {s.get('name')} has an escape this script does not convert"
+        out[s.get("name")] = v
+    return out
+
+
+own_en = read(root / "ios/texts/values/strings.xml")
+for xml in sorted((root / "android/app/src/main/res").glob("values*/strings.xml")):
+    lang = xml.parent.name.removeprefix("values").lstrip("-") or "en"
+    texts = read(xml)
+    dup = texts.keys() & own_en.keys()
+    assert not dup, f"ios/texts repeats Android's {sorted(dup)}"
+    own = read(root / "ios/texts" / xml.parent.name / "strings.xml")
+    texts.update({k: own.get(k, v) for k, v in own_en.items()})
+    lines = []
+    for name, v in texts.items():
         v = re.sub(r"%(\d+\$)?s", r"%\1@", v)  # Foundation's formats: %@ for text,
         v = re.sub(r"%(\d+\$)?d", r"%\1lld", v)  # %lld for Swift's 64-bit integers
-        lines.append('"%s" = "%s";\n' % (s.get("name"), v.replace('"', '\\"')))
+        lines.append('"%s" = "%s";\n' % (name, v.replace('"', '\\"')))
     out = root / "ios/CanalPeer" / f"{lang}.lproj" / "Localizable.strings"
     out.parent.mkdir(exist_ok=True)
     out.write_text("".join(lines), encoding="utf-8")

@@ -21,9 +21,9 @@
     <string name="info_button">Infos</string>
     <string name="fullscreen">Plein écran</string>
     <string name="err_bad_input">Ce n\'est pas un ID de contenu ni un lien acestream://.</string>
-    <string name="update_banner">CanalPeer %s est disponible</string>
+    <string name="update_banner">Swarm %s est disponible</string>
     <string name="watch">Regarder</string>
-    <string name="update_available">CanalPeer %1$s est disponible (vous avez la %2$s). L\'installer maintenant ?</string>
+    <string name="update_available">Swarm %1$s est disponible (vous avez la %2$s). L\'installer maintenant ?</string>
     <string name="update_install">Installer</string>
     <string name="update_later">Plus tard</string>
     <string name="update_failed">La mise à jour n\'a pas pu être téléchargée.</string>
@@ -38,14 +38,14 @@
     <string name="update_downloading">Téléchargement de la mise à jour…</string>
     <string name="update_downloading_pct">Téléchargement de la mise à jour… %1$d%%</string>
     <string name="update_installer">Confirmez l\'installation sur l\'écran suivant. Choisissez ici pour réessayer.</string>
-    <string name="update_permission">Pour installer des mises à jour, autorisez CanalPeer à installer des applications. Sur l\'écran suivant, activez l\'option, puis revenez et choisissez à nouveau Installer.</string>
+    <string name="update_permission">Pour installer des mises à jour, autorisez Swarm à installer des applications. Sur l\'écran suivant, activez l\'option, puis revenez et choisissez à nouveau Installer.</string>
     <string name="update_open_settings">Ouvrir les paramètres</string>
     <string name="live">En direct</string>
     <string name="behind_live">−%d s</string>
     <string name="pip">Image dans l\'image</string>
     <string name="video_auto_hint">Automatique : le décodeur de l\'appareil, et le logiciel en cas d\'échec. Le meilleur choix presque toujours.</string>
     <string name="video_software_hint">Logiciel : essayez-le si les chaînes restent noires, se figent ou saccadent. Consomme plus de batterie.</string>
-    <string name="whats_new">Nouveautés de CanalPeer %s</string>
+    <string name="whats_new">Nouveautés de Swarm %s</string>
     <string name="paste">Coller</string>
     <string name="paste_empty">Rien à coller : copiez d\'abord un lien.</string>
     <string name="phone_hint">Depuis votre téléphone : scannez le code ou ouvrez %1$s, et saisissez-y ou collez-y le lien.</string>
@@ -75,9 +75,9 @@
     <string name="err_hung">Le décodeur vidéo de l\'appareil ne répond pas. Redémarrez l\'appareil.</string>
     <string name="send_to_tv">Lire sur un autre appareil</string>
     <string name="send_searching">Recherche d’appareils…</string>
-    <string name="send_kind_canalpeer">CanalPeer</string>
+    <string name="send_kind_canalpeer">Swarm</string>
     <string name="send_kind_dlna">DLNA</string>
-    <string name="send_movie_dlna">Ce contenu ne peut être lu que sur des appareils avec CanalPeer</string>
+    <string name="send_movie_dlna">Ce contenu ne peut être lu que sur des appareils avec Swarm</string>
     <string name="send_dlna_soon">Disponible dès le début de la lecture</string>
     <string name="playing_on">Lecture sur %s</string>
     <string name="send_stop">Arrêter</string>
@@ -95,9 +95,9 @@
     <string name="engine">Moteur pour d\'autres applis</string>
     <string name="engine_off">Désactivé</string>
     <string name="engine_on">Activé</string>
-    <string name="engine_off_help">Seul CanalPeer lit les chaînes.</string>
-    <string name="engine_on_help">D\'autres applis de cet appareil, comme les lecteurs de listes, peuvent lire les chaînes AceStream via CanalPeer sur 127.0.0.1:6878. Reste actif en arrière-plan.</string>
-    <string name="engine_notif">Moteur CanalPeer actif : d\'autres applis peuvent lire des chaînes via lui</string>
+    <string name="engine_off_help">Seul Swarm lit les chaînes.</string>
+    <string name="engine_on_help">D\'autres applis de cet appareil, comme les lecteurs de listes, peuvent lire les chaînes AceStream via Swarm sur 127.0.0.1:6878. Reste actif en arrière-plan.</string>
+    <string name="engine_notif">Moteur Swarm actif : d\'autres applis peuvent lire des chaînes via lui</string>
     <string name="engine_turn_off">Désactiver</string>
     <string name="engine_port_busy">Le port 6878 est utilisé : fermez d\'abord Ace Stream.</string>
 </resources>

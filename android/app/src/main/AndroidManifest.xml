@@ -18,7 +18,7 @@
     <application
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
-        android:label="CanalPeer"
+        android:label="Swarm"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
 
@@ -68,7 +68,7 @@
             </intent-filter>
             <!-- A local engine's stream, which apps with their own engine (Ace
                  Serve) hand to a player as video/*, ?id= or ?infohash=. Only
-                 these URLs: CanalPeer is not offered for other videos. -->
+                 these URLs: Swarm is not offered for other videos. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

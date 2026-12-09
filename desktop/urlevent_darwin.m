@@ -39,7 +39,7 @@ void runURLLoop(void) {
 		// The launcher's text field needs the Edit shortcuts (Cmd+V above all), and
 		// Cmd+Q must quit: both come from the main menu, which an agent app lacks.
 		NSMenu *menu = [NSMenu new], *app = [NSMenu new], *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
-		[app addItemWithTitle:@"Quit CanalPeer" action:@selector(terminate:) keyEquivalent:@"q"];
+		[app addItemWithTitle:@"Quit Swarm" action:@selector(terminate:) keyEquivalent:@"q"];
 		[edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
 		[edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
 		[edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];

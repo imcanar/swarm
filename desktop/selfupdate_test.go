@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -36,17 +37,17 @@ func read(t *testing.T, path string) string {
 }
 
 func TestStageWindowsUpdate(t *testing.T) {
-	z := writeZip(t, map[string]string{"CanalPeer.exe": "new", "mpv/mpv.exe": "mpv2"})
+	z := writeZip(t, map[string]string{"Swarm.exe": "new", "mpv/mpv.exe": "mpv2"})
 	root, err := stageUpdate(z, t.TempDir(), "windows")
-	if err != nil || read(t, filepath.Join(root, "CanalPeer.exe")) != "new" {
+	if err != nil || read(t, filepath.Join(root, "Swarm.exe")) != "new" {
 		t.Fatalf("root %q err %v", root, err)
 	}
 }
 
 func TestStageMacUpdate(t *testing.T) {
-	z := writeZip(t, map[string]string{"CanalPeer.app/Contents/MacOS/canalpeer": "new"})
+	z := writeZip(t, map[string]string{"Swarm.app/Contents/MacOS/swarm": "new"})
 	root, err := stageUpdate(z, t.TempDir(), "darwin")
-	if err != nil || filepath.Base(root) != "CanalPeer.app" {
+	if err != nil || filepath.Base(root) != "Swarm.app" {
 		t.Fatalf("root %q err %v", root, err)
 	}
 }
@@ -54,15 +55,15 @@ func TestStageMacUpdate(t *testing.T) {
 // ditto keeps macOS metadata as "._name" entries; inside a bundle they break its signature.
 func TestStageSkipsAppleDoubleFiles(t *testing.T) {
 	z := writeZip(t, map[string]string{
-		"CanalPeer.app/Contents/MacOS/canalpeer":   "new",
-		"CanalPeer.app/Contents/MacOS/._canalpeer": "meta",
-		"__MACOSX/CanalPeer.app/._Contents":        "meta",
+		"Swarm.app/Contents/MacOS/swarm":   "new",
+		"Swarm.app/Contents/MacOS/._swarm": "meta",
+		"__MACOSX/Swarm.app/._Contents":    "meta",
 	})
 	dest := t.TempDir()
 	if _, err := stageUpdate(z, dest, "darwin"); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"CanalPeer.app/Contents/MacOS/._canalpeer", "__MACOSX"} {
+	for _, p := range []string{"Swarm.app/Contents/MacOS/._swarm", "__MACOSX"} {
 		if _, err := os.Stat(filepath.Join(dest, p)); !os.IsNotExist(err) {
 			t.Errorf("%s extracted", p)
 		}
@@ -72,7 +73,7 @@ func TestStageSkipsAppleDoubleFiles(t *testing.T) {
 func TestStageRejectsIncompleteOrHostileZips(t *testing.T) {
 	for name, files := range map[string]map[string]string{
 		"no exe":   {"mpv/mpv.exe": "x"},
-		"zip slip": {"CanalPeer.exe": "x", "../../evil": "x"},
+		"zip slip": {"Swarm.exe": "x", "../../evil": "x"},
 	} {
 		if _, err := stageUpdate(writeZip(t, files), t.TempDir(), "windows"); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -82,33 +83,33 @@ func TestStageRejectsIncompleteOrHostileZips(t *testing.T) {
 
 func TestApplyWindowsUpdateKeepsTheRunningExeAside(t *testing.T) {
 	install, staged := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(install, "CanalPeer.exe"), []byte("old"), 0o755)
+	os.WriteFile(filepath.Join(install, "Swarm.exe"), []byte("old"), 0o755)
 	os.MkdirAll(filepath.Join(install, "mpv"), 0o755)
 	os.WriteFile(filepath.Join(install, "mpv", "mpv.exe"), []byte("mpv1"), 0o755)
-	os.WriteFile(filepath.Join(staged, "CanalPeer.exe"), []byte("new"), 0o755)
+	os.WriteFile(filepath.Join(staged, "Swarm.exe"), []byte("new"), 0o755)
 	os.MkdirAll(filepath.Join(staged, "mpv"), 0o755)
 	os.WriteFile(filepath.Join(staged, "mpv", "mpv.exe"), []byte("mpv2"), 0o755)
-	if err := applyExeUpdate(staged, filepath.Join(install, "CanalPeer.exe"), "windows"); err != nil {
+	if err := applyExeUpdate(staged, filepath.Join(install, "Swarm.exe"), "windows"); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, filepath.Join(install, "CanalPeer.exe")) != "new" ||
-		read(t, filepath.Join(install, "CanalPeer.exe.old")) != "old" ||
+	if read(t, filepath.Join(install, "Swarm.exe")) != "new" ||
+		read(t, filepath.Join(install, "Swarm.exe.old")) != "old" ||
 		read(t, filepath.Join(install, "mpv", "mpv.exe")) != "mpv2" {
 		t.Fatal("not applied")
 	}
-	cleanupOldExe(filepath.Join(install, "CanalPeer.exe"))
-	if _, err := os.Stat(filepath.Join(install, "CanalPeer.exe.old")); !os.IsNotExist(err) {
+	cleanupOldExe(filepath.Join(install, "Swarm.exe"))
+	if _, err := os.Stat(filepath.Join(install, "Swarm.exe.old")); !os.IsNotExist(err) {
 		t.Fatal(".old left behind")
 	}
 }
 
 func TestApplyMacUpdateSwapsTheBundle(t *testing.T) {
 	dir := t.TempDir()
-	installed := filepath.Join(dir, "Applications", "CanalPeer.app")
-	staged := filepath.Join(dir, "staged", "CanalPeer.app")
+	installed := filepath.Join(dir, "Applications", "Swarm.app")
+	staged := filepath.Join(dir, "staged", "Swarm.app")
 	for p, body := range map[string]string{
-		filepath.Join(installed, "Contents", "MacOS", "canalpeer"): "old",
-		filepath.Join(staged, "Contents", "MacOS", "canalpeer"):    "new",
+		filepath.Join(installed, "Contents", "MacOS", "swarm"): "old",
+		filepath.Join(staged, "Contents", "MacOS", "swarm"):    "new",
 	} {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(body), 0o755)
@@ -116,12 +117,12 @@ func TestApplyMacUpdateSwapsTheBundle(t *testing.T) {
 	if err := applyMacUpdate(staged, installed, filepath.Join(dir, "trash")); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, filepath.Join(installed, "Contents", "MacOS", "canalpeer")) != "new" {
+	if read(t, filepath.Join(installed, "Contents", "MacOS", "swarm")) != "new" {
 		t.Fatal("not swapped")
 	}
 }
 
-// Against a real release zip: CANALPEER_MAC_ZIP=dist/CanalPeer-x-mac.zip go test -run TestStageRealMacZip
+// Against a real release zip: CANALPEER_MAC_ZIP=dist/Swarm-x-mac.zip go test -run TestStageRealMacZip
 func TestStageRealMacZip(t *testing.T) {
 	z := os.Getenv("CANALPEER_MAC_ZIP")
 	if z == "" {
@@ -132,7 +133,7 @@ func TestStageRealMacZip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"Contents/MacOS/canalpeer", "Contents/Resources/CanalPeer.app/Contents/MacOS/mpv"} {
+	for _, p := range []string{"Contents/MacOS/swarm", "Contents/Resources/Swarm.app/Contents/MacOS/mpv"} {
 		info, err := os.Stat(filepath.Join(root, p))
 		if err != nil || info.Mode()&0o111 == 0 {
 			t.Fatalf("%s not executable: %v %v", p, info, err)
@@ -162,26 +163,29 @@ func writeTarGz(t *testing.T, entries []tar.Header, body string) string {
 }
 
 func TestStageLinuxUpdateKeepsTheExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows files have no executable bit")
+	}
 	z := writeTarGz(t, []tar.Header{
-		{Name: "CanalPeer/", Typeflag: tar.TypeDir, Mode: 0o755},
-		{Name: "CanalPeer/canalpeer", Typeflag: tar.TypeReg, Mode: 0o755},
-		{Name: "CanalPeer/THIRD-PARTY-NOTICES.txt", Typeflag: tar.TypeReg, Mode: 0o644},
+		{Name: "Swarm/", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "Swarm/swarm", Typeflag: tar.TypeReg, Mode: 0o755},
+		{Name: "Swarm/THIRD-PARTY-NOTICES.txt", Typeflag: tar.TypeReg, Mode: 0o644},
 	}, "x")
 	dest := t.TempDir()
 	root, err := stageUpdate(z, dest, "linux")
-	if err != nil || root != filepath.Join(dest, "CanalPeer") {
+	if err != nil || root != filepath.Join(dest, "Swarm") {
 		t.Fatal(root, err)
 	}
-	if fi, err := os.Stat(filepath.Join(root, "canalpeer")); err != nil || fi.Mode().Perm()&0o100 == 0 {
+	if fi, err := os.Stat(filepath.Join(root, "swarm")); err != nil || fi.Mode().Perm()&0o100 == 0 {
 		t.Fatal("not executable", err)
 	}
 }
 
 func TestStageLinuxUpdateRefusesBadArchives(t *testing.T) {
 	for name, entries := range map[string][]tar.Header{
-		"no app":  {{Name: "CanalPeer/THIRD-PARTY-NOTICES.txt", Typeflag: tar.TypeReg, Mode: 0o644}},
-		"escapes": {{Name: "../canalpeer", Typeflag: tar.TypeReg, Mode: 0o755}},
-		"symlink": {{Name: "CanalPeer/canalpeer", Typeflag: tar.TypeSymlink, Linkname: "/bin/sh"}},
+		"no app":  {{Name: "Swarm/THIRD-PARTY-NOTICES.txt", Typeflag: tar.TypeReg, Mode: 0o644}},
+		"escapes": {{Name: "../swarm", Typeflag: tar.TypeReg, Mode: 0o755}},
+		"symlink": {{Name: "Swarm/swarm", Typeflag: tar.TypeSymlink, Linkname: "/bin/sh"}},
 	} {
 		if _, err := stageUpdate(writeTarGz(t, entries, "x"), t.TempDir(), "linux"); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -191,34 +195,34 @@ func TestStageLinuxUpdateRefusesBadArchives(t *testing.T) {
 
 func TestApplyLinuxUpdateReplacesTheBinary(t *testing.T) {
 	install, staged := t.TempDir(), t.TempDir()
-	os.WriteFile(filepath.Join(install, "canalpeer"), []byte("old"), 0o755)
-	os.WriteFile(filepath.Join(staged, "canalpeer"), []byte("new"), 0o755)
-	if err := applyExeUpdate(staged, filepath.Join(install, "canalpeer"), "linux"); err != nil {
+	os.WriteFile(filepath.Join(install, "swarm"), []byte("old"), 0o755)
+	os.WriteFile(filepath.Join(staged, "swarm"), []byte("new"), 0o755)
+	if err := applyExeUpdate(staged, filepath.Join(install, "swarm"), "linux"); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, filepath.Join(install, "canalpeer")) != "new" {
+	if read(t, filepath.Join(install, "swarm")) != "new" {
 		t.Fatal("not applied")
 	}
-	cleanupOldExe(filepath.Join(install, "canalpeer"))
-	if _, err := os.Stat(filepath.Join(install, "canalpeer.old")); !os.IsNotExist(err) {
+	cleanupOldExe(filepath.Join(install, "swarm"))
+	if _, err := os.Stat(filepath.Join(install, "swarm.old")); !os.IsNotExist(err) {
 		t.Fatal(".old left behind")
 	}
 }
 
 // The Windows download keeps its versioned name: the update replaces that
-// file, not a CanalPeer.exe that is not there.
+// file, not a Swarm.exe that is not there.
 func TestApplyWindowsUpdateToAnExeWithItsDownloadName(t *testing.T) {
 	install, staged := t.TempDir(), t.TempDir()
-	exe := filepath.Join(install, "CanalPeer-1.6.1-windows-x64.exe")
+	exe := filepath.Join(install, "Swarm-1.6.1-windows-x64.exe")
 	os.WriteFile(exe, []byte("old"), 0o755)
-	os.WriteFile(filepath.Join(staged, "CanalPeer.exe"), []byte("new"), 0o755)
+	os.WriteFile(filepath.Join(staged, "Swarm.exe"), []byte("new"), 0o755)
 	if err := applyExeUpdate(staged, exe, "windows"); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, exe) != "new" || read(t, exe+".old") != "old" {
 		t.Fatal("not applied to the running exe")
 	}
-	if _, err := os.Stat(filepath.Join(install, "CanalPeer.exe")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(install, "Swarm.exe")); !os.IsNotExist(err) {
 		t.Fatal("left a second exe beside the running one")
 	}
 }
@@ -228,11 +232,11 @@ func TestStageRefusesSymlinkOutOfItsFolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "u.zip")
 	f, _ := os.Create(path)
 	w := zip.NewWriter(f)
-	h := &zip.FileHeader{Name: "CanalPeer.app/x"}
+	h := &zip.FileHeader{Name: "Swarm.app/x"}
 	h.SetMode(os.ModeSymlink | 0o777)
 	e, _ := w.CreateHeader(h)
 	e.Write([]byte("../../.."))
-	e, _ = w.Create("CanalPeer.app/Contents/MacOS/canalpeer")
+	e, _ = w.Create("Swarm.app/Contents/MacOS/swarm")
 	e.Write([]byte("bin"))
 	w.Close()
 	f.Close()
@@ -272,7 +276,7 @@ func TestVerifyRelease(t *testing.T) {
 func TestFailedApplyIsRemembered(t *testing.T) {
 	data := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "nothing-staged")
-	if err := applyUpdate(&staged{"1.2.3", missing}, filepath.Join(t.TempDir(), "canalpeer"), data, "linux"); err == nil {
+	if err := applyUpdate(&staged{"1.2.3", missing}, filepath.Join(t.TempDir(), "swarm"), data, "linux"); err == nil {
 		t.Fatal("applied a release that is not there")
 	}
 	if !applyFailed(data, "1.2.3") || applyFailed(data, "1.2.4") {

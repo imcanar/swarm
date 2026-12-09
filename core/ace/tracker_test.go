@@ -101,7 +101,36 @@ func (f *fakeTracker) serve() {
 				resp = binary.BigEndian.AppendUint16(resp, p.Port())
 			}
 			f.conn.WriteTo(resp, addr)
+		case actionScrape: // every infohash: as many seeders as peers, 1 leecher
+			if binary.BigEndian.Uint64(req[0:8]) != 0xC0FFEE {
+				continue
+			}
+			resp := binary.BigEndian.AppendUint32(nil, actionScrape)
+			resp = binary.BigEndian.AppendUint32(resp, txn)
+			for range (len(req) - 16) / 20 {
+				resp = binary.BigEndian.AppendUint32(resp, uint32(len(f.peers)))
+				resp = binary.BigEndian.AppendUint32(resp, 0)
+				resp = binary.BigEndian.AppendUint32(resp, 1)
+			}
+			f.conn.WriteTo(resp, addr)
 		}
+	}
+}
+
+func TestScrapeCountsPeers(t *testing.T) {
+	ft := startFakeTracker(t, netip.MustParseAddrPort("10.0.0.1:1"), netip.MustParseAddrPort("10.0.0.2:2"))
+	n, err := Scrape(context.Background(), &net.Dialer{}, ft.url(), [][20]byte{testIH, {1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(n) != 2 || n[0] != 3 || n[1] != 3 {
+		t.Errorf("Scrape = %v, want [3 3]", n)
+	}
+	if ft.announces.Load() != 0 {
+		t.Error("scrape announced")
+	}
+	if _, err := Scrape(context.Background(), &net.Dialer{}, ft.url(), nil); err == nil {
+		t.Error("no infohashes, no error")
 	}
 }
 

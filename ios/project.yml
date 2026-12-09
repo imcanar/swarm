@@ -1,7 +1,8 @@
 # XcodeGen spec: `make ios-project` generates CanalPeer.xcodeproj (not in git).
+# The project keeps its CanalPeer target name; the app shows itself as Swarm.
 name: CanalPeer
 options:
-  bundleIdPrefix: com.canalpeer
+  bundleIdPrefix: io.github.imcanar
   deploymentTarget:
     iOS: "16.0"
 settings:
@@ -28,15 +29,17 @@ targets:
       - sdk: libresolv.tbd
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.canalpeer.app
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.imcanar.swarm
         ENABLE_BITCODE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Keeps the builder's paths out of the binary.
         DEBUG_INFORMATION_FORMAT: dwarf
+        # libvlc's picture callbacks, which VLCKit does not wrap (FrameSink.swift).
+        SWIFT_OBJC_BRIDGING_HEADER: CanalPeer/Bridging.h
     info:
       path: CanalPeer/Info.plist
       properties:
-        CFBundleDisplayName: CanalPeer
+        CFBundleDisplayName: Swarm
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
@@ -44,6 +47,9 @@ targets:
         UIUserInterfaceStyle: Dark
         UIAppFonts: [Outfit-Regular.ttf, Outfit-SemiBold.ttf, Outfit-Bold.ttf]
         UIApplicationSupportsIndirectInputEvents: true
+        # Picture in Picture: the channel keeps playing in its floating window
+        # once the app is left. Without that window the player still closes.
+        UIBackgroundModes: [audio]
         UISupportedInterfaceOrientations:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # iPad multitasking needs all four.
@@ -51,9 +57,9 @@ targets:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        # Send to TV looks for CanalPeer TVs on the LAN.
-        NSLocalNetworkUsageDescription: CanalPeer looks for TVs on your network to play a channel on them.
+        # Send to TV looks for Swarm (and CanalPeer) TVs on the LAN: both advertise _canalpeer._tcp.
+        NSLocalNetworkUsageDescription: Swarm looks for TVs on your network to play a channel on them.
         NSBonjourServices: [_canalpeer._tcp]
         CFBundleURLTypes:
-          - CFBundleURLName: com.canalpeer.app.acestream
+          - CFBundleURLName: io.github.imcanar.swarm.acestream
             CFBundleURLSchemes: [acestream]

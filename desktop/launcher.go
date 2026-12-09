@@ -27,14 +27,18 @@ var launcherTmpl = template.Must(template.New("launcher").Parse(launcherPage))
 // launcherView is what the launcher shows besides its fixed content.
 type launcherView struct {
 	Version      string
-	Banner       string      // update line; empty hides it
-	BannerAction string      // "download": the viewer fetches the update themselves
-	Notes        []string    // what changed, right after updating itself
-	Recent       []recentRow // the channels played here, newest first
-	Vpn          string      // the WARP mode chosen: "auto", "on" or "off"
-	VpnInUse     bool        // connections go through WARP right now
-	Engine       bool        // the engine for other apps is on
-	EngineNote   string      // why it is off against the viewer's wish; empty hides it
+	Lang         string        // the words' language: "es", or English otherwise
+	Banner       string        // update line; empty hides it
+	BannerAction string        // "download": the viewer fetches the update themselves
+	Notes        []string      // what changed, right after updating itself
+	Recent       []recentRow   // the channels played here, newest first
+	Lists        []channelList // the viewer's own channel lists
+	Vpn          string        // the WARP mode chosen: "auto", "on" or "off"
+	VpnInUse     bool          // connections go through WARP right now
+	Engine       bool          // the engine for other apps is on
+	EngineNote   string        // why it is off against the viewer's wish; empty hides it
+	Upload       string        // sharing with peers: "normal", "limited" or "off"
+	Stats        bool          // reports to canalpeer.com are on
 }
 
 // launcherHTML is the whole launcher page: fonts and mark inline, so it shows
@@ -45,9 +49,11 @@ func launcherHTML(v launcherView) string {
 		launcherView
 		Mark                                template.HTML
 		FontRegular, FontSemiBold, FontBold string
+		T                                   map[string]string
 	}{v, template.HTML(markSVG),
 		base64.StdEncoding.EncodeToString(fontRegular),
 		base64.StdEncoding.EncodeToString(fontSemiBold),
-		base64.StdEncoding.EncodeToString(fontBold)})
+		base64.StdEncoding.EncodeToString(fontBold),
+		launcherText(v.Lang)})
 	return b.String()
 }

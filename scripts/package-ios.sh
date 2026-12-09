@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Packages the CanalPeer iOS app as an unsigned .ipa: each viewer signs it
+# Packages the Swarm iOS app as an unsigned .ipa: each viewer signs it
 # with their own Apple ID (SideStore, AltStore, Sideloadly), so no Apple
 # account of ours is in it.
-#   package-ios.sh release  -> dist/CanalPeer-<v>-ios.ipa, privacy-checked
+#   package-ios.sh release  -> dist/Swarm-<v>-ios.ipa, privacy-checked
 #   package-ios.sh publish  -> upload that .ipa to the canalpeer bucket
 set -euo pipefail
-shopt -s inherit_errexit # failures inside $(...) stop the script too
+# Failures inside $(...) stop the script too (bash 4.4+; macOS's bash 3.2 lacks it).
+shopt -s inherit_errexit 2>/dev/null || true
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat ios/VERSION)
@@ -36,13 +37,13 @@ release() {
 	# VLCKit is LGPL-2.1: its notice ships with the app (Outfit's OFL is in Fonts/).
 	cp ios/Vendor/COPYING.txt "$STAGE/Payload/CanalPeer.app/VLCKit-COPYING.txt"
 	privacy_check "$STAGE/Payload"
-	local ipa=dist/CanalPeer-$VERSION-ios.ipa
+	local ipa=dist/Swarm-$VERSION-ios.ipa
 	rm -f "$ipa" && (cd "$STAGE" && zip -qr -X "$ROOT/$ipa" Payload)
 	echo "$ipa"
 }
 
 publish() {
-	local f=CanalPeer-$VERSION-ios.ipa
+	local f=Swarm-$VERSION-ios.ipa
 	[ -f "dist/$f" ] || { echo "dist/$f missing: run release first" >&2; exit 1; }
 	set -a; source "${CANALPEER_R2_ENV:?the env file with the bucket credentials}"; set +a
 	local s3=(--endpoint-url "${CANALPEER_R2_ENDPOINT:?the bucket S3 endpoint}" --region auto)

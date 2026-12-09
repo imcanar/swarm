@@ -35,7 +35,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:contentDescription="CanalPeer"
+                android:contentDescription="Swarm"
                 android:fontFamily="@font/outfit"
                 android:textColor="@color/ink"
                 android:textSize="34sp" />

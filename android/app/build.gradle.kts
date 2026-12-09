@@ -11,7 +11,8 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.canalpeer.tv"
+        // The code keeps its com.canalpeer.tv package; the installed app is Swarm.
+        applicationId = "io.github.imcanar.swarm"
         minSdk = 24
         targetSdk = 34
         versionCode = vMajor * 10_000 + vMinor * 100 + vPatch

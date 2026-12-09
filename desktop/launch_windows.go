@@ -4,6 +4,7 @@ import (
 	"log"
 	"path/filepath"
 	"runtime"
+	"unsafe"
 
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
@@ -11,6 +12,21 @@ import (
 )
 
 var getDpiForSystem = windows.NewLazySystemDLL("user32.dll").NewProc("GetDpiForSystem")
+
+var systemParametersInfo = windows.NewLazySystemDLL("user32.dll").NewProc("SystemParametersInfoW")
+
+// launcherSize is the launcher's size in physical pixels at scale (the
+// screen's DPI), kept within the screen's free area (all but the taskbar).
+func launcherSize(scale uint) (width, height uint) {
+	width, height = launcherWidth*scale/96, launcherHeight*scale/96
+	var area struct{ Left, Top, Right, Bottom int32 }
+	const spiGetWorkArea = 0x30
+	if ok, _, _ := systemParametersInfo.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0); ok != 0 {
+		width = min(width, uint(area.Right-area.Left)*94/100)
+		height = min(height, uint(area.Bottom-area.Top)*94/100)
+	}
+	return width, height
+}
 
 // webViewOpener opens the launcher in WebView2, or is nil when this Windows
 // has no WebView2 runtime (then the app works as before, player window only).
@@ -34,11 +50,12 @@ func webViewOpener(dataDir string) windowOpener {
 			if dpi, _, _ := getDpiForSystem.Call(); dpi != 0 {
 				scale = uint(dpi)
 			}
+			width, height := launcherSize(scale)
 			w := webview2.NewWithOptions(webview2.WebViewOptions{
 				DataPath:  filepath.Join(dataDir, "webview2"),
 				AutoFocus: true,
 				WindowOptions: webview2.WindowOptions{
-					Title: "CanalPeer", Width: 480 * scale / 96, Height: 680 * scale / 96, IconId: 1, Center: true,
+					Title: "Swarm", Width: width, Height: height, IconId: 1, Center: true,
 				},
 			})
 			ready <- w
@@ -51,6 +68,8 @@ func webViewOpener(dataDir string) windowOpener {
 			w.Bind("cpForget", h.forget)
 			w.Bind("cpSetVpn", h.setVpn)
 			w.Bind("cpSetEngine", h.setEngine)
+			w.Bind("cpLists", h.lists)
+			w.Bind("cpSetting", h.setting)
 			w.SetHtml(html)
 			w.Run()
 		}()
