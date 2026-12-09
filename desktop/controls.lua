@@ -3,6 +3,7 @@
 -- script-message the keys do (input.conf), so the app decides everything.
 
 local assdraw = require "mp.assdraw"
+local utils = require "mp.utils"
 
 local HIDE_AFTER = 4
 local INK = "F7F5F3" -- BGR of #f3f5f7
@@ -29,8 +30,46 @@ local VPN_MODES = {
     {"on", "On", "All the app goes through WARP."},
     {"off", "Off", "Never through WARP."},
 }
+-- The app passes --script-opts=canalpeer-lang=es on a Spanish system; the
+-- wording is the Android app's (values-es/strings.xml).
+local ES = mp.get_opt("canalpeer-lang") == "es"
+-- nolists is ASS: \N breaks the line.
+local TXT = {
+    settings = "Settings", inuse = "In use now: through WARP", track = "Track ",
+    channels = "Channels", other = "Other", nolists = "No lists yet.\\NMake one on the start screen.",
+}
+if ES then
+    VPN_MODES = {
+        {"auto", "Automática", "Directo; por WARP si no conecta."},
+        {"on", "Activada", "Toda la app pasa por WARP."},
+        {"off", "Desactivada", "Nunca por WARP."},
+    }
+    TXT = {
+        settings = "Ajustes", inuse = "En uso ahora: por WARP", track = "Pista ",
+        channels = "Canales", other = "Otros", nolists = "Aún no tienes listas.\\NCrea una en la pantalla de inicio.",
+    }
+end
 
 local function send(action) mp.commandv("script-message", "canalpeer", action) end
+
+-- The channel panel, over the left of the picture: the app sends the channels
+-- of one of the viewer's lists (script-message canalpeer-channels, panel.go),
+-- with what each shows now from the list's guide and its logo, a raw BGRA
+-- picture that overlay-add draws over the controls.
+local DIM = "B8B2AD" -- BGR of #adb2b8
+local SELECT = "3A332E" -- BGR of #2e333a
+local LOGO_BG = "312822" -- BGR of #222831, the launcher's
+local LIVE_ON = "6ECF3E" -- BGR of #3ecf6e: someone broadcasts the channel
+local LIVE_OFF = "4D48E5" -- BGR of #e5484d: nobody does
+local MAX_LOGOS = 40 -- mpv keeps 64 overlays
+local chan = nil -- {list, current, px, items = {{id, name, group, logo, now = {t, s, e, n, ns}}}}
+local chan_open = false
+local chan_view = {} -- its rows, in the list's order: {item = ...} or {group = name}
+local chan_sel, chan_top, chan_follow = 1, 1, true -- the selected row, the first shown, and whether to keep the first in view
+local chan_rows = {} -- {x1, y1, x2, y2, id, row} of the rows drawn
+local chan_x2 = nil -- right edge of the open panel
+local chan_page = 1 -- the rows that fit
+local logos_shown = {} -- overlay id -> what it shows
 
 -- shape draws one button centred on (cx, cy), r = half its size.
 local function shape(ass, kind, cx, cy, r)
@@ -77,6 +116,13 @@ local function shape(ass, kind, cx, cy, r)
             local x, y = cx + hole * math.cos(a), cy + hole * math.sin(a)
             if i == 0 then ass:move_to(x, y) else ass:line_to(x, y) end
         end
+    elseif kind == "list" then -- the channels: three rows, each a dot and a line
+        local t = r * 0.11
+        for i = -1, 1 do
+            local y = cy + i * r * 0.5
+            ass:rect_cw(cx - r * 0.75, y - t, cx - r * 0.5, y + t)
+            ass:rect_cw(cx - r * 0.3, y - t, cx + r * 0.75, y + t)
+        end
     elseif kind == "fullscreen" then
         local a, t = r * 0.7, r * 0.18
         for _, s in ipairs({{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) do
@@ -110,7 +156,7 @@ local function panel(ass, w, h, s, top)
     ass:rect_cw(panel_x, 0, w, h)
     ass:draw_stop()
     local x, y = panel_x + 32 * s, top + 64 * s
-    line(ass, "Settings", x, y, 30 * s, INK, true)
+    line(ass, TXT.settings, x, y, 30 * s, INK, true)
     y = y + 52 * s
     line(ass, "VPN (WARP)", x, y, 24 * s, INK, true)
     local help = VPN_MODES[1][3]
@@ -123,7 +169,7 @@ local function panel(ass, w, h, s, top)
     end
     y = y + 44 * s
     line(ass, help, x, y, 19 * s, INK, false)
-    if vpn_inuse then line(ass, "In use now: through WARP", x, y + 30 * s, 19 * s, ACCENT, false) end
+    if vpn_inuse then line(ass, TXT.inuse, x, y + 30 * s, 19 * s, ACCENT, false) end
 end
 
 local LANGS = {
@@ -131,6 +177,11 @@ local LANGS = {
     fra = "French", fre = "French", fr = "French", deu = "German", ger = "German", de = "German",
     ita = "Italian", it = "Italian", por = "Portuguese", pt = "Portuguese", eus = "Basque", baq = "Basque",
     glg = "Galician", gl = "Galician", rus = "Russian", ru = "Russian", ara = "Arabic", ar = "Arabic",
+}
+local LANGS_ES = {
+    Spanish = "Español", English = "Inglés", Catalan = "Catalán", French = "Francés", German = "Alemán",
+    Italian = "Italiano", Portuguese = "Portugués", Basque = "Euskera", Galician = "Gallego",
+    Russian = "Ruso", Arabic = "Árabe",
 }
 
 local function audio_tracks()
@@ -145,7 +196,8 @@ end
 local function track_name(t, n)
     local parts = {}
     local lang = t.lang and (LANGS[t.lang:lower()] or t.lang:upper())
-    parts[#parts + 1] = lang or ("Track " .. n)
+    if ES and lang then lang = LANGS_ES[lang] or lang end
+    parts[#parts + 1] = lang or (TXT.track .. n)
     if t.title and t.title ~= "" then parts[#parts + 1] = t.title end
     local ch = t["demux-channel-count"]
     if ch == 6 then parts[#parts + 1] = "5.1" elseif ch == 8 then parts[#parts + 1] = "7.1" elseif ch == 1 then parts[#parts + 1] = "Mono" end
@@ -183,17 +235,324 @@ local function progress(ass, w, h, s)
     bar = {x1, y - 16 * s, x2, y + 16 * s, dur}
 end
 
+-- esc keeps a list's text from being read as ASS tags.
+local function esc(text)
+    return (text:gsub("\\", "\\\239\187\191"):gsub("{", "\\{"):gsub("[\r\n]", " "))
+end
+
+-- fit cuts text to about width pixels at size, by characters (UTF-8); a clip
+-- catches what the estimate lets through.
+local function fit(text, width, size, bold)
+    local max, n, out = math.floor(width / (size * (bold and 0.54 or 0.47))), 0, {}
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        n = n + 1
+        if n > max then
+            if #out > 0 then out[#out] = "…" end
+            return table.concat(out)
+        end
+        out[n] = ch
+    end
+    return text
+end
+
+-- chars splits text into its UTF-8 characters.
+local function chars(text)
+    local out = {}
+    for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do out[#out + 1] = ch end
+    return out
+end
+
+-- wrap breaks text into lines of about width pixels at size, between words
+-- (a word longer than a line is cut), max_lines at most, the last one ending
+-- in "…" when text goes on.
+local function wrap(text, width, size, max_lines)
+    local per = math.max(1, math.floor(width / (size * 0.44)))
+    local lines, line, n = {}, {}, 0
+    local function push()
+        lines[#lines + 1] = table.concat(line)
+        line, n = {}, 0
+    end
+    for word in text:gmatch("%S+") do
+        local cs = chars(word)
+        if n > 0 and n + 1 + #cs > per then push() end
+        if n > 0 then line[#line + 1] = " "; n = n + 1 end
+        for _, ch in ipairs(cs) do
+            if n >= per then push() end
+            line[#line + 1] = ch
+            n = n + 1
+        end
+    end
+    if n > 0 then push() end
+    if #lines > max_lines then
+        local kept = {}
+        for k = 1, max_lines do kept[k] = lines[k] end
+        local last = chars(kept[max_lines])
+        if #last >= per then last[#last] = nil end
+        kept[max_lines] = table.concat(last) .. "…"
+        lines = kept
+    end
+    return lines
+end
+
+-- upper is string.upper that knows the accented letters of a group's name.
+local UPPER = {["á"] = "Á", ["é"] = "É", ["í"] = "Í", ["ó"] = "Ó", ["ú"] = "Ú", ["ñ"] = "Ñ", ["ü"] = "Ü", ["ç"] = "Ç", ["à"] = "À", ["è"] = "È", ["ò"] = "Ò"}
+local function upper(text)
+    return (text:upper():gsub("\195[\160-\191]", UPPER))
+end
+
+-- box fills a rectangle, alpha "00" solid.
+local function box(ass, x1, y1, x2, y2, color, alpha, round)
+    ass:new_event()
+    ass:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&}", color, alpha))
+    ass:draw_start()
+    if round then ass:round_rect_cw(x1, y1, x2, y2, round) else ass:rect_cw(x1, y1, x2, y2) end
+    ass:draw_stop()
+end
+
+-- text writes one line from x, centred on y, cut at the clip's right edge.
+local function text(ass, str, x, y, size, color, bold, clip)
+    ass:new_event()
+    ass:append(string.format("{\\an4\\pos(%d,%d)\\fs%d\\b%d\\bord0\\shad0\\1c&H%s&\\clip(0,0,%d,%d)}%s",
+        x, y, size, bold and 1 or 0, color, clip[1], clip[2], str))
+end
+
+-- The groups opened in the panel, by list and name: closed at first, like the
+-- launcher's, except the one of the channel playing when the panel opens.
+local chan_opened = {}
+local function group_key(g) return (chan and chan.list or "") .. "\1" .. g end
+
+local function chan_build()
+    chan_view = {}
+    local items = chan and chan.items or {}
+    local grouped, count = false, {}
+    for _, it in ipairs(items) do
+        local g = it.group or ""
+        if g ~= "" then grouped = true end
+        count[g] = (count[g] or 0) + 1
+    end
+    -- As the launcher shows it: a group's name heads its channels, once each
+    -- time the group changes; they follow while it is open.
+    local group, open = nil, true
+    for _, it in ipairs(items) do
+        local g = it.group or ""
+        if grouped and g ~= group then
+            group = g
+            open = chan_opened[group_key(g)] == true
+            chan_view[#chan_view + 1] = {group = g ~= "" and g or TXT.other, key = group_key(g), open = open, count = count[g]}
+        end
+        if open then chan_view[#chan_view + 1] = {item = it} end
+    end
+end
+
+-- chan_find is the row of channel id, or nil.
+local function chan_find(id)
+    if not id then return nil end
+    for i, v in ipairs(chan_view) do
+        if v.item and v.item.id == id then return i end
+    end
+end
+
+local function chan_first() return 1 end
+
+-- chan_move moves the selection d rows, groups' names included (Enter opens them).
+local function chan_move(d)
+    chan_sel = math.max(1, math.min(#chan_view, chan_sel + d))
+    chan_follow = true
+end
+
+-- chan_toggle opens or closes the group headed by row i, or set to open.
+local function chan_toggle(i, open)
+    local v = chan_view[i]
+    if not v or not v.group then return end
+    if open == nil then open = not v.open end
+    chan_opened[v.key] = open or nil
+    chan_build()
+    for j, w in ipairs(chan_view) do -- the same header, wherever it is now
+        if w.key == v.key then chan_sel = j break end
+    end
+    chan_follow = true
+end
+
+-- chan_group_of is the header row above row i.
+local function chan_group_of(i)
+    for j = i, 1, -1 do
+        if chan_view[j] and chan_view[j].group then return j end
+    end
+end
+
+local function chan_current()
+    for _, it in ipairs(chan and chan.items or {}) do
+        if it.id == chan.current then return it end
+    end
+end
+
+local function clock_of(t) return os.date("%H:%M", t) end
+
+-- sync_logos shows the pictures list asks for and removes the rest, touching
+-- only what changed: the controls are drawn again every second.
+local function sync_logos(list)
+    local px = chan and chan.px or 56
+    for n = 1, MAX_LOGOS do
+        local l = list[n]
+        local key = l and string.format("%s|%d|%d", l.file, l.x, l.y)
+        if key ~= logos_shown[n] then
+            if l then
+                mp.command_native({name = "overlay-add", id = n, x = l.x, y = l.y, file = l.file,
+                    offset = 0, fmt = "bgra", w = px, h = px, stride = px * 4})
+            else
+                mp.command_native({name = "overlay-remove", id = n})
+            end
+            logos_shown[n] = key
+        end
+    end
+end
+
+-- chan_panel draws the channels over the left of the picture, under the top
+-- buttons, and returns the logos to show.
+local function chan_panel(ass, w, h, s, top)
+    chan_rows, chan_x2 = {}, nil
+    local logos = {}
+    if not chan_open or not chan then return logos end
+    local x2 = math.floor(math.min(math.max(w * 0.34, 360 * s), w * 0.9))
+    chan_x2 = x2
+    box(ass, 0, 0, x2, h, PANEL, "20")
+    local x, y = math.floor(24 * s), top + 60 * s
+    local clip = {x2 - 12 * s, h}
+    local head = TXT.channels
+    if (chan.list or "") ~= "" then head = head .. " · " .. chan.list end
+    text(ass, esc(fit(head, x2 - x - 16 * s, 26 * s, true)), x, y, 26 * s, INK, true, clip)
+    if #chan_view == 0 then
+        text(ass, TXT.nolists, x, y + 56 * s, 19 * s, DIM, false, clip)
+        return logos
+    end
+    local px = chan.px or 56
+    local rh, gh = math.max(math.floor(64 * s), px + 10), math.floor(40 * s)
+    local y0, bottom = math.floor(y + 28 * s), h - 12 * s
+    local tx = x + px + math.floor(14 * s)
+    local tw = x2 - tx - 18 * s
+    -- A row grows with its programme, shown whole over as many lines as it
+    -- takes (6 at most): a name line, then those, then the bar.
+    local PAD, NAME_H, LINE_H, BAR_H = 9 * s, 26 * s, 21 * s, 10 * s
+    local progs = {} -- row -> its programme's lines, made once per draw
+    local function prog_lines(i)
+        local p = chan_view[i].item and chan_view[i].item.now
+        if not p then return nil end
+        if not progs[i] then
+            progs[i] = wrap(clock_of(p.s) .. "–" .. clock_of(p.e) .. " · " .. (p.t or ""), tw, 17 * s, 6)
+        end
+        return progs[i]
+    end
+    local function height(i)
+        if chan_view[i].group then return gh end
+        local l = prog_lines(i)
+        if not l then return rh end
+        return math.max(rh, math.floor(PAD * 2 + NAME_H + #l * LINE_H + BAR_H))
+    end
+    -- last_shown is the last row that fits when the panel starts at row first.
+    local function last_shown(first)
+        local yy, last = y0, first - 1
+        for i = first, #chan_view do
+            yy = yy + height(i)
+            if yy > bottom then break end
+            last = i
+        end
+        return last
+    end
+    chan_page = math.max(1, math.floor((bottom - y0) / rh))
+    chan_top = math.max(1, math.min(chan_top, #chan_view))
+    if chan_follow then
+        if chan_sel < chan_top then chan_top = chan_sel end
+        if chan_top > 1 and chan_view[chan_top - 1].group then chan_top = chan_top - 1 end -- with its group's name
+        while chan_top < chan_sel and last_shown(chan_top) < chan_sel do chan_top = chan_top + 1 end
+    end
+    -- No empty space at the end while rows above are hidden.
+    while chan_top > 1 do
+        local yy = y0
+        for i = chan_top - 1, #chan_view do
+            yy = yy + height(i)
+            if yy > bottom then break end
+        end
+        if yy > bottom then break end
+        chan_top = chan_top - 1
+    end
+
+    local now = os.time()
+    local yy = y0
+    for i = chan_top, #chan_view do
+        local v, hh = chan_view[i], height(i)
+        if yy + hh > bottom then break end
+        if v.group then
+            -- A button: the arrow points down while open, the count on the right.
+            if i == chan_sel then box(ass, 0, yy, x2, yy + hh, SELECT, "30") end
+            local cy, r = yy + hh / 2, 5 * s
+            ass:new_event()
+            ass:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&}", DIM))
+            ass:draw_start()
+            if v.open then
+                ass:move_to(x, cy - r * 0.6); ass:line_to(x + 2 * r, cy - r * 0.6); ass:line_to(x + r, cy + r * 0.8)
+            else
+                ass:move_to(x + r * 0.3, cy - r); ass:line_to(x + r * 1.9, cy); ass:line_to(x + r * 0.3, cy + r)
+            end
+            ass:draw_stop()
+            local n = tostring(v.count or 0)
+            text(ass, esc(fit(upper(v.group), x2 - x - 70 * s, 16 * s, true)), x + 18 * s, cy, 16 * s, v.open and INK or DIM, true, clip)
+            ass:new_event()
+            ass:append(string.format("{\\an6\\pos(%d,%d)\\fs%d\\b0\\bord0\\shad0\\1c&H%s&}%s", x2 - 16 * s, cy, 15 * s, DIM, n))
+            chan_rows[#chan_rows + 1] = {0, yy, x2, yy + hh, nil, i}
+        else
+            local it = v.item
+            local cur = it.id == chan.current
+            if i == chan_sel then box(ass, 0, yy, x2, yy + hh, SELECT, "30") end
+            if cur then box(ass, 0, yy + 6 * s, 4 * s, yy + hh - 6 * s, ACCENT, "00") end
+            local lx, ly = x, math.floor(yy + (hh - px) / 2)
+            -- Whether anyone broadcasts it now (status.go), left of the logo:
+            -- overlay-add pictures cover whatever ASS draws under them.
+            if it.live == "on" or it.live == "off" then
+                local d, cy = 5 * s, yy + hh / 2
+                box(ass, x / 2 - d, cy - d, x / 2 + d, cy + d, it.live == "on" and LIVE_ON or LIVE_OFF, "00", d)
+            end
+            box(ass, lx, ly, lx + px, ly + px, LOGO_BG, "00", 8 * s)
+            if it.logo and #logos < MAX_LOGOS then
+                logos[#logos + 1] = {file = it.logo, x = lx, y = ly}
+            else -- the launcher's stand-in: the name's first letter
+                local first = (it.name or "?"):match("^[%z\1-\127\194-\244][\128-\191]*") or "?"
+                label(ass, esc(first:upper()), lx + px / 2, ly + px / 2, 24 * s, DIM)
+            end
+            local p, lines = it.now, prog_lines(i)
+            local name_y = lines and yy + PAD + NAME_H / 2 or yy + hh / 2
+            text(ass, esc(fit(it.name or "", tw, 22 * s, true)), tx, name_y, 22 * s, cur and ACCENT or INK, true, clip)
+            if lines then
+                for k, l in ipairs(lines) do
+                    text(ass, esc(l), tx, yy + PAD + NAME_H + (k - 0.5) * LINE_H, 17 * s, DIM, false, clip)
+                end
+                if p.e and p.s and p.e > p.s then
+                    local by = yy + PAD + NAME_H + #lines * LINE_H + BAR_H / 2
+                    local done = math.max(0, math.min(1, (now - p.s) / (p.e - p.s)))
+                    box(ass, tx, by - 1.5 * s, tx + tw, by + 1.5 * s, INK, "C0")
+                    box(ass, tx, by - 1.5 * s, tx + tw * done, by + 1.5 * s, ACCENT, "00")
+                end
+            end
+            chan_rows[#chan_rows + 1] = {0, yy, x2, yy + hh, it.id, i}
+        end
+        yy = yy + hh
+    end
+    return logos
+end
+
 local function draw()
     local w, h = mp.get_osd_size()
     if not visible or not w or w == 0 then
         overlay:remove()
         buttons, bar, vbar, rows, audio_menu, vpn_rows, panel_x = {}, nil, nil, {}, false, {}, nil
+        chan_rows, chan_x2 = {}, nil
+        sync_logos({})
         return
     end
     local s = math.max(0.6, math.min(h / 720, 2))
     local ass = assdraw.ass_new()
     local top, r = 48 * s, 18 * s
-    panel(ass, w, h, s, top) -- first: the top buttons stay on it
+    panel(ass, w, h, s, top) -- first: the top buttons stay on them
+    local logos = chan_panel(ass, w, h, s, top)
 
     buttons = {}
     local function button(kind, action, cx, cy, r)
@@ -218,6 +577,15 @@ local function draw()
     rect(ass, vx1, vx2, top, 3 * s, "A0")
     if not muted then rect(ass, vx1, vx1 + (vx2 - vx1) * math.min(vol / 100, 1), top, 3 * s, "00") end
     vbar = {vx1, top - 16 * s, vx2, top + 16 * s}
+    if chan then button("list", "channels", 296 * s, top, r) end
+    -- What plays, at the top: the channel and, with a guide, what it shows.
+    local playing = not chan_open and not settings_open and chan_current()
+    local room = w - 2 * 350 * s
+    if playing and room > 120 * s then
+        local title = playing.name or ""
+        if playing.now and (playing.now.t or "") ~= "" then title = title .. " · " .. playing.now.t end
+        label(ass, esc(fit(title, room, 22 * s, true)), w / 2, top, 22 * s, INK)
+    end
     button("info", "info", w - 110 * s, top, r)
     button("gear", "settings", w - 172 * s, top, r)
     local tracks = audio_tracks()
@@ -238,16 +606,20 @@ local function draw()
         audio_menu = false
     end
     button("fullscreen", "fullscreen", w - 48 * s, top, r)
-    if not settings_open then progress(ass, w, h, s) else bar = nil end
+    if not settings_open and not chan_open then progress(ass, w, h, s) else bar = nil end
     overlay.res_x, overlay.res_y, overlay.data = w, h, ass.text
     overlay:update()
+    sync_logos(logos)
 end
+
+local set_chan -- below: the two panels open one at a time
 
 -- Esc closes the open panel instead of leaving the channel.
 local function set_settings(open)
     settings_open = open
     if open then
         audio_menu = false
+        set_chan(false)
         mp.add_forced_key_binding("ESC", "canalpeer-settings-esc", function()
             set_settings(false)
             draw()
@@ -261,12 +633,80 @@ local function show()
     visible = true
     if hide_timer then hide_timer:kill() end
     hide_timer = mp.add_timeout(HIDE_AFTER, function()
-        if not paused and not settings_open then
+        if not paused and not settings_open and not chan_open then
             visible = false
             draw()
         end
     end)
     draw()
+end
+
+-- chan_play plays the selected channel and closes the panel.
+local function chan_play(id)
+    if id and chan and id ~= chan.current then send("play " .. id) end
+    set_chan(false)
+end
+
+-- chan_enter plays the selected channel, or opens or closes the selected group.
+local function chan_enter()
+    local v = chan_view[chan_sel]
+    if v and v.item then chan_play(v.item.id) elseif v then chan_toggle(chan_sel) end
+end
+
+local function over_panel()
+    local pos = mp.get_property_native("mouse-pos")
+    return pos and chan_x2 and pos.x <= chan_x2
+end
+
+-- While the panel is open the keys move in it: arrows, pages, Enter plays,
+-- Esc closes, and the wheel over it scrolls (elsewhere it is still the volume).
+local CHAN_KEYS = {
+    {"ESC", function() set_chan(false) end},
+    {"UP", function() chan_move(-1) end},
+    {"DOWN", function() chan_move(1) end},
+    {"PGUP", function() chan_move(-chan_page) end},
+    {"PGDWN", function() chan_move(chan_page) end},
+    {"HOME", function() chan_move(-#chan_view) end},
+    {"END", function() chan_move(#chan_view) end},
+    {"ENTER", function() chan_enter() end},
+    {"KP_ENTER", function() chan_enter() end},
+    {"RIGHT", function() if chan_view[chan_sel] and chan_view[chan_sel].group then chan_toggle(chan_sel, true) end end},
+    {"LEFT", function()
+        local g = chan_group_of(chan_sel)
+        if g then chan_toggle(g, false) end
+    end},
+    {"WHEEL_UP", function()
+        if over_panel() then chan_top, chan_follow = math.max(1, chan_top - 3), false
+        else mp.commandv("add", "volume", "5") end
+    end},
+    {"WHEEL_DOWN", function()
+        if over_panel() then chan_top, chan_follow = chan_top + 3, false
+        else mp.commandv("add", "volume", "-5") end
+    end},
+}
+
+set_chan = function(open)
+    if open == chan_open then return end
+    chan_open = open
+    for n, k in ipairs(CHAN_KEYS) do
+        local name = "canalpeer-chan-" .. n
+        if open then
+            mp.add_forced_key_binding(k[1], name, function() k[2](); show() end, {repeatable = true})
+        else
+            mp.remove_key_binding(name)
+        end
+    end
+    if open then
+        if settings_open then set_settings(false) end
+        audio_menu = false
+        -- The group of the channel playing opens, to show where it is.
+        local it = chan_current()
+        if it and (it.group or "") ~= "" then chan_opened[group_key(it.group)] = true end
+        chan_build()
+        chan_sel = chan_find(chan and chan.current) or chan_first()
+        chan_follow = true
+        send("channels-state") -- what is on now
+    end
 end
 
 local function hit(x, y)
@@ -281,14 +721,20 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
     local pos = mp.get_property_native("mouse-pos")
     local action = visible and pos and hit(pos.x, pos.y)
     local now = mp.get_time()
-    local row, vrow = nil, nil
+    local row, vrow, crow = nil, nil, nil
+    for _, rw in ipairs(visible and pos and chan_rows or {}) do
+        if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then crow = rw end
+    end
     for _, rw in ipairs(visible and pos and rows or {}) do
         if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then row = rw end
     end
     for _, rw in ipairs(visible and pos and vpn_rows or {}) do
         if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then vrow = rw end
     end
-    if vrow then
+    if crow and not action then
+        if crow[5] then chan_play(crow[5]) else chan_toggle(crow[6]) end
+        last_click = 0
+    elseif vrow then
         -- Always sent: the app ignores its own mode, and what is drawn may be
         -- stale. A new one it saves and starts the channel again.
         if vrow[5] ~= vpn_mode then vpn_inuse = false end
@@ -297,6 +743,9 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
         last_click = 0
     elseif action == "settings" then
         set_settings(not settings_open)
+        last_click = 0
+    elseif action == "channels" then
+        set_chan(not chan_open)
         last_click = 0
     elseif visible and pos and panel_x and pos.x >= panel_x and not action then
         last_click = 0 -- the panel's empty space: no double click to full screen
@@ -319,8 +768,13 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
         -- A movie: jump to the clicked moment (live streams draw no bar).
         mp.commandv("seek", tostring((pos.x - bar[1]) / (bar[3] - bar[1]) * bar[5]), "absolute+exact")
         last_click = 0
+    elseif visible and pos and chan_x2 and pos.x <= chan_x2 and not action then
+        last_click = 0 -- the channel panel's empty space
     elseif action then
         send(action)
+        last_click = 0
+    elseif chan_open then -- a click on the picture closes the panel
+        set_chan(false)
         last_click = 0
     elseif now - last_click < 0.35 then
         send("fullscreen")
@@ -340,8 +794,39 @@ end)
 send("vpn-state")
 mp.register_event("file-loaded", function() send("vpn-state") end)
 
+mp.register_script_message("canalpeer-channels", function(json)
+    local d = utils.parse_json(json or "")
+    if type(d) ~= "table" then return end
+    local v = chan_view[chan_sel]
+    local keep = chan_open and v and v.item and v.item.id
+    local keep_group = chan_open and v and v.key
+    chan = d
+    chan.items = type(chan.items) == "table" and chan.items or {}
+    chan_build()
+    chan_sel = chan_find(keep)
+    for j, w in ipairs(keep_group and chan_view or {}) do
+        if w.key == keep_group then chan_sel = j break end
+    end
+    chan_sel = chan_sel or chan_find(chan.current) or chan_first()
+    draw()
+end)
+send("channels-state")
+mp.register_event("file-loaded", function() send("channels-state") end)
+-- c, from input.conf: the app ignores messages that are not its own.
+mp.register_script_message("canalpeer-panel", function()
+    set_chan(not chan_open)
+    show()
+end)
+
 mp.observe_property("mouse-pos", "native", function(_, pos)
-    if pos and pos.hover then show() end
+    if pos and pos.hover then
+        for _, rw in ipairs(chan_open and chan_rows or {}) do -- the pointer selects
+            if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then
+                chan_sel, chan_follow = rw[6], false
+            end
+        end
+        show()
+    end
 end)
 mp.observe_property("pause", "bool", function(_, v)
     paused = v

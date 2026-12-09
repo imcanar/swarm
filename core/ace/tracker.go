@@ -23,6 +23,7 @@ const (
 	bep15ProtocolID = 0x41727101980
 	actionConnect   = 0
 	actionAnnounce  = 1
+	actionScrape    = 2
 	actionError     = 3
 )
 
@@ -97,6 +98,77 @@ func Announce(ctx context.Context, d Dialer, trackerURL string, infohash, peerID
 		peers = append(peers, netip.AddrPortFrom(addr, port))
 	}
 	return peers, nil
+}
+
+// Scrape asks one udp:// tracker (BEP15 scrape) how many peers each infohash
+// has, seeders plus leechers, without announcing: nobody is told about us.
+func Scrape(ctx context.Context, d Dialer, trackerURL string, infohashes [][20]byte) ([]int, error) {
+	if len(infohashes) == 0 || len(infohashes) > 70 { // 70 fill one datagram
+		return nil, fmt.Errorf("scrape: %d infohashes", len(infohashes))
+	}
+	conn, host, connID, err := trackerConnect(ctx, d, trackerURL)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
+	defer stop()
+	txn := randUint32()
+	req := binary.BigEndian.AppendUint64(nil, connID)
+	req = binary.BigEndian.AppendUint32(req, actionScrape)
+	req = binary.BigEndian.AppendUint32(req, txn)
+	for _, h := range infohashes {
+		req = append(req, h[:]...)
+	}
+	resp, err := udpRoundTrip(ctx, conn, req, txn, 2)
+	if err != nil {
+		return nil, fmt.Errorf("scrape %s: %w", host, err)
+	}
+	// action(4) txn(4), then seeders(4) completed(4) leechers(4) per infohash
+	if binary.BigEndian.Uint32(resp[0:4]) != actionScrape || len(resp) < 8+12*len(infohashes) {
+		return nil, fmt.Errorf("scrape %s: short response", host)
+	}
+	n := make([]int, len(infohashes))
+	for i := range n {
+		b := resp[8+12*i:]
+		n[i] = int(binary.BigEndian.Uint32(b[0:4])) + int(binary.BigEndian.Uint32(b[8:12]))
+	}
+	return n, nil
+}
+
+// trackerConnect dials a udp:// tracker and gets a connection id (BEP15).
+func trackerConnect(ctx context.Context, d Dialer, trackerURL string) (net.Conn, string, uint64, error) {
+	u, err := url.Parse(trackerURL)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	if u.Scheme != "udp" {
+		return nil, "", 0, fmt.Errorf("not a udp tracker: %s", trackerURL)
+	}
+	host := u.Host
+	if u.Port() == "" {
+		host = net.JoinHostPort(u.Hostname(), "2710")
+	}
+	conn, err := d.DialContext(ctx, "udp", host)
+	if err != nil {
+		return nil, host, 0, err
+	}
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
+	defer stop()
+	txn := randUint32()
+	req := binary.BigEndian.AppendUint64(nil, bep15ProtocolID)
+	req = binary.BigEndian.AppendUint32(req, actionConnect)
+	req = binary.BigEndian.AppendUint32(req, txn)
+	resp, err := udpRoundTrip(ctx, conn, req, txn, 2)
+	if err == nil && len(resp) < 16 {
+		err = errors.New("short response")
+	}
+	if err != nil {
+		conn.Close()
+		return nil, host, 0, fmt.Errorf("connect %s: %w", host, err)
+	}
+	conn.SetDeadline(time.Time{})
+	return conn, host, binary.BigEndian.Uint64(resp[8:16]), nil
 }
 
 // udpRoundTrip sends req and returns the reply carrying txn, retrying on timeout

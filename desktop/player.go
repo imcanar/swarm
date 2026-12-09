@@ -12,10 +12,12 @@ import (
 )
 
 // The same copy as the Android app's strings.xml: change both together.
-const (
+// Spanish replaces them at start (useLanguage).
+var (
 	txtIdle         = "Open an acestream:// link from your browser,\nor press Ctrl+V / ⌘V to paste one."
 	txtResolving    = "Finding the channel…"
 	txtSearching    = "Looking for peers… (%d connected)"
+	txtUnsigned     = "This channel carries no signature: its video is not checked against the source."
 	txtLoading      = "Loading…"
 	txtReconnecting = "Reconnecting… (%d connected)"
 	txtPaused       = "Paused · press Space to resume"
@@ -89,6 +91,11 @@ type player struct {
 	setVpn      func(mode string) // hands a new mode to the core
 	settingsDir string            // where the mode is saved
 	vpnShown    string            // what the controls were last told
+
+	panel     panelData // the channel panel last sent (panel.go)
+	panelSent string    // it, as sent
+	panelAt   int64     // when it was made
+	panelVer  [3]int    // the guides, logos and statuses it was made with
 }
 
 func newPlayer(m mpvCtl, start func(string) (session, error), logPath string) *player {
@@ -212,6 +219,7 @@ func (p *player) switchTo(link string) {
 	}
 	p.s = s
 	p.m.showText(txtResolving, 1500)
+	p.sendPanel(true) // the panel marks the new channel
 }
 
 func (p *player) fail(text string) {
@@ -220,6 +228,7 @@ func (p *player) fail(text string) {
 }
 
 func (p *player) tick() {
+	p.sendPanel(false)
 	if p.s == nil {
 		p.tellVpn()
 		if p.failed != "" {
@@ -304,6 +313,8 @@ func (p *player) ready() {
 	if !p.everReady && p.offer != nil {
 		p.m.showText(p.offer.text, 6000)
 		p.offer = nil
+	} else if !p.everReady && p.st != nil && p.st.Unsigned {
+		p.m.showText(txtUnsigned, 6000) // once, when the picture first shows
 	}
 	p.buffering, p.everReady = false, true
 	if cut := p.cuts.onReady(); cut != nil {
@@ -416,9 +427,17 @@ func (p *player) key(k string) {
 	case "vpn-state": // the controls just loaded: whatever was sent before is lost
 		p.vpnShown = ""
 		p.tellVpn()
+	case "channels-state": // the same, for the channel panel
+		p.sendPanel(true)
+	case "chan-next":
+		p.zap(1)
+	case "chan-prev":
+		p.zap(-1)
 	default:
 		if mode, ok := strings.CutPrefix(k, "vpn "); ok {
 			p.changeVpn(mode)
+		} else if id, ok := strings.CutPrefix(k, "play "); ok {
+			p.switchTo(id)
 		}
 	}
 }

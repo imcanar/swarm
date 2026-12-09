@@ -46,12 +46,17 @@ var gtk struct {
 // The page calls these like the WebView2 bindings on Windows.
 const linuxBridge = `
 window.cpPost = (fn, arg) => window.webkit.messageHandlers.cp.postMessage(JSON.stringify({fn, arg}));
-window.cpWatch = t => new Promise(r => { window._cpResolve = r; cpPost('watch', t); });
+window._cpQueue = [];
+window._cpResolve = v => { const r = window._cpQueue.shift(); if (r) r(v); };
+window.cpAsk = (fn, arg) => new Promise(r => { window._cpQueue.push(r); cpPost(fn, arg); });
+window.cpWatch = t => cpAsk('watch', t);
 window.cpDownload = () => cpPost('download', '');
 window.cpLicenses = () => cpPost('licenses', '');
 window.cpForget = id => cpPost('forget', id);
 window.cpSetVpn = m => cpPost('setVpn', m);
-window.cpSetEngine = m => new Promise(r => { window._cpResolve = r; cpPost('setEngine', m); });`
+window.cpSetEngine = m => cpAsk('setEngine', m);
+window.cpLists = q => cpAsk('lists', q);
+window.cpSetting = kv => cpPost('setting', kv);`
 
 // GTK must start on the main thread, which runMain keeps.
 func init() { runtime.LockOSThread() }
@@ -167,6 +172,11 @@ var messageCallback = purego.NewCallback(func(manager, result, data uintptr) uin
 	case "setEngine":
 		reply, _ := json.Marshal(h.setEngine(msg.Arg))
 		gtk.webViewRunJS(linuxLauncher.view, "window._cpResolve("+string(reply)+")", 0, 0, 0)
+	case "setting":
+		h.setting(msg.Arg)
+	case "lists":
+		reply, _ := json.Marshal(h.lists(msg.Arg))
+		gtk.webViewRunJS(linuxLauncher.view, "window._cpResolve("+string(reply)+")", 0, 0, 0)
 	}
 	return 0
 })
@@ -188,7 +198,7 @@ func webViewOpener(string) windowOpener {
 			w := gtk.windowNew(0)
 			gtk.windowSetTitle(w, "CanalPeer")
 			gtk.windowSetIconName(w, "canalpeer")
-			gtk.windowSetSize(w, 480, 680)
+			gtk.windowSetSize(w, launcherWidth, launcherHeight)
 			gtk.windowSetPosition(w, 1) // centre
 			gtk.containerAdd(w, v)
 			linuxLauncher.window, linuxLauncher.view, linuxLauncher.h, linuxLauncher.closed = w, v, h, closed

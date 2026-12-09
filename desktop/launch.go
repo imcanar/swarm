@@ -1,13 +1,19 @@
 package main
 
 // launcherHandlers are what the launcher page can ask of the app.
+// The launcher window opens landscape, for a computer screen (logical pixels);
+// Windows shrinks it to fit a smaller screen.
+const launcherWidth, launcherHeight = 1040, 680
+
 type launcherHandlers struct {
 	watch     func(text string) (errText string) // "" when the link is accepted
 	download  func()
 	licenses  func()
 	forget    func(id string) // drops a channel from the history
 	setVpn    func(mode string)
-	setEngine func(mode string) (note string) // "on" or "off"; note says why it stayed off
+	setEngine func(mode string) (note string)     // "on" or "off"; note says why it stayed off
+	lists     func(request string) (reply string) // channel lists, JSON in and out (listsReply)
+	setting   func(keyValue string)               // "upload=off", "stats=on": a choice in the settings panel
 }
 
 // launcherWindow is an open launcher: close asks it to go away; closed is
@@ -24,7 +30,7 @@ type windowOpener func(html string, h launcherHandlers) launcherWindow
 // makeLaunch is the launcher's behaviour on every platform: it ends with the
 // first valid link the viewer submits or that arrives from outside, with quit
 // when the viewer closes the window, or with neither when no window could be made.
-func makeLaunch(open windowOpener, view func() launcherView, download, licenses func(), forget, setVpn func(string), setEngine func(string) string) launchFunc {
+func makeLaunch(open windowOpener, view func() launcherView, download, licenses func(), forget, setVpn func(string), setEngine func(string) string, lists func(string) string, setting func(string)) launchFunc {
 	return func(links <-chan string) (string, bool) {
 		submitted := make(chan string, 1)
 		w := open(launcherHTML(view()), launcherHandlers{
@@ -43,6 +49,8 @@ func makeLaunch(open windowOpener, view func() launcherView, download, licenses 
 			forget:    forget,
 			setVpn:    setVpn,
 			setEngine: setEngine,
+			lists:     lists,
+			setting:   setting,
 		})
 		if w.failed {
 			return "", false

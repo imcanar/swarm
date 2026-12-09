@@ -74,6 +74,7 @@ type Coordinator struct {
 
 	seed     *seedStore   // the recent pieces, raw, to pass on
 	uploaded atomic.Int64 // PIECE payload bytes sent to peers
+	up       upBucket     // the upload budget all peers share, when limited
 }
 
 // NewCoordinator writes in-order TS to out, starting at the first TS sync. out

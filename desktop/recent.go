@@ -28,7 +28,7 @@ func recentRows(historyJSON string, now time.Time) []recentRow {
 	for _, e := range entries {
 		r := recentRow{ID: e.ID, Name: e.Name, Short: shortID(e.ID), Ago: agoText(now, time.Unix(e.At, 0))}
 		if r.Name == "" {
-			r.Name = "Unnamed · " + r.Short
+			r.Name = txtUnnamed + r.Short
 		}
 		rows = append(rows, r)
 	}
@@ -40,15 +40,15 @@ func agoText(now, at time.Time) string {
 	d := int64(now.Sub(at).Seconds())
 	switch {
 	case d < 60: // a clock moved back lands here too
-		return "just now"
+		return txtJustNow
 	case d < 3600:
-		return fmt.Sprintf("%d min ago", d/60)
+		return fmt.Sprintf(txtMinAgo, d/60)
 	case d < 86400:
-		return fmt.Sprintf("%d h ago", d/3600)
+		return fmt.Sprintf(txtHoursAgo, d/3600)
 	case d < 2*86400:
-		return "yesterday"
+		return txtYesterday
 	default:
-		return fmt.Sprintf("%d days ago", d/86400)
+		return fmt.Sprintf(txtDaysAgo, d/86400)
 	}
 }
 
