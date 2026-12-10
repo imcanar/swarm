@@ -25,7 +25,7 @@ func newFakeWindow() *fakeWindow {
 }
 
 func launchAsync(f *fakeWindow, links chan string) chan [2]any {
-	launch := makeLaunch(f.open, func() launcherView { return launcherView{Version: "1.1.0"} }, func() {}, func() {}, func(string) {}, func(string) {}, func(string) string { return "" }, func(string) string { return "{}" }, func(string) {})
+	launch := makeLaunch(f.open, func() launcherView { return launcherView{Version: "1.1.0"} }, func() {}, func() {}, func() {}, func(string) {}, func(string) {}, func(string) string { return "" }, func(string) string { return "{}" }, func(string) {})
 	res := make(chan [2]any, 1)
 	go func() {
 		l, q := launch(links)
@@ -91,7 +91,7 @@ func TestLaunchWindowFailureIsNotQuit(t *testing.T) {
 		close(closed)
 		return launcherWindow{close: func() {}, closed: closed, failed: true}
 	}
-	launch := makeLaunch(open, func() launcherView { return launcherView{} }, func() {}, func() {}, func(string) {}, func(string) {}, func(string) string { return "" }, func(string) string { return "{}" }, func(string) {})
+	launch := makeLaunch(open, func() launcherView { return launcherView{} }, func() {}, func() {}, func() {}, func(string) {}, func(string) {}, func(string) string { return "" }, func(string) string { return "{}" }, func(string) {})
 	if link, quit := launch(nil); link != "" || quit {
 		t.Fatalf("a window that never opened reads as %q quit=%v", link, quit)
 	}
@@ -100,7 +100,7 @@ func TestLaunchWindowFailureIsNotQuit(t *testing.T) {
 func TestLaunchPassesSetEngine(t *testing.T) {
 	f := newFakeWindow()
 	var got string
-	launch := makeLaunch(f.open, func() launcherView { return launcherView{Version: "1.1.0"} }, func() {}, func() {}, func(string) {}, func(string) {},
+	launch := makeLaunch(f.open, func() launcherView { return launcherView{Version: "1.1.0"} }, func() {}, func() {}, func() {}, func(string) {}, func(string) {},
 		func(mode string) string { got = mode; return txtEngineBusy }, func(string) string { return "{}" }, func(string) {})
 	go launch(nil)
 	<-f.opened

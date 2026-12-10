@@ -57,3 +57,6 @@ func launcherHTML(v launcherView) string {
 		launcherText(v.Lang)})
 	return b.String()
 }
+
+// repoURL is where Swarm's code lives, linked from the launcher's footer.
+const repoURL = "https://github.com/imcanar/swarm"

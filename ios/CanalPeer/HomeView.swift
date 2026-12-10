@@ -217,6 +217,11 @@ struct SettingsTab: View {
                         Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
                         Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
                         Text(t("version", appVersion)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        Link(destination: repoURL) {
+                            Label(t("source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
+                                .font(.outfit(.footnote, .semibold))
+                        }
+                        .tint(Color.accent)
                     }
                     .padding(.horizontal, 24)
                 }
@@ -339,6 +344,8 @@ struct Update {
 }
 
 /// Where Swarm's releases are published.
+/// Where Swarm's code lives, linked from Settings.
+let repoURL = URL(string: "https://github.com/imcanar/swarm")!
 let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases/latest")!
 
 private struct Release: Decodable {
