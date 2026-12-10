@@ -1,0 +1,89 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+)
+
+// A check by hand says what it found, and only one runs at a time.
+func TestUpdateCheck(t *testing.T) {
+	type found struct {
+		version string
+		ok      bool
+		reached bool
+	}
+	cases := []struct {
+		name      string
+		found     found
+		canUpdate bool
+		prepErr   error
+		want      updateResult
+		offer     bool
+		staged    bool
+	}{
+		{"offline", found{}, true, nil, updateResult{State: "offline"}, false, false},
+		{"latest", found{reached: true}, true, nil, updateResult{State: "latest", Version: "1.0.0"}, false, false},
+		{"download", found{"1.1.0", true, true}, false, nil, updateResult{State: "available", Version: "1.1.0"}, true, false},
+		{"staged", found{"1.1.0", true, true}, true, nil, updateResult{State: "staged", Version: "1.1.0"}, false, true},
+		{"bad download", found{"1.1.0", true, true}, true, errors.New("not signed"), updateResult{State: "failed", Version: "1.1.0"}, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			release := make(chan struct{})
+			up := &appUpdate{}
+			u := &updateCheck{
+				version: "1.0.0", data: t.TempDir(), canUpdate: c.canUpdate, up: up,
+				check: func(string) (string, []string, string, bool, bool) {
+					<-release
+					return c.found.version, []string{"https://example.com/s.zip"}, "sig", c.found.ok, c.found.reached
+				},
+				prepare: func(v string, _ []string, _ string) (*staged, error) {
+					if c.prepErr != nil {
+						return nil, c.prepErr
+					}
+					return &staged{version: v}, nil
+				},
+			}
+			get := func(req string) updateResult {
+				t.Helper()
+				s, ok := u.reply(req)
+				if !ok {
+					t.Fatalf("%s not taken", req)
+				}
+				var r updateResult
+				if err := json.Unmarshal([]byte(s), &r); err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			if r := get(`{"update":"check"}`); r.State != "busy" {
+				t.Fatalf("check = %+v", r)
+			}
+			if u.start() {
+				t.Fatal("a second check started while the first runs")
+			}
+			close(release)
+			var r updateResult
+			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+				if r = get(`{"update":"poll"}`); r.State != "busy" {
+					break
+				}
+			}
+			if r != c.want {
+				t.Errorf("result = %+v, want %+v", r, c.want)
+			}
+			if _, url := up.banner(); (url != "") != c.offer {
+				t.Errorf("download offered = %v", url != "")
+			}
+			if (up.staged() != nil) != c.staged {
+				t.Errorf("staged = %v", up.staged() != nil)
+			}
+		})
+	}
+	u := &updateCheck{}
+	if _, ok := u.reply(`{"save":[]}`); ok {
+		t.Error("took a lists request")
+	}
+}

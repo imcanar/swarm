@@ -140,6 +140,7 @@ footer a.repo svg { width: 14px; height: 14px; fill: currentColor; }
 .settings .opt:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .settings .help, .settings .inuse { color: var(--muted); font-size: 13px; }
 .settings .inuse { color: var(--accent); }
+.settings .help a { color: var(--accent); font-weight: 600; cursor: pointer; }
 .settings .busy { color: var(--err); font-size: 13px; }
 .settings .busy:empty { display: none; }
 .listhead { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -306,6 +307,11 @@ form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shr
     <button type="button" class="opt{{if not .Stats}} on{{end}}" data-stats="off" data-help="{{.T.statsOffHelp}}">{{.T.statsOff}}</button>
   </div>
   <div class="help" id="statshelp"></div>
+  <h3>{{.T.updTitle}}</h3>
+  <div class="opts" role="group" aria-label="{{.T.updTitle}}">
+    <button type="button" class="opt" id="updcheck">{{.T.updCheck}}</button>
+  </div>
+  <div class="help" id="updhelp" aria-live="polite">{{.T.updHelp}}</div>
   <h3>{{.T.backupTitle}}</h3>
   <div class="opts" role="group" aria-label="{{.T.backupTitle}}">
     <button type="button" class="opt" id="backupout">{{.T.backupExport}}</button>
@@ -1024,6 +1030,29 @@ opts.forEach(b => b.addEventListener("click", () => {
 }));
 // Backup: every list in one file, to take them to another device. Importing
 // one joins its lists to these: nothing here is lost (core/lists/backup.go).
+// Updates: the check the app makes when it opens, again by hand. The app
+// answers at once (updatecheck.go); the page asks every second until it is done.
+const updButton = $("updcheck"), updHelp = $("updhelp");
+async function checkUpdates(first) {
+  const r = await ask({update: first ? "check" : "poll"});
+  if (r.state === "busy") {
+    updHelp.textContent = T.updChecking;
+    setTimeout(() => checkUpdates(false), 1000);
+    return;
+  }
+  updButton.disabled = false;
+  const msg = {latest: T.updLatest, available: T.updAvailable, staged: T.updStaged, offline: T.updOffline}[r.state] || T.updFailed;
+  updHelp.textContent = f(msg, r.version || "");
+  if (r.state === "available") {
+    const a = document.createElement("a");
+    a.textContent = T.download;
+    a.tabIndex = 0;
+    a.addEventListener("click", () => cpDownload());
+    a.addEventListener("keydown", e => { if (e.key === "Enter") cpDownload(); });
+    updHelp.append(" ", a);
+  }
+}
+updButton.addEventListener("click", () => { updButton.disabled = true; checkUpdates(true); });
 const backupFile = $("backupfile"), backupHelp = $("backuphelp");
 $("backupout").addEventListener("click", async () => {
   await saving;

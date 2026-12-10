@@ -96,22 +96,14 @@ func app() int {
 		up.set(offer{text: fmt.Sprintf(txtUpdatedTo, strings.TrimSpace(string(b)))})
 		notes = changelog.Notes(version, uiLang, "desktop")
 	}
-	go func() {
-		v, urls, sig, ok := checkForUpdate(version)
-		if !ok {
-			return
-		}
-		if !canUpdate || applyFailed(data, v) {
-			up.set(offer{fmt.Sprintf(txtAvailablePressU, v), urls[0], v})
-			return
-		}
-		s, err := prepareUpdate(v, urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
-		if err != nil {
-			log.Print("update: ", err)
-			return
-		}
-		up.stage(s)
-	}()
+	updates := &updateCheck{
+		version: version, data: data, canUpdate: canUpdate, up: up,
+		check: checkForUpdate,
+		prepare: func(v string, urls []string, sig string) (*staged, error) {
+			return prepareUpdate(v, urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
+		},
+	}
+	updates.start()
 
 	links := make(chan string, 8)
 	for _, ch := range []<-chan string{urlEvents(), handed} {
@@ -172,7 +164,12 @@ func app() int {
 		}
 		launch = makeLaunch(open, view, download, func() { openInBrowser(notices) }, func() { openInBrowser(repoURL) }, forget, setVpn,
 			func(mode string) string { return engine.set(mode == "on") },
-			func(req string) string { return listsReply(data, req) },
+			func(req string) string {
+				if r, ok := updates.reply(req); ok {
+					return r
+				}
+				return listsReply(data, req)
+			},
 			func(kv string) {
 				key, value, _ := strings.Cut(kv, "=")
 				if !saveSetting(data, key, value) {
