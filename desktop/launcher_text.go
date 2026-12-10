@@ -166,6 +166,15 @@ var launcherEN = map[string]string{
 	"backupFailed":     "The backup could not be saved: {0}",
 	"backupBad":        "That file is not a Swarm or CanalPeer backup.",
 	"backupDone":       "Done: {0} lists added, {1} joined to yours, {2} new channels.",
+	"updTitle":         "Updates",
+	"updCheck":         "Check for updates",
+	"updHelp":          "Swarm looks for a new version each time it opens.",
+	"updChecking":      "Checking…",
+	"updLatest":        "There is no newer version: you have {0}.",
+	"updAvailable":     "Swarm {0} is available.",
+	"updStaged":        "Swarm {0} is downloaded and will be installed when you close the app.",
+	"updOffline":       "GitHub could not be reached. Check the connection, or try with the VPN on.",
+	"updFailed":        "The new version could not be downloaded. Try again later.",
 }
 
 var launcherES = map[string]string{
@@ -330,6 +339,15 @@ var launcherES = map[string]string{
 	"backupFailed":     "No se ha podido guardar la copia: {0}",
 	"backupBad":        "Ese archivo no es una copia de Swarm ni de CanalPeer.",
 	"backupDone":       "Hecho: {0} listas añadidas, {1} juntadas con las tuyas, {2} canales nuevos.",
+	"updTitle":         "Actualizaciones",
+	"updCheck":         "Buscar actualizaciones",
+	"updHelp":          "Swarm busca una versión nueva cada vez que se abre.",
+	"updChecking":      "Buscando…",
+	"updLatest":        "No hay ninguna versión nueva: tienes la {0}.",
+	"updAvailable":     "Swarm {0} está disponible.",
+	"updStaged":        "Swarm {0} ya está descargada y se instalará cuando cierres la app.",
+	"updOffline":       "No se ha podido conectar con GitHub. Revisa la conexión o prueba con la VPN activada.",
+	"updFailed":        "No se ha podido descargar la versión nueva. Prueba más tarde.",
 }
 
 // launcherText is the launcher's words in lang, English unless "es".

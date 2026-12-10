@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"canalpeer.com/core/route"
@@ -132,14 +133,17 @@ func pickRelease(bodies [][]byte, platform string) (version string, urls []strin
 }
 
 // checkForUpdate returns a newer release for this OS, where to download it
-// and its signature, or ok=false (no network bothers nobody).
-func checkForUpdate(current string) (version string, urls []string, sig string, ok bool) {
+// and its signature, or ok=false (no network bothers nobody). reached says
+// whether any source answered at all, so a check by hand can tell "nothing
+// newer" from "no connection".
+func checkForUpdate(current string) (version string, urls []string, sig string, ok, reached bool) {
 	c := route.HTTPClient(15 * time.Second) // through WARP when the viewer chose it
 	sources := releaseURLs
 	if v := os.Getenv("CANALPEER_RELEASE_URL"); v != "" { // for testing the update path
 		sources = []string{v}
 	}
 	bodies := make([][]byte, len(sources))
+	var answered atomic.Bool
 	var wg sync.WaitGroup
 	for i, u := range sources {
 		wg.Add(1)
@@ -150,6 +154,7 @@ func checkForUpdate(current string) (version string, urls []string, sig string, 
 				return
 			}
 			defer resp.Body.Close()
+			answered.Store(true)
 			if resp.StatusCode == http.StatusOK {
 				bodies[i], _ = io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			}
@@ -159,9 +164,9 @@ func checkForUpdate(current string) (version string, urls []string, sig string, 
 	platform := updatePlatform(runtime.GOOS, runtime.GOARCH)
 	version, urls, ok = pickRelease(bodies, platform)
 	if !ok || versionCode(version) <= versionCode(current) {
-		return "", nil, "", false
+		return "", nil, "", false, answered.Load()
 	}
-	return version, urls, releaseSig(bodies, platform, version), true
+	return version, urls, releaseSig(bodies, platform, version), true, true
 }
 
 func openInBrowser(url string) error {
