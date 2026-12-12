@@ -147,4 +147,5 @@
     <string name="guide_zip_empty">el zip de la guía está vacío</string>
     <string name="guide_bad_gzip">la guía es un gzip dañado</string>
     <string name="guide_format">la guía está en %s, que la app no lee</string>
+    <string name="no_notes">Esta versión no tiene notas.</string>
 </resources>
