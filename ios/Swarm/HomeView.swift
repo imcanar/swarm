@@ -87,8 +87,7 @@ struct HomeView: View {
                             }
                         }
                         if !recent.isEmpty { recentList }
-                        Text(t("version", appVersionLabel)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                            .padding(.top, 20)
+                        VersionLine().padding(.top, 20)
                     }
                     .frame(maxWidth: 520)
                 }
@@ -217,7 +216,7 @@ struct SettingsTab: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
                         Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                        Text(t("version", appVersionLabel)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        VersionLine()
                         Link(destination: repoURL) {
                             Label(t("source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.outfit(.footnote, .semibold))
@@ -328,15 +327,42 @@ struct SettingsView: View {
     }
 }
 
-/// What changed in this version, from the core's changelog, once after each
-/// update and never on a fresh install; nil for nothing to show.
+/// What changed in this version, once after each update and never on a
+/// fresh install; nil for nothing to show.
 func notesToShow() -> String? {
     let seen = UserDefaults.standard.string(forKey: "notes_seen")
     UserDefaults.standard.set(appVersion, forKey: "notes_seen")
     guard let seen, seen != appVersion else { return nil }
+    return releaseNotes()
+}
+
+/// This version's notes, from the core's changelog, as a list; nil if it has none.
+func releaseNotes() -> String? {
     let lang = Bundle.main.preferredLocalizations.first == "es" ? "es" : "en"
     let items = MobileNotes(appVersion, lang).split(separator: "\n")
     return items.isEmpty ? nil : items.map { "• \($0)" }.joined(separator: "\n\n")
+}
+
+/// The version, which shows this version's notes again when tapped.
+struct VersionLine: View {
+    @State private var notes: String?
+
+    var body: some View {
+        Button { notes = releaseNotes() ?? t("no_notes") } label: {
+            HStack(spacing: 4) {
+                Text(t("version", appVersionLabel))
+                Image(systemName: "info.circle").imageScale(.small)
+            }
+            .font(.outfit(.footnote))
+            .foregroundStyle(Color.muted)
+        }
+        .accessibilityHint(t("whats_new", appVersion))
+        .alert(t("whats_new", appVersion), isPresented: Binding(get: { notes != nil }, set: { if !$0 { notes = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(notes ?? "")
+        }
+    }
 }
 
 /// The newest .ipa published in the project's GitHub releases: the app has
