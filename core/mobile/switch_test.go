@@ -130,6 +130,29 @@ func TestSwitchedSessionStaysOnWarp(t *testing.T) {
 	}
 }
 
+// Off after the switch: the tunnel's dials all fail, so the next swarm must
+// not take it again.
+func TestSwitchedSessionGoesDirectWhenTurnedOff(t *testing.T) {
+	h := blocked()
+	s := mustStart(t, h.deps(200*time.Millisecond, time.Minute))
+	r1 := h.runner(t, 1)
+	if v := h.via(t, r1); v != "warp" {
+		t.Fatalf("second swarm via %s", v)
+	}
+	h.mu.Lock()
+	h.off = true
+	h.mu.Unlock()
+	r1.cfg.Out([]byte("a"))
+	waitPhase(t, s, "playing")
+	waitPhase(t, s, "reconnecting")
+	if v := h.via(t, h.runner(t, 2)); v != "direct" {
+		t.Fatalf("reconnect after Off via %s", v)
+	}
+	if st := s.Status(); st.Outbound != "direct" {
+		t.Fatalf("status %+v", st)
+	}
+}
+
 func TestRememberedStartsOnWarpAndFallsBackOnce(t *testing.T) {
 	h := blocked()
 	h.onWarp, h.remembered = true, true

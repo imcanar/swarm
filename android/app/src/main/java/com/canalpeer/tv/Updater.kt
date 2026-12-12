@@ -99,7 +99,7 @@ object Updater {
             .setMessage(activity.getString(R.string.update_available, release.name, BuildConfig.VERSION_NAME))
             .setPositiveButton(R.string.update_install) { _, _ ->
                 // Before Android 8 the global "unknown sources" switch rules, and it is
-                // on: that is how CanalPeer itself got installed.
+                // on: that is how Swarm itself got installed.
                 if (Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()) {
                     onProgress(0)
                     install(activity, release, onProgress, onDone)
@@ -112,7 +112,7 @@ object Updater {
             .show()
     }
 
-    // The first update needs "install unknown apps" for CanalPeer. Say so before
+    // The first update needs "install unknown apps" for Swarm. Say so before
     // sending a non-technical viewer into system settings.
     private fun explainPermission(activity: Activity, onDone: () -> Unit) {
         AlertDialog.Builder(activity)
@@ -146,7 +146,7 @@ object Updater {
             // install any other package as a new app from our own prompt.
             if (activity.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != activity.packageName) {
                 apk.delete()
-                throw IllegalStateException("the download is not CanalPeer")
+                throw IllegalStateException("the download is not Swarm")
             }
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", apk)
             activity.startActivity(Intent(Intent.ACTION_VIEW)

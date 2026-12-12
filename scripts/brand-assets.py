@@ -112,7 +112,7 @@ def main():
     write("brand/swarm-mark.svg", svg(False))
     write("brand/swarm-mark-small.svg", svg(True))
     write("brand/swarm-mark-white.svg", svg(False, TEXT))
-    write("ios/CanalPeer/Assets.xcassets/Mark.imageset/mark.svg", svg(False))
+    write("ios/Swarm/Assets.xcassets/Mark.imageset/mark.svg", svg(False))
     write("desktop/mark.svg", svg(False))
     write("desktop/linux/swarm.svg", icon_svg())
     write("android/app/src/main/res/drawable/mark.xml", vector(False, HONEY, "The Swarm mark: peers converging on the live stream."))
@@ -137,7 +137,7 @@ def main():
     mark = lambda small: {"dots": dots(small), "centre": centre(small)}
     jobs = [
         # Square, opaque icons: iOS and the system round their corners.
-        {"out": "ios/CanalPeer/Assets.xcassets/AppIcon.appiconset/icon-1024.png", "w": 1024, "h": 1024, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [92, 92, 840]},
+        {"out": "ios/Swarm/Assets.xcassets/AppIcon.appiconset/icon-1024.png", "w": 1024, "h": 1024, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [92, 92, 840]},
         {"out": "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png", "w": 192, "h": 192, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [16, 16, 160]},
         # Desktop icons draw their own rounded square on a transparent ground.
         {"out": "brand/icon-1024.png", "w": 1024, "h": 1024, "bg": NIGHT, "radius": 230, "mark": mark(False), "box": [112, 112, 800]},

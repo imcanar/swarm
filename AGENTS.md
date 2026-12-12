@@ -3,7 +3,7 @@
 Guidance for coding agents working in this repository. Read `docs/DEVELOPMENT.md` too
 (how each app is built and released); `README.md` is the project's front page.
 
-CanalPeer native players: each device joins the AceStream swarm itself and plays
+Swarm native players (grown out of CanalPeer): each device joins the AceStream swarm itself and plays
 the live stream, with no server in between. The server-side web player is the
 sibling repo `../canalpeer-web` (canalpeer.com), which also announces releases.
 
@@ -81,7 +81,7 @@ built from `core/mobile`, not fetched.
   and are not in this repository.
 - **Privacy is non-negotiable**: nothing from the build machine (owner's name,
   email, home paths, other domains) may reach an APK or binary. That is why the
-  core is bound from `/tmp/canalpeer-build` with `-trimpath`. The publish
+  core is bound from `/tmp/canalpeer-build-*` with `-trimpath`. The publish
   scripts grep for identity strings; do not weaken them.
 - Signing keys and R2 credentials live outside the repo; never commit them.
 - Other sessions work in this repo at the same time: stage explicit paths,

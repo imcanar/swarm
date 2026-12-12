@@ -1,7 +1,7 @@
 import Network
 import SwiftUI
 
-/// A CanalPeer TV on the LAN, as it advertises itself (_canalpeer._tcp). DLNA
+/// A Swarm or CanalPeer TV on the LAN, as it advertises itself (_canalpeer._tcp). DLNA
 /// TVs are Android's only: finding them takes multicast, which iOS gives only
 /// to apps Apple approved for it.
 struct TV: Identifiable {
@@ -12,7 +12,12 @@ struct TV: Identifiable {
 
 private final class TVFinder: ObservableObject {
     @Published var tvs: [TV] = []
+    /// iOS refused the search: Local Network is off for the app.
+    @Published var denied = false
+    /// A while has passed with nothing found: searching on says nothing more.
+    @Published var gaveUp = false
     private var browser: NWBrowser?
+    private var timeout: DispatchWorkItem?
 
     func start() {
         let b = NWBrowser(for: .bonjour(type: "_canalpeer._tcp", domain: nil), using: .tcp)
@@ -22,13 +27,23 @@ private final class TVFinder: ObservableObject {
                 return TV(name: name, endpoint: r.endpoint)
             }.sorted { $0.name.lowercased() < $1.name.lowercased() }
         }
+        b.stateUpdateHandler = { [weak self] state in
+            // Local Network denied: the browser waits forever with this error.
+            if case let .waiting(err) = state, case let .dns(code) = err, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
+                self?.denied = true
+            }
+        }
         b.start(queue: .main)
         browser = b
+        let w = DispatchWorkItem { [weak self] in self?.gaveUp = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
+        timeout = w
     }
 
     func stop() {
         browser?.cancel()
         browser = nil
+        timeout?.cancel()
     }
 }
 
@@ -65,7 +80,7 @@ func post(_ tv: TV, _ path: String, _ body: String = "") async -> Bool {
     }
 }
 
-/// Send to TV: looks for CanalPeer TVs while open; one that took the channel goes to sent.
+/// Send to TV: looks for Swarm and CanalPeer TVs while open; one that took the channel goes to sent.
 struct SendSheet: View {
     let id: String
     let sent: (TV) -> Void
@@ -76,11 +91,20 @@ struct SendSheet: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.bg.ignoresSafeArea()
+            ScrollView { // large text does not fit half a screen
             VStack(alignment: .leading, spacing: 12) {
                 Text(t("send_to_tv")).font(.outfit(.title2, .semibold)).foregroundStyle(Color.ink)
                     .padding(.bottom, 8)
-                if finder.tvs.isEmpty {
-                    Text(t("send_searching")).font(.outfit(.body)).foregroundStyle(Color.muted)
+                if finder.denied {
+                    Text(t("send_denied")).font(.outfit(.body)).foregroundStyle(Color.err)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(t("update_open_settings")) {
+                        if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+                    }
+                    .font(.outfit(.body, .semibold)).foregroundStyle(Color.accent)
+                } else if finder.tvs.isEmpty {
+                    Text(t(finder.gaveUp ? "send_none" : "send_searching")).font(.outfit(.body)).foregroundStyle(Color.muted)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(finder.tvs) { tv in
                     Button {
@@ -105,10 +129,23 @@ struct SendSheet: View {
                 if let failed {
                     Text(t("send_failed", failed)).font(.outfit(.footnote)).foregroundStyle(Color.err)
                 }
+                // Any TV with AirPlay: iOS mirrors to it, and the player puts only the video there (TVScreen).
+                Rectangle().fill(Color.line).frame(height: 1).padding(.vertical, 8)
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: "airplayvideo").font(.system(size: 22)).foregroundStyle(Color.accent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t("airplay_title")).font(.outfit(.body, .semibold)).foregroundStyle(Color.text)
+                        Text(t("airplay_how")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .onAppear { finder.start() }
         .onDisappear { finder.stop() }
     }
@@ -149,7 +186,8 @@ struct PlayingOn: View {
             Button(action: close) {
                 Image(systemName: "xmark").font(.system(size: 24)).frame(width: 56, height: 56)
             }
-            .foregroundStyle(Color.ink).padding(.horizontal).accessibilityLabel(t("stop"))
+            // Closes this screen only: the TV plays on (Stop is the button above).
+            .foregroundStyle(Color.ink).padding(.horizontal).accessibilityLabel(t("close"))
         }
         .onTapGesture {} // the player's tap-for-controls stays under this screen
     }

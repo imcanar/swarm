@@ -79,7 +79,7 @@ En el texto, "el lanzador" es la ventana de inicio del programa de escritorio (`
 
 | Cambio | Archivos |
 |---|---|
-| **Pestañas**: Listas, Ver (la pantalla de antes) y Ajustes. `RootView` abre en Ver si no hay listas. | `HomeView.swift`, `CanalPeerApp.swift` |
+| **Pestañas**: Listas, Ver (la pantalla de antes) y Ajustes. `RootView` abre en Ver si no hay listas. | `HomeView.swift`, `SwarmApp.swift` |
 | **Modelo `AppModel` (@MainActor)**: listas, favoritos, grupos, guía y señal; se comunica con el núcleo mediante `MobileLists` y JSON. Mientras algo se reproduce, la pantalla de listas deja de refrescar la guía y la señal. | `Lists.swift` |
 | **Pantalla de listas**: menú de listas, ⋯ (importar, nueva, actualizar, info, enlace, guía, reordenar, compartir como M3U, renombrar, borrar), grupos plegables, búsqueda, gestos de deslizar, menú contextual y tirar para actualizar. | `ListsView.swift` |
 | **Importar**: enlace, pegar, texto o archivo; muestra una vista previa antes de guardar. También está aquí el resumen de la lista. | `ImportSheet.swift` |

@@ -7,6 +7,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
+
+	"canalpeer.com/core/route"
 )
 
 // logoLink is where a logo is downloaded from: GitHub's file, not its page,
@@ -28,6 +31,10 @@ func logoLink(link string) string {
 // logoMaxBytes is the most a logo may weigh.
 const logoMaxBytes = 4 << 20
 
+// logoClient gives up on a logo long before a guide would: a list asks for
+// hundreds, and a slow host must not keep the others waiting.
+var logoClient = route.HTTPClient(20 * time.Second)
+
 // FetchLogo downloads a channel's logo as it is (PNG, JPEG, WebP, GIF…), for
 // an app that draws it itself: through the app's route, from logoLink.
 func FetchLogo(link string) ([]byte, error) {
@@ -41,7 +48,7 @@ func FetchLogo(link string) ([]byte, error) {
 	}
 	req.Header.Set("User-Agent", userAgent())
 	req.Header.Set("Accept", "image/*")
-	resp, err := guideClient.Do(req)
+	resp, err := logoClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

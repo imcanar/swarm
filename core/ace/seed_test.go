@@ -237,3 +237,14 @@ func (c splitConn) Write(b []byte) (int, error) {
 	}
 	return n, nil
 }
+
+// A piece dropped and fetched again holds one place in the eviction queue.
+func TestSeedDropFreesEvictionPlace(t *testing.T) {
+	s := newSeedStore(2)
+	s.keep(Piece{Index: 1, Data: []byte{1}})
+	s.drop(1)
+	keepPiece(s, 1, 2, 1, 0)
+	if len(s.order) != 1 {
+		t.Fatalf("order %v", s.order)
+	}
+}

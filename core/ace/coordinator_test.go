@@ -2,6 +2,7 @@ package ace
 
 import (
 	"bytes"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -183,14 +184,14 @@ func TestCoordinatorLyingPeerCannotMoveStart(t *testing.T) {
 	tune := DefaultTuning()
 	c, _, _ := testCoordinator(t, tune)
 	c.NoteEdge("honest-a", 1000)
-	c.NoteEdge("liar", 1<<50)
+	c.NoteEdge("liar", 1<<39)
 	c.NoteEdge("honest-b", 1001)
 	// Playback starts behind what two peers agree on, not behind the lie.
 	if got := c.Wanted(-1, -1, 1); len(got) != 1 || got[0].Piece != 1001-int64(tune.BufferDepth) {
 		t.Fatalf("%v", got)
 	}
 	// Chunks of far-future pieces are not stored.
-	c.Sink(1<<49, 0, tsChunk(0, 0))
+	c.Sink(1<<38, 0, tsChunk(0, 0))
 	if c.reasm.Pending() != 0 {
 		t.Fatal("kept a chunk far past the request window")
 	}
@@ -327,6 +328,7 @@ func TestTakeKeepsOnlyStoredChunks(t *testing.T) {
 	c, _, _ := testCoordinator(t, DefaultTuning())
 	c.NoteEdge("a", 1000)
 	c.NoteEdge("b", 1000)
+	c.WantedBy("p", -1, -1, 1000)
 	for ci := 0; ci < npp; ci++ {
 		if !c.Take("p", Piece{Index: 5000, Chunk: ci, Data: tsChunk(5000, ci)}) {
 			t.Fatal("a right-sized chunk is not a reason to drop the peer")
@@ -374,6 +376,8 @@ func TestBadPieceIsRefetchedFromOnePeer(t *testing.T) {
 	}
 	good := func(ci int) Piece { return Piece{Index: pi, Chunk: ci, Data: tsChunk(pi, ci)} }
 
+	c.WantedBy("liar", -1, -1, 1)       // chunk 0
+	c.WantedBy("honest", -1, -1, npp-1) // the rest
 	if !c.Take("liar", lie(0)) {
 		t.Fatal("dropped before the piece was whole")
 	}
@@ -415,5 +419,103 @@ func TestBadPieceIsRefetchedFromOnePeer(t *testing.T) {
 	}
 	if _, ok := c.Serve(pi, 0); !ok {
 		t.Fatal("the good piece is not passed on")
+	}
+}
+
+// A chunk the reassembler does not take, of a piece already played, is not
+// passed on: it was never verified.
+func TestTakeDoesNotKeepChunksOfPlayedPieces(t *testing.T) {
+	tune := DefaultTuning()
+	c, _, _ := testCoordinator(t, tune)
+	c.NoteEdge("a", 1000)
+	c.NoteEdge("b", 1000)
+	pi := 1000 - int64(tune.BufferDepth)
+	for _, r := range c.WantedBy("p", -1, -1, npp) {
+		c.Take("p", Piece{Index: r.Piece, Chunk: r.Chunk, Data: tsChunk(r.Piece, r.Chunk)})
+	}
+	if st := c.Stats(); st.Played != pi+1 {
+		t.Fatalf("stats %+v", st)
+	}
+	for ci := range npp {
+		c.Take("p", Piece{Index: pi - 5, Chunk: ci, Data: tsChunk(pi-5, ci)})
+	}
+	if _, ok := c.Serve(pi-5, 0); ok {
+		t.Fatal("serves a piece behind playback that was never verified")
+	}
+}
+
+// A second copy of a chunk does not replace the first: the copy passed on is
+// the one verified.
+func TestTakeKeepsFirstCopyOfAChunk(t *testing.T) {
+	tune := DefaultTuning()
+	c, out, clk := testCoordinator(t, tune)
+	c.reasm.check = func(p []byte) bool { return !bytes.Contains(p, []byte("LIE")) }
+	c.NoteEdge("a", 1000)
+	c.NoteEdge("b", 1000)
+	pi := 1000 - int64(tune.BufferDepth)
+	c.WantedBy("a", -1, -1, npp)
+	clk.advance(tune.AssignCooldown + time.Millisecond)
+	c.WantedBy("b", -1, -1, npp)
+	c.Take("a", Piece{Index: pi, Chunk: 0, Data: tsChunk(pi, 0)})
+	lie := tsChunk(pi, 0)
+	copy(lie[10:], "LIE")
+	c.Take("b", Piece{Index: pi, Chunk: 0, Data: lie})
+	for ci := 1; ci < npp; ci++ {
+		c.Take("b", Piece{Index: pi, Chunk: ci, Data: tsChunk(pi, ci)})
+	}
+	got, ok := c.Serve(pi, 0)
+	if st := c.Stats(); !ok || bytes.Contains(got, []byte("LIE")) || st.Rejected != 0 || out.Len() != npp*TSPacket {
+		t.Fatalf("served %v (forged %v), stats %+v", ok, bytes.Contains(got, []byte("LIE")), st)
+	}
+}
+
+// The first peer, alone, lies about the edge: absurd claims are ignored, and
+// once peers agree on an edge far below it, before anything played, playback
+// starts behind theirs.
+func TestCoordinatorLoneLiarFirstIsOutvoted(t *testing.T) {
+	tune := DefaultTuning()
+	c, _, _ := testCoordinator(t, tune)
+	c.NoteEdge("liar", math.MaxInt64)
+	if c.Stats().Edge != -1 {
+		t.Fatalf("edge %d from an absurd claim", c.Stats().Edge)
+	}
+	c.NoteEdge("liar", 1<<39)
+	for _, r := range c.WantedBy("liar", -1, -1, npp-1) { // starts the reassembler at the lie
+		c.Take("liar", Piece{Index: r.Piece, Chunk: r.Chunk, Data: tsChunk(r.Piece, r.Chunk)})
+	}
+	c.NoteEdge("honest", 1000)
+	got := c.WantedBy("honest", -1, 1000, 1)
+	if len(got) != 1 || got[0].Piece != 1000-int64(tune.BufferDepth) {
+		t.Fatalf("%v, want piece %d", got, 1000-tune.BufferDepth)
+	}
+	sinkPiece(c, got[0].Piece)
+	if st := c.Stats(); st.Played != got[0].Piece+1 {
+		t.Fatalf("stats %+v", st)
+	}
+}
+
+// Only chunks asked of a peer are taken from it. One pushed unasked drops the
+// peer; a late reply, asked of others since, is ignored quietly.
+func TestTakeRefusesUnaskedChunks(t *testing.T) {
+	tune := DefaultTuning()
+	c, _, clk := testCoordinator(t, tune)
+	c.NoteEdge("a", 1000)
+	c.NoteEdge("b", 1000)
+	pi := 1000 - int64(tune.BufferDepth)
+	chunk := Piece{Index: pi, Chunk: 0, Data: tsChunk(pi, 0)}
+	if c.Take("pusher", chunk) || c.reasm.Has(pi, 0) {
+		t.Fatal("a chunk nobody asked for was taken, or the peer kept")
+	}
+	for _, src := range []string{"a", "b", "c"} {
+		if got := c.WantedBy(src, -1, -1, 1); len(got) != 1 || got[0] != (ChunkRef{pi, 0}) {
+			t.Fatalf("%s gets %v", src, got)
+		}
+		clk.advance(tune.AssignCooldown + time.Millisecond)
+	}
+	if !c.Take("a", chunk) || c.reasm.Has(pi, 0) {
+		t.Fatal("a reply asked of two others since: the peer was dropped, or it was taken")
+	}
+	if !c.Take("b", chunk) || !c.reasm.Has(pi, 0) {
+		t.Fatal("the previous peer's late reply was not taken")
 	}
 }

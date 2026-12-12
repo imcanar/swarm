@@ -65,7 +65,8 @@ struct ListsView: View {
         }
         // The guide and the signal stay fresh while this tab shows.
         // Not while a channel plays: the player keeps its own list fresh.
-        .task(id: "\(app.open) \(app.playing == nil)") {
+        // A new guide link loads at once, not at the next half minute.
+        .task(id: "\(app.open) \(app.playing == nil) \(app.current?.epg ?? "")") {
             guard app.playing == nil else { return }
             let model = app
             await model.watch { model.current }
@@ -76,7 +77,7 @@ struct ListsView: View {
 
     private func channels(_ l: ChannelList) -> some View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let groups = grouped(l.channels)
+        let groups = app.groups(l)
         let named = groups.count > 1 || groups.first?.key.isEmpty == false
         return List {
             if let msg = guideLine(l) {

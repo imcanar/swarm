@@ -74,7 +74,7 @@
     <string name="from_link_help">The address of an M3U list (https://…). GitHub and IPFS links work too.</string>
     <string name="link_to_list">https://…</string>
     <string name="from_text">Or paste the list</string>
-    <string name="import_text">An M3U list, or acestream:// links or content ids, one per line (a name may go before or after).</string>
+    <string name="import_text">An M3U list, or acestream:// links or content ids, one per line (a name may go before or after). Also a Swarm or CanalPeer backup (.json): all its lists come in.</string>
     <string name="open_file">Open a file…</string>
     <string name="import_into_label">Save to</string>
     <string name="as_new_list">A new list</string>
@@ -135,4 +135,19 @@
     <string name="backup_bad">That file is not a Swarm or CanalPeer backup.</string>
     <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
     <string name="source_code">Swarm\'s code on GitHub</string>
+    <string name="airplay_title">Apple TV or a TV with AirPlay</string>
+    <string name="airplay_how">Open Control Center, tap Screen Mirroring and choose the TV. The video fills the TV and this phone keeps the controls.</string>
+    <string name="tv_playing">Playing on the TV</string>
+    <string name="tv_playing_how">Change channel or pause from here. To stop, open Control Center and stop Screen Mirroring.</string>
+    <string name="file_unreadable">That file could not be read.</string>
+    <string name="send_denied">Swarm cannot look for TVs: Local Network is off for it. Turn it on in Settings › Privacy &amp; Security › Local Network.</string>
+    <string name="send_none">No TV with Swarm open on this Wi-Fi. Open Swarm on the TV, or use AirPlay below.</string>
+    <!-- iOS's question before the app first looks for TVs (InfoPlist.strings). -->
+    <string name="ns_local_network">Swarm looks for TVs on your network to play a channel on them.</string>
+    <string name="lists_full">There is no room for more lists (200 at most): delete one first.</string>
+    <string name="guide_cant_open">the link cannot be opened</string>
+    <string name="guide_bad_zip">the guide is a broken zip file</string>
+    <string name="guide_zip_empty">the guide's zip file is empty</string>
+    <string name="guide_bad_gzip">the guide is a broken gzip file</string>
+    <string name="guide_format">the guide is in %s, which the app does not read</string>
 </resources>

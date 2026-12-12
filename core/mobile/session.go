@@ -73,6 +73,7 @@ type deps struct {
 	direct      ace.Dialer
 	warp        func(context.Context) (ace.Dialer, error) // brings the tunnel up; errors wrap route.ErrVPN
 	onWarp      func() bool                               // On, or Automatic with a remembered switch
+	off         func() bool                               // the mode is Off: a WARP dialer only fails
 	remembered  func(time.Time) bool                      // Automatic with a remembered switch
 	switched    func(time.Time)
 	forget      func()
@@ -90,7 +91,8 @@ type Session struct {
 	cancel     context.CancelFunc
 	done       chan struct{}
 	stopOnce   sync.Once
-	lastWrite  atomic.Int64 // unix nanos of the last TS bytes, 0 = none yet
+	epoch      time.Time    // the session's start, with its monotonic reading
+	lastWrite  atomic.Int64 // the last TS bytes, as clock(); 0 = none yet
 	meter      *rateMeter
 	up         upMeter
 
@@ -135,6 +137,7 @@ func Start(o *Options) (*Session, error) {
 		direct:      route.Dialer(),
 		warp:        route.Warp,
 		onWarp:      func() bool { return route.Mode() == "on" || remembered(time.Now()) },
+		off:         func() bool { return route.Mode() == "off" },
 		remembered:  remembered,
 		switched:    route.Switched,
 		forget:      route.ForgetSwitch,
@@ -182,7 +185,7 @@ func start(o *Options, d deps) (*Session, error) {
 		return nil, err
 	}
 	d.cacheDir, d.dataDir = o.CacheDir, o.DataDir
-	s := &Session{d: d, id: id, pipe: newPipe(pipeCap), meter: newRateMeter(), done: make(chan struct{}), phase: "resolving", outbound: "direct"}
+	s := &Session{d: d, id: id, epoch: time.Now(), pipe: newPipe(pipeCap), meter: newRateMeter(), done: make(chan struct{}), phase: "resolving", outbound: "direct"}
 	s.url, s.stopServer, err = serve(s.pipe, &s.movie)
 	if err != nil {
 		return nil, err
@@ -376,7 +379,7 @@ func (s *Session) run(ctx context.Context, id string) {
 			Out: func(b []byte) {
 				s.pipe.Write(b)
 				s.meter.Write(b)
-				s.lastWrite.Store(time.Now().UnixNano())
+				s.lastWrite.Store(int64(s.clock()))
 			},
 		})
 		s.mu.Lock()
@@ -403,6 +406,10 @@ func (s *Session) run(ctx context.Context, id string) {
 		} else if v == unreachable { // started on WARP from memory: direct, once
 			s.d.forget()
 			dialer, onWarp, fromMemory, mayMove = s.d.direct, false, false, false
+		} else if onWarp && s.d.off() {
+			// The viewer turned WARP off: every dial through it fails, so the
+			// next swarm goes direct.
+			dialer, onWarp, fromMemory = s.d.direct, false, false
 		}
 		scancel()
 		<-ran
@@ -416,6 +423,12 @@ func (s *Session) run(ctx context.Context, id string) {
 			startPiece = p
 		}
 	}
+}
+
+// clock is the time since the session started, never 0. Monotonic: a wall
+// clock step (NTP right after a TV wakes) must not look like a stall.
+func (s *Session) clock() time.Duration {
+	return max(time.Since(s.epoch), 1)
 }
 
 // What watch saw of a swarm.
@@ -454,8 +467,9 @@ func (s *Session) watch(ctx context.Context, began, swarmStart time.Time, rule m
 	defer tick.Stop()
 	var warp chan bringUp // set while WARP comes up
 	var retryAt time.Time // after a failed bring-up, when to ask again
+	start := swarmStart.Sub(s.epoch)
 	nothingYet := func() bool {
-		return s.lastWrite.Load() < swarmStart.UnixNano() && s.sw.Stats().Handshook == 0
+		return time.Duration(s.lastWrite.Load()) < start && s.sw.Stats().Handshook == 0
 	}
 	for {
 		select {
@@ -499,19 +513,17 @@ func (s *Session) watch(ctx context.Context, began, swarmStart time.Time, rule m
 			}
 			continue
 		}
-		lastAt := time.Unix(0, last)
+		lastAt := time.Duration(last)
 		if st := s.sw; st != nil && time.Now().Second()%10 == 0 {
 			ss := st.Stats()
 			log.Printf("canalpeer phase=%s edge=%d front=%d skips=%d bytes=%d peers=%d pending=%d",
 				s.Status().Phase, ss.Edge, ss.Front, ss.Skips, ss.BytesWritten, ss.Connected, ss.Pending)
 		}
-		if lastAt.After(swarmStart) {
+		if lastAt > start {
 			s.set("playing", "")
 		}
-		if lastAt.Before(swarmStart) {
-			lastAt = swarmStart
-		}
-		if time.Since(lastAt) > s.d.stallAfter {
+		lastAt = max(lastAt, start)
+		if s.clock()-lastAt > s.d.stallAfter {
 			s.set("reconnecting", "")
 			return stalled, nil
 		}

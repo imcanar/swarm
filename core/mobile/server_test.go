@@ -78,3 +78,28 @@ func TestServeHonoursRange(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A player's HEAD must not take the pipe, nor set its base.
+func TestServeHeadLeavesThePipe(t *testing.T) {
+	p := newPipe(1 << 10)
+	p.Write([]byte("abcdefghij"))
+	url, stop, err := serve(p, new(atomic.Pointer[movie]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	resp, err := http.Head(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "video/mp2t" {
+		t.Fatalf("HTTP %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	p.mu.Lock()
+	gen, fresh := p.gen, p.fresh
+	p.mu.Unlock()
+	if gen != 0 || !fresh {
+		t.Fatalf("HEAD took the pipe: gen %d, fresh %v", gen, fresh)
+	}
+}

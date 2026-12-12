@@ -26,6 +26,18 @@ final class FrameSink {
     // stays here until it is both unlocked and shown, or long past.
     private var frames: [Int: Frame] = [:]
     private var nextID = 1
+    private var tv: AVSampleBufferDisplayLayer?
+    private var held = false // between channels: the old one's last pictures are not shown
+    /// Orders showing a picture against hold's flush: a picture VLC was
+    /// handing over as the channel changed never lands after the flush.
+    private let showing = NSLock()
+
+    /// A second layer every picture also goes to: the TV's (TVScreen), while
+    /// the channel plays there.
+    var external: AVSampleBufferDisplayLayer? {
+        get { lock.lock(); defer { lock.unlock() }; return tv }
+        set { lock.lock(); tv = newValue; lock.unlock() }
+    }
 
     init() {
         layer.videoGravity = .resizeAspect
@@ -52,12 +64,32 @@ final class FrameSink {
         })
     }
 
-    /// Takes the last picture off the screen: a new channel starts on black.
+    /// Shows nothing until release: VLC stops a channel on a queue of its own
+    /// and may still hand over a picture or two of it after the stop.
+    func hold() {
+        showing.lock()
+        defer { showing.unlock() }
+        lock.lock()
+        held = true
+        lock.unlock()
+        clear()
+    }
+
+    /// Shows the pictures again: the new channel's are the ones arriving.
+    func release() {
+        lock.lock()
+        held = false
+        lock.unlock()
+    }
+
+    /// Takes the last picture off the screen, and off the TV: a new channel starts on black.
     func clear() {
-        if #available(iOS 17, *) {
-            layer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
-        } else {
-            layer.flushAndRemoveImage()
+        for l in [layer, external].compactMap({ $0 }) {
+            if #available(iOS 17, *) {
+                l.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+            } else {
+                l.flushAndRemoveImage()
+            }
         }
     }
 
@@ -159,6 +191,7 @@ final class FrameSink {
         let (num, den) = pixelAspect
         let hd = height > 576
         var format = format
+        let tv = tv
         lock.unlock()
         CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey,
                               hd ? kCVImageBufferYCbCrMatrix_ITU_R_709_2 : kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
@@ -179,6 +212,19 @@ final class FrameSink {
             lock.unlock()
         }
         guard let format else { return }
+        showing.lock()
+        defer { showing.unlock() }
+        lock.lock()
+        let held = held
+        lock.unlock()
+        if held { return }
+        enqueue(pb, format, into: layer)
+        if let tv { enqueue(pb, format, into: tv) }
+    }
+
+    /// Shows the picture on one layer now. Each layer gets its own sample
+    /// around the same pixels.
+    private func enqueue(_ pb: CVPixelBuffer, _ format: CMVideoFormatDescription, into layer: AVSampleBufferDisplayLayer) {
         var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
                                         decodeTimeStamp: .invalid)
         var sample: CMSampleBuffer?

@@ -19,9 +19,9 @@ snapshot:
 # anacrolix/torrent: disable_libutp keeps its C++ uTP out (no libc++ in the APK);
 # -checklinkname=0 lets pion link to net internals on Android.
 android-aar: snapshot
-	rm -rf $(BUILDDIR) && mkdir -p $(BUILDDIR) android/app/libs
-	rsync -a core/ $(BUILDDIR)/core/
-	cd $(BUILDDIR)/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
+	rm -rf $(BUILDDIR)-android && mkdir -p $(BUILDDIR)-android android/app/libs
+	rsync -a core/ $(BUILDDIR)-android/core/
+	cd $(BUILDDIR)-android/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
 
 android-test:
 	cd android && ./gradlew testDebugUnitTest
@@ -61,20 +61,20 @@ ios-vendor:
 	  rm $(VLCKIT).tar.xz; }
 
 ios-framework: snapshot
-	rm -rf $(BUILDDIR) && mkdir -p $(BUILDDIR)
-	rsync -a core/ $(BUILDDIR)/core/
-	cd $(BUILDDIR)/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=ios,iossimulator -iosversion 16.0 -o $(CURDIR)/ios/Frameworks/Mobile.xcframework ./mobile
+	rm -rf $(BUILDDIR)-ios && mkdir -p $(BUILDDIR)-ios
+	rsync -a core/ $(BUILDDIR)-ios/core/
+	cd $(BUILDDIR)-ios/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=ios,iossimulator -iosversion 16.0 -o $(CURDIR)/ios/Frameworks/Mobile.xcframework ./mobile
 
 ios-project: ios-vendor
 	python3 scripts/ios-strings.py
-	cd ios && CANALPEER_VERSION=$$(cat VERSION) xcodegen generate --quiet
+	cd ios && SWARM_VERSION=$$(cat VERSION) xcodegen generate --quiet
 
 # Debug build on the iPhone connected by cable. TEAM is the Apple ID's personal
 # team (Xcode > Settings > Accounts) and DEVICE its UDID (`xcrun devicectl list
 # devices`); neither goes in git. The first install needs Developer Mode on and
 # the certificate trusted in Settings > General > VPN & Device Management.
 ios-device: ios-framework ios-project
-	cd ios && xcodebuild -project CanalPeer.xcodeproj -scheme CanalPeer -configuration Debug \
+	cd ios && xcodebuild -project Swarm.xcodeproj -scheme Swarm -configuration Debug \
 	  -destination id=$(DEVICE) -derivedDataPath build -allowProvisioningUpdates \
 	  -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=$(TEAM) -quiet build
-	xcrun devicectl device install app --device $(DEVICE) $(CURDIR)/ios/build/Build/Products/Debug-iphoneos/CanalPeer.app
+	xcrun devicectl device install app --device $(DEVICE) $(CURDIR)/ios/build/Build/Products/Debug-iphoneos/Swarm.app

@@ -105,7 +105,7 @@ class DlnaSendService : Service() {
             // The core wrote the name to the history as it started playing.
             val title = parseRecent(Mobile.history(historyDir())).firstOrNull { it.id == id }?.name
             played = true
-            Mobile.dlnaPlay(t.control, url, title?.ifBlank { null } ?: "CanalPeer")
+            Mobile.dlnaPlay(t.control, url, title?.ifBlank { null } ?: "Swarm")
             report(me, State.Sending(t, starting = false))
             notify(ONGOING, sending(t, starting = false).also { ongoing = it })
             val states = ArrayList<String>()

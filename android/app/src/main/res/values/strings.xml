@@ -92,7 +92,7 @@
     <string name="send_reason_no_wifi">connect to the same Wi-Fi network</string>
     <string name="send_notif_permission">Allow notifications to control playback from outside the app</string>
 
-    <!-- Engine mode: list apps play 127.0.0.1:6878/ace/getstream through CanalPeer. -->
+    <!-- Engine mode: list apps play 127.0.0.1:6878/ace/getstream through Swarm. -->
     <string name="engine">Engine for other apps</string>
     <string name="engine_off">Off</string>
     <string name="engine_on">On</string>

@@ -24,7 +24,13 @@ func serve(p *pipe, m *atomic.Pointer[movie]) (url string, stop func(), err erro
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, req *http.Request) {
 		if mv := m.Load(); mv != nil {
-			mv.serve(w, req)
+			mv.serve(w, req) // ServeContent answers HEAD itself
+			return
+		}
+		if req.Method == http.MethodHead {
+			// GET's pattern takes HEAD too: headers only, a reader here would
+			// take the pipe from the player (and the first one sets its base).
+			w.Header().Set("Content-Type", "video/mp2t")
 			return
 		}
 		serveLive(w, req, p.reader, nil)

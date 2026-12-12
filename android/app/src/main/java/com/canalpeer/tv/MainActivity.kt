@@ -191,7 +191,7 @@ class MainActivity : Activity() {
     // The whole link, to paste elsewhere (another device, a chat).
     private fun copyLink(id: String) {
         getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("CanalPeer", "acestream://$id"))
+            .setPrimaryClip(ClipData.newPlainText("Swarm", "acestream://$id"))
         Toast.makeText(this, R.string.recent_copied, Toast.LENGTH_SHORT).show()
     }
 

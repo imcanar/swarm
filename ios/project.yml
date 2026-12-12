@@ -1,13 +1,12 @@
-# XcodeGen spec: `make ios-project` generates CanalPeer.xcodeproj (not in git).
-# The project keeps its CanalPeer target name; the app shows itself as Swarm.
-name: CanalPeer
+# XcodeGen spec: `make ios-project` generates Swarm.xcodeproj (not in git).
+name: Swarm
 options:
   bundleIdPrefix: io.github.imcanar
   deploymentTarget:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: ${CANALPEER_VERSION}
+    MARKETING_VERSION: ${SWARM_VERSION}
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
@@ -15,10 +14,10 @@ settings:
     # device builds; published .ipa files are unsigned (each viewer signs theirs).
     CODE_SIGN_STYLE: Automatic
 targets:
-  CanalPeer:
+  Swarm:
     type: application
     platform: iOS
-    sources: [CanalPeer]
+    sources: [Swarm]
     dependencies:
       - framework: Frameworks/Mobile.xcframework
         embed: false
@@ -35,9 +34,9 @@ targets:
         # Keeps the builder's paths out of the binary.
         DEBUG_INFORMATION_FORMAT: dwarf
         # libvlc's picture callbacks, which VLCKit does not wrap (FrameSink.swift).
-        SWIFT_OBJC_BRIDGING_HEADER: CanalPeer/Bridging.h
+        SWIFT_OBJC_BRIDGING_HEADER: Swarm/Bridging.h
     info:
-      path: CanalPeer/Info.plist
+      path: Swarm/Info.plist
       properties:
         CFBundleDisplayName: Swarm
         CFBundleShortVersionString: $(MARKETING_VERSION)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -17,10 +18,35 @@ const (
 
 var errNoSpace = errors.New("not enough free space for a movie")
 
+// moviesInUse counts the sessions playing each movie folder (the engine's and
+// the app player's may run at once): prepareCache never deletes those.
+var moviesInUse = struct {
+	sync.Mutex
+	n map[string]int
+}{n: map[string]int{}}
+
+// useMovie marks root/id in use until release is called.
+func useMovie(root, id string) (release func()) {
+	dir := filepath.Join(root, id)
+	moviesInUse.Lock()
+	moviesInUse.n[dir]++
+	moviesInUse.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			moviesInUse.Lock()
+			defer moviesInUse.Unlock()
+			if moviesInUse.n[dir]--; moviesInUse.n[dir] <= 0 {
+				delete(moviesInUse.n, dir)
+			}
+		})
+	}
+}
+
 // prepareCache readies root/id for a movie of size bytes and says how much of
 // it may be on disk at once. Other movies go when unopened for cacheMaxAge,
 // then least recently opened first while the movie would not fit; id's own
-// folder is never touched.
+// folder is never touched, nor any other a session is playing (useMovie).
 func prepareCache(root, id string, size int64, free func(string) (int64, error), now time.Time) (string, int64, error) {
 	dir := filepath.Join(root, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -32,6 +58,10 @@ func prepareCache(root, id string, size int64, free func(string) (int64, error),
 		at   time.Time
 	}
 	var others []movie
+	// Held until the deletions are done: a movie starting meanwhile waits in
+	// useMovie instead of losing its folder.
+	moviesInUse.Lock()
+	defer moviesInUse.Unlock()
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
 		fi, err := e.Info()
@@ -39,6 +69,9 @@ func prepareCache(root, id string, size int64, free func(string) (int64, error),
 			continue
 		}
 		p := filepath.Join(root, e.Name())
+		if moviesInUse.n[p] > 0 {
+			continue
+		}
 		if now.Sub(fi.ModTime()) > cacheMaxAge {
 			os.RemoveAll(p)
 			continue

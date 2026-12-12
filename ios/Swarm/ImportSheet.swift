@@ -46,14 +46,25 @@ struct ImportSheet: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
         }
         .tint(.accent)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.m3uPlaylist, .plainText, .text, .data]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.m3uPlaylist, .json, .plainText, .text, .data]) { result in
             guard case let .success(url) = result else { return }
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            if let data = try? Data(contentsOf: url) {
-                text = String(decoding: data, as: UTF8.self)
-                link = ""
+            // A list is a few megabytes at most (the core takes 8 MB): bigger is something else.
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size <= 8 << 20, let data = try? Data(contentsOf: url) else {
+                problem = t("file_unreadable")
+                return
             }
+            let opened = readText(data)
+            if isBackup(opened) {
+                // A backup's lists come in at once, whole: names, groups, logos, guides.
+                Task { await restore(opened) }
+                return
+            }
+            problem = nil
+            text = opened
+            link = ""
         }
         .onAppear { into = app.current.map { $0.isFav ? -1 : app.open } ?? -1 }
     }
@@ -66,11 +77,12 @@ struct ImportSheet: View {
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button {
-                if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                    if s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains("\n") { link = s } else { text = s }
-                }
-            } label: { Label(t("paste"), systemImage: "doc.on.clipboard") }
+            // The system's paste button: iOS asks no "Allow Paste" for it.
+            PasteButton(payloadType: String.self) { got in
+                guard let s = got.first?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+                if s.hasPrefix("http://") || s.hasPrefix("https://"), !s.contains("\n") { link = s } else { text = s }
+            }
+            .tint(Color.accent)
         } header: {
             Text(t("from_link"))
         } footer: {
@@ -167,6 +179,11 @@ struct ImportSheet: View {
         defer { busy = false }
         var src = link.trimmingCharacters(in: .whitespacesAndNewlines)
         var r = FoundList(channels: [])
+        if src.isEmpty, isBackup(text) {
+            // A backup holds several lists: they come back whole, as from Settings.
+            await restore(text)
+            return
+        }
         if src.isEmpty {
             r = await app.parse(text)
             let lone = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,6 +202,23 @@ struct ImportSheet: View {
             return
         }
         found = r
+    }
+
+    private func restore(_ backup: String) async {
+        busy = true
+        let msg = await app.restoreBackup(backup)
+        busy = false
+        app.say(msg)
+        dismiss()
+    }
+
+    /// A backup of the lists (Settings > export, here or in another app).
+    private func isBackup(_ text: String) -> Bool {
+        struct Head: Decodable { let kind: String? }
+        // Windows editors start a file with a byte-order mark.
+        let t = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["\u{FEFF}"]))
+        guard t.hasPrefix("{"), let h = try? JSONDecoder().decode(Head.self, from: Data(t.utf8)) else { return false }
+        return h.kind == "canalpeer-lists"
     }
 
     private func save(_ f: FoundList) async {
@@ -281,4 +315,14 @@ struct ListInfoView: View {
         let off = c.filter { app.live[$0.id]?.on == false }.count
         return t("info_live_counts", Int64(on), Int64(off), Int64(c.count - on - off))
     }
+}
+
+/// A file's text: UTF-8 (without its byte-order mark), or, when it is not, the
+/// Windows and Latin-1 encodings old M3U files were saved in, so accents survive.
+func readText(_ data: Data) -> String {
+    var d = data
+    if d.starts(with: [0xEF, 0xBB, 0xBF]) { d = d.dropFirst(3) }
+    if let s = String(data: d, encoding: .utf8) { return s }
+    if d.starts(with: [0xFF, 0xFE]) || d.starts(with: [0xFE, 0xFF]), let s = String(data: d, encoding: .utf16) { return s }
+    return String(data: d, encoding: .windowsCP1252) ?? String(data: d, encoding: .isoLatin1) ?? String(decoding: d, as: UTF8.self)
 }

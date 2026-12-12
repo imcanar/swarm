@@ -11,6 +11,7 @@ struct PlayerScreen: View {
     let id: String
     @EnvironmentObject private var app: AppModel
     @StateObject private var model = PlayerModel()
+    @ObservedObject private var tv = TVScreen.shared // a TV mirrored over AirPlay
     @State private var current = "" // the channel playing: the panel and a swipe change it
     @State private var panel = false
     @State private var controls = true
@@ -31,8 +32,14 @@ struct PlayerScreen: View {
             if let tv = sentTo {
                 PlayingOn(tv: tv) { dismiss() }
             } else {
-                // A UIKit view takes the touches before SwiftUI sees them: taps go to the screen.
-                VideoView(sink: model.sink).ignoresSafeArea().allowsHitTesting(false)
+                if tv.connected {
+                    // The picture is on the TV; this phone is its remote. The card
+                    // sits above the middle, where the play button does not cover it.
+                    OnTVCard().frame(maxHeight: .infinity, alignment: .center).offset(y: -130)
+                } else {
+                    // A UIKit view takes the touches before SwiftUI sees them: taps go to the screen.
+                    VideoView(sink: model.sink).ignoresSafeArea().allowsHitTesting(false)
+                }
                 if let message {
                     Text(message).font(.outfit(.body)).multilineTextAlignment(.center)
                         .padding(.horizontal, 18).padding(.vertical, 12)
@@ -70,11 +77,12 @@ struct PlayerScreen: View {
             }
         }
         .sheet(isPresented: $sending) {
-            SendSheet(id: current) { tv in
+            SendSheet(id: current) { to in
                 // The TV took the channel: this phone's player stops and says where it went.
                 sending = false
                 model.stop()
-                sentTo = tv
+                model.onTV(false)
+                sentTo = to
             }
         }
         .confirmationDialog(t("audio_track"), isPresented: $audio, titleVisibility: .visible) {
@@ -85,8 +93,16 @@ struct PlayerScreen: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             current = id
+            model.onTV(tv.connected)
             model.start(id, title: titleOf(id))
             show(true)
+        }
+        .onChange(of: tv.connected) { on in
+            guard sentTo == nil else { return }
+            model.onTV(on)
+            show(true)
+            // The TV went while the app was away: nothing shows the picture now.
+            if !on && UIApplication.shared.applicationState == .background && !model.pip { dismiss() }
         }
         // The panel's list stays fresh while it plays: its guide and signal.
         .task {
@@ -96,16 +112,28 @@ struct PlayerScreen: View {
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             model.stop()
+            model.onTV(false)
+            model.close()
             if landscape { rotate(false) }
         }
         // Leaving the app ends the stream, unless the picture goes on in its
-        // Picture in Picture window: nothing else downloads or uploads in the background.
-        // iOS opens that window as the app leaves; the check waits for it.
+        // Picture in Picture window: nothing else downloads or uploads in the
+        // background. A TV mirrored over AirPlay shows the phone's home screen
+        // once the app leaves, so it does not count. iOS opens the window as
+        // the app leaves; the check waits for it. A channel sent to a TV plays
+        // there, not here: its screen (and its Stop) stays.
         .onChange(of: scenePhase) { phase in
-            guard phase == .background else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                if UIApplication.shared.applicationState == .background && !model.pip { dismiss() }
+            guard phase == .background, sentTo == nil else { return }
+            // The window may take a moment to open on a busy phone: while iOS can
+            // still open it, wait longer before ending the stream.
+            func check(_ tries: Int) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    guard UIApplication.shared.applicationState == .background, !model.pip, sentTo == nil else { return }
+                    if tries > 0 && model.pipPossible { return check(tries - 1) }
+                    dismiss()
+                }
             }
+            check(3)
         }
         .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended, or its window was closed
     }
@@ -120,7 +148,7 @@ struct PlayerScreen: View {
     /// The channels the arrows and swipes go through: the panel's list, as it shows them.
     private var neighbours: [ListChannel] {
         guard let l = app.panelList(for: current), l.channels.count > 1 else { return [] }
-        return grouped(l.channels).flatMap(\.items)
+        return app.groups(l).flatMap(\.items)
     }
 
     // The channel's name, and what it shows now when the guide knows.
@@ -136,6 +164,7 @@ struct PlayerScreen: View {
 
     /// Plays the channel step places from this one in the list, wrapping round.
     private func zap(_ step: Int) {
+        guard sentTo == nil else { return } // the TV plays it: nothing here to change
         let all = neighbours
         guard !all.isEmpty else { return }
         let i = all.firstIndex { $0.id == current } ?? (step > 0 ? -1 : 0)
@@ -182,7 +211,7 @@ struct PlayerScreen: View {
                     }
                     // Live channels and movies alike: shown once there is a choice to make.
                     if model.audioTracks.count > 1 { button("waveform", t("audio_track")) { audio = true } }
-                    button("tv", t("send_to_tv")) { sending = true }
+                    button("airplayvideo", t("send_to_tv")) { sending = true }
                     // What is used less waits in a menu: the bar fits a narrow phone.
                     Menu {
                         Button { info.toggle() } label: { Label(t("info_button"), systemImage: info ? "info.circle.fill" : "info.circle") }
@@ -197,9 +226,10 @@ struct PlayerScreen: View {
                 }
                 Spacer()
                 if info {
-                    Text(t("info", model.peers, model.cuts, model.bufferedMs / 1000, appVersion)
+                    Text(t("info", model.peers, model.cuts, model.bufferedMs / 1000, appVersionLabel)
                         + String(format: " · ↑ %.1f Mbps", Double(model.upBps) * 8 / 1e6)
-                        + (model.warp ? " · " + t("via_warp") : ""))
+                        + (model.warp ? " · " + t("via_warp") : "")
+                        + (model.pipPossible ? " · PiP ✓" : " · PiP ✗"))
                         .font(.outfit(.footnote).monospacedDigit()).foregroundStyle(Color.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -241,7 +271,10 @@ struct PlayerScreen: View {
     private func rotate(_ on: Bool) {
         landscape = on
         AppDelegate.orientations = on ? .landscape : .allButUpsideDown
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        // The phone's scene: with a TV mirrored there is the TV's too.
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.session.role == .windowApplication }) else { return }
         scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: on ? .landscapeRight : .portrait))
     }
@@ -252,7 +285,7 @@ struct PlayerScreen: View {
         guard visible else { return }
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled, !model.paused else { return }
+            guard !Task.isCancelled, !model.paused, !tv.connected else { return } // on the TV the phone is the remote
             withAnimation(.easeInOut(duration: 0.2)) { controls = false }
         }
     }
@@ -283,6 +316,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let vlc: VLCMediaPlayer
     private var pipController: AVPictureInPictureController?
     @Published var pip = false // the picture plays in its floating window
+    @Published var pipPossible = false // iOS would open the window now (shown in the info line)
+    private var pipWatch: NSKeyValueObservation?
     @Published var overlay: String? = t("resolving")
     @Published var peers: Int64 = 0
     @Published var bufferedMs: Int64 = 0
@@ -312,6 +347,12 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var audioChoice: Int32? // kept across reopens, which reset the player's own
     private var toastTask: Task<Void, Never>?
     private var restoring = false // the viewer is going back to the app from the window
+    // The stream playing, for VLC's video thread to read its aspect from:
+    // that thread must not touch the player, which the main thread changes.
+    private let mediaLock = NSLock()
+    private var mediaNow: VLCMedia?
+    /// Sessions stop here, one after another: a stop waits for the swarm to close.
+    private static let stops = DispatchQueue(label: "swarm.session-stop", qos: .userInitiated)
 
     override init() {
         // The player draws into the sink, whose layer can leave the app in
@@ -324,15 +365,67 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             vlc = VLCMediaPlayer()
         }
         super.init()
-        sink.aspect = { [weak self] in self?.sampleAspect() }
+        // A call or Siri takes the sound away; when it gives it back, the
+        // player picks up again (and the window can open again).
+        NotificationCenter.default.addObserver(self, selector: #selector(audioInterrupted(_:)),
+                                               name: AVAudioSession.interruptionNotification, object: nil)
+        sink.aspect = { [weak self] in
+            guard let self else { return nil }
+            mediaLock.lock()
+            let media = mediaNow
+            mediaLock.unlock()
+            return media.flatMap(Self.sampleAspect)
+        }
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         let c = AVPictureInPictureController(contentSource: .init(sampleBufferDisplayLayer: sink.layer, playbackDelegate: self))
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.delegate = self
         pipController = c
+        pipWatch = c.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] c, _ in
+            let possible = c.isPictureInPicturePossible
+            DispatchQueue.main.async { self?.pipPossible = possible }
+        }
+    }
+
+    /// The screen closed: this player's window must never open again. A new
+    /// screen makes its own; an old one left able to start would compete with it.
+    func close() {
+        pipWatch = nil
+        guard let c = pipController else { return }
+        c.canStartPictureInPictureAutomaticallyFromInline = false
+        if c.isPictureInPictureActive { c.stopPictureInPicture() }
+        c.delegate = nil
+        pipController = nil
+    }
+
+    /// iOS opens the window only for an app playing sound: the session is
+    /// turned on again whenever the player starts, as VLC turns it off when it stops.
+    private func activateAudio() {
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// Sends the pictures to the TV too, or stops. On the TV, leaving the app
+    /// must not pull the picture into Picture in Picture.
+    func onTV(_ on: Bool) {
+        sink.external = on ? TVScreen.shared.layer : nil
+        if !on { TVScreen.shared.clear() }
+        TVScreen.shared.playing = on
+        pipController?.canStartPictureInPictureAutomaticallyFromInline = !on
+    }
+
+    @objc private func audioInterrupted(_ n: Notification) {
+        guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
+        DispatchQueue.main.async { [self] in
+            guard session != nil, opened, !paused else { return }
+            activateAudio()
+            // A live channel resumes at what was on screen; a movie where it was.
+            if vod { vlc.play() } else { reopen() }
+        }
     }
 
     func start(_ id: String, title: String? = nil) {
+        if session != nil { stop() } // one session at a time, whatever calls this twice
         self.id = id
         if let title { self.title = title }
         let o = MobileOptions()
@@ -347,7 +440,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             return
         }
         vlc.delegate = self
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        activateAudio()
+        // .common: it keeps ticking while a finger is on the screen (the movie bar, a list).
+        let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
+        RunLoop.main.add(tick, forMode: .common)
+        timer = tick
         remote(on: true)
     }
 
@@ -358,10 +455,18 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         timer = nil
         vlc.delegate = nil
         vlc.stop()
-        sink.clear()
-        session?.stop()
+        sink.hold()
+        setMedia(nil)
+        // Closing the swarm takes a moment: not on the main thread, which draws.
+        if let s = session { Self.stops.async { s.stop() } }
         session = nil
         openedAt += 1
+    }
+
+    private func setMedia(_ m: VLCMedia?) {
+        mediaLock.lock()
+        mediaNow = m
+        mediaLock.unlock()
     }
 
     // What the last session showed and how it cut say nothing of the next one.
@@ -418,7 +523,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func seek(_ toMs: Int64) {
-        positionMs = max(0, min(durationMs, toMs))
+        // A movie whose length VLC does not know yet is not clamped to 0.
+        positionMs = durationMs > 0 ? max(0, min(durationMs, toMs)) : max(0, toMs)
         seeking = true
         vlc.time = VLCTime(int: Int32(positionMs))
     }
@@ -430,6 +536,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func poll() {
         guard let s = session, let st = s.status() else { return }
+        // VLC turns Auto-Lock back on whenever it pauses or stops: a paused
+        // channel would lock the phone, and the locked app would end it.
+        UIApplication.shared.isIdleTimerDisabled = true
         peers = st.peers
         bufferedMs = st.queuedMs
         upBps = st.upBps
@@ -513,6 +622,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         // is late, not a broken link, so give it a generous buffer.
         media.addOptions(["network-caching": 10_000])
         if startMs > 0 { media.addOptions(["start-time": startMs / 1000]) }
+        setMedia(media)
         vlc.media = media
         vlc.play()
     }
@@ -533,6 +643,16 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     // Never leave the viewer on an error: resume the local stream at what was on screen.
     func mediaPlayerStateChanged(_ aNotification: Notification) {
+        // A late event of the channel before (VLC stops it on a queue of its
+        // own) says nothing of this one, which has not opened yet.
+        guard opened else { return }
+        // The new channel plays: what arrives now is its pictures, and the
+        // window learns it plays (it opens only for a playing picture).
+        if vlc.state == .playing {
+            sink.release()
+            activateAudio()
+            if !paused { pipController?.invalidatePlaybackState() }
+        }
         guard vlc.state == .error || vlc.state == .ended else { return }
         if vod && vlc.state == .ended {
             ended = true
@@ -547,8 +667,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     // The video track's sample aspect ratio, as the stream states it.
-    private func sampleAspect() -> (Int, Int)? {
-        let tracks = vlc.media?.tracksInformation as? [[String: Any]] ?? []
+    private static func sampleAspect(_ media: VLCMedia) -> (Int, Int)? {
+        let tracks = media.tracksInformation as? [[String: Any]] ?? []
         guard let v = tracks.first(where: { $0[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeVideo }),
               let num = (v[VLCMediaTracksInformationSourceAspectRatio] as? NSNumber)?.intValue,
               let den = (v[VLCMediaTracksInformationSourceAspectRatioDenominator] as? NSNumber)?.intValue else { return nil }
@@ -622,7 +742,7 @@ struct ChannelPanel: View {
                     if let list {
                         ScrollViewReader { proxy in
                             List {
-                                ForEach(grouped(list.channels)) { g in
+                                ForEach(app.groups(list)) { g in
                                     Section {
                                         ForEach(g.items) { c in
                                             ChannelRow(channel: c, now: app.now[c.id], live: app.live[c.id], fav: false)
@@ -688,8 +808,10 @@ extension PlayerModel: AVPictureInPictureControllerDelegate {
         pip = true
     }
 
+    // No window while the app is away: nothing shows the picture, so the stream ends.
     func pictureInPictureController(_ c: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         pip = false
+        if UIApplication.shared.applicationState == .background { ended = true }
     }
 
     // The player screen never left: going back to the app finds it as it was.

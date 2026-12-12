@@ -87,7 +87,7 @@ struct HomeView: View {
                             }
                         }
                         if !recent.isEmpty { recentList }
-                        Text(t("version", appVersion)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        Text(t("version", appVersionLabel)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
                             .padding(.top, 20)
                     }
                     .frame(maxWidth: 520)
@@ -103,7 +103,7 @@ struct HomeView: View {
         // Only here, never in the middle of a channel.
         .task {
             recent = recents()
-            update = await newerVersion()
+            update = await checkOnce()
         }
     }
 
@@ -120,13 +120,14 @@ struct HomeView: View {
                 .onSubmit(watch)
                 .onChange(of: input) { _ in bad = false }
             if input.isEmpty {
-                Button {
-                    input = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                } label: {
-                    Image(systemName: "doc.on.clipboard").frame(width: 40, height: 44)
+                // The system's paste button: iOS asks no "Allow Paste" for it.
+                PasteButton(payloadType: String.self) { got in
+                    input = got.first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 }
-                .foregroundStyle(Color.muted)
-                .accessibilityLabel(t("paste"))
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.roundedRectangle(radius: 8))
+                .tint(Color.tile)
+                .padding(.trailing, 6)
             }
         }
         .padding(.leading, 14)
@@ -216,7 +217,7 @@ struct SettingsTab: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
                         Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                        Text(t("version", appVersion)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        Text(t("version", appVersionLabel)).font(.outfit(.footnote)).foregroundStyle(Color.muted)
                         Link(destination: repoURL) {
                             Label(t("source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
                                 .font(.outfit(.footnote, .semibold))
@@ -235,7 +236,7 @@ struct SettingsTab: View {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             guard let data = try? Data(contentsOf: url) else { return backupNote = t("backup_bad") }
-            let text = String(decoding: data, as: UTF8.self)
+            let text = readText(data) // UTF-16 or with a byte-order mark, as Windows saves it
             Task { backupNote = await app.restoreBackup(text) }
         }
     }
@@ -303,6 +304,7 @@ struct SettingsView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.bg.ignoresSafeArea()
+            ScrollView { // large text does not fit half a screen
             VStack(alignment: .leading, spacing: 12) {
                 Text(t("settings")).font(.outfit(.title2, .semibold)).foregroundStyle(Color.ink)
                     .padding(.bottom, 8)
@@ -319,9 +321,10 @@ struct SettingsView: View {
                 }
             }
             .padding(24)
+            }
         }
         .onChange(of: mode) { onVpn($0) }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -343,13 +346,13 @@ struct Update {
     let url: URL
 }
 
-/// Where Swarm's releases are published.
 /// Where Swarm's code lives, linked from Settings.
 let repoURL = URL(string: "https://github.com/imcanar/swarm")!
-let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases/latest")!
+/// Where Swarm's releases are published: the latest few, as a release may
+/// carry only the other apps (the iPhone app has a version of its own).
+let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases?per_page=15")!
 
 private struct Release: Decodable {
-    let tag_name: String
     let assets: [Asset]
     struct Asset: Decodable {
         let name: String
@@ -363,10 +366,22 @@ func newerVersion() async -> Update? {
     var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData)
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
     guard let (data, _) = try? await URLSession.shared.data(for: request),
-          let release = try? JSONDecoder().decode(Release.self, from: data),
-          let ipa = release.assets.first(where: { $0.name.hasSuffix("-ios.ipa") })
-    else { return nil }
-    let version = release.tag_name.hasPrefix("v") ? String(release.tag_name.dropFirst()) : release.tag_name
-    guard version.compare(appVersion, options: .numeric) == .orderedDescending else { return nil }
-    return Update(version: version, url: ipa.browser_download_url)
+          let releases = try? JSONDecoder().decode([Release].self, from: data) else { return nil }
+    // The version is the .ipa's own (Swarm-1.2.3-ios.ipa), not the release's tag.
+    let ipas: [Update] = releases.flatMap(\.assets).compactMap { a in
+        guard a.name.hasPrefix("Swarm-"), a.name.hasSuffix("-ios.ipa") else { return nil }
+        let v = String(a.name.dropFirst("Swarm-".count).dropLast("-ios.ipa".count))
+        return v.isEmpty ? nil : Update(version: v, url: a.browser_download_url)
+    }
+    guard let newest = ipas.max(by: { $0.version.compare($1.version, options: .numeric) == .orderedAscending }),
+          newest.version.compare(appVersion, options: .numeric) == .orderedDescending else { return nil }
+    return newest
+}
+
+/// Asks once per launch: the home screen appears again at every tab change.
+@MainActor private var updateCheck: Task<Update?, Never>?
+
+@MainActor func checkOnce() async -> Update? {
+    if updateCheck == nil { updateCheck = Task { await newerVersion() } }
+    return await updateCheck!.value
 }

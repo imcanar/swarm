@@ -46,7 +46,8 @@ func (m *movie) serve(w http.ResponseWriter, req *http.Request) {
 	if w.Header().Get("Content-Type") == "" {
 		w.Header().Set("Content-Type", "application/octet-stream")
 	}
-	http.ServeContent(w, req, path.Base(m.file.DisplayPath()), time.Time{}, &headReader{r, m, 0})
+	// A HEAD reads nothing: it must not move the head the player's GET keeps.
+	http.ServeContent(w, req, path.Base(m.file.DisplayPath()), time.Time{}, &headReader{r, m, 0, req.Method == http.MethodHead})
 }
 
 var videoTypes = map[string]string{
@@ -56,13 +57,16 @@ var videoTypes = map[string]string{
 
 type headReader struct {
 	torrent.Reader
-	m   *movie
-	pos int64
+	m     *movie
+	pos   int64
+	probe bool // a HEAD: leaves m.head alone
 }
 
 func (h *headReader) at(pos int64) {
 	h.pos = pos
-	h.m.head.Store((h.m.file.Offset() + pos) / h.m.pieceLen)
+	if !h.probe {
+		h.m.head.Store((h.m.file.Offset() + pos) / h.m.pieceLen)
+	}
 }
 
 func (h *headReader) Read(b []byte) (int, error) {
@@ -112,7 +116,9 @@ func (s *Session) runMovie(ctx context.Context, raw []byte, warp ace.Dialer) {
 	for _, f := range info.UpvertedFiles() {
 		size = max(size, f.Length)
 	}
-	dir, capacity, err := prepareCache(filepath.Join(cacheDir, "vod"), mi.HashInfoBytes().HexString(), size, freeBytes, time.Now())
+	root, id := filepath.Join(cacheDir, "vod"), mi.HashInfoBytes().HexString()
+	defer useMovie(root, id)() // until Stop: another movie's start must not delete it
+	dir, capacity, err := prepareCache(root, id, size, freeBytes, time.Now())
 	if errors.Is(err, errNoSpace) {
 		fail("no_space", err)
 		return

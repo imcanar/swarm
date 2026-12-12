@@ -23,8 +23,8 @@ private const val TAG = "canalpeer"
 
 /**
  * Send to TV, slid in over the right of [root] (a FrameLayout) as the settings panel is. While
- * open it looks for CanalPeer TVs (NSD, as they advertise) and DLNA TVs (an SSDP search every
- * 5 s), holding a multicast lock. A CanalPeer TV that took the channel, or a DLNA TV
+ * open it looks for Swarm and CanalPeer TVs (NSD, as they advertise) and DLNA TVs (an SSDP search every
+ * 5 s), holding a multicast lock. A Swarm TV that took the channel, or a DLNA TV
  * picked (the caller starts the send), goes to [onSent].
  * Main thread only.
  */
