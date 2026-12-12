@@ -29,16 +29,39 @@ var releaseURLs = []string{
 
 var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
 
-// versionCode orders "major.minor.patch" (minor and patch below 100); 0 if malformed.
-func versionCode(v string) int {
+// parseVersion reads "major.minor.patch"; ok is false for anything else.
+func parseVersion(v string) (n [3]int, ok bool) {
 	m := semver.FindStringSubmatch(v)
 	if m == nil {
-		return 0
+		return n, false
 	}
-	a, _ := strconv.Atoi(m[1])
-	b, _ := strconv.Atoi(m[2])
-	c, _ := strconv.Atoi(m[3])
-	return a*10000 + b*100 + c
+	for i := range n {
+		var err error
+		if n[i], err = strconv.Atoi(m[i+1]); err != nil {
+			return n, false
+		}
+	}
+	return n, true
+}
+
+// newerVersion reports whether a is a later version than b, part by part (so
+// 1.10.0 is after 1.9.0). A malformed a is never newer; a malformed b is older
+// than any well-formed a.
+func newerVersion(a, b string) bool {
+	x, ok := parseVersion(a)
+	if !ok {
+		return false
+	}
+	y, ok := parseVersion(b)
+	if !ok {
+		return true
+	}
+	for i := range x {
+		if x[i] != y[i] {
+			return x[i] > y[i]
+		}
+	}
+	return false
 }
 
 // updatePlatform is what desktop.json calls this build: the OS, plus the
@@ -56,15 +79,39 @@ func parseDesktopRelease(body []byte, platform string) (version, url string, ok 
 		LinuxX64              string `json:"linuxX64"`
 		LinuxArm64            string `json:"linuxArm64"`
 	}
-	if json.Unmarshal(body, &r) != nil || versionCode(r.Version) == 0 {
+	if json.Unmarshal(body, &r) != nil {
+		return "", "", false
+	}
+	if _, ok := parseVersion(r.Version); !ok {
 		return "", "", false
 	}
 	url = map[string]string{"windows": r.Windows, "darwin": r.Mac, "linux-x64": r.LinuxX64, "linux-arm64": r.LinuxArm64}[platform]
-	// https only; plain http only to this machine, for testing the update path.
-	if u, err := neturl.Parse(url); err != nil || u.Scheme != "https" && (u.Scheme != "http" || u.Hostname() != "127.0.0.1") {
+	if !releaseURLOK(url) {
 		return "", "", false
 	}
 	return r.Version, url, true
+}
+
+// releaseURLOK: https only; plain http only to this machine, for testing the update path.
+func releaseURLOK(url string) bool {
+	u, err := neturl.Parse(url)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1")
+}
+
+// manualDownload is what a viewer fetches by hand for version: on Windows the
+// installer-free exe ("windowsExe"), not the zip that self-updates take;
+// fallback otherwise.
+func manualDownload(bodies [][]byte, platform, version, fallback string) string {
+	if platform != "windows" {
+		return fallback
+	}
+	for _, b := range bodies {
+		var r struct{ Version, WindowsExe string }
+		if json.Unmarshal(b, &r) == nil && r.Version == version && r.WindowsExe != "" && releaseURLOK(r.WindowsExe) {
+			return r.WindowsExe
+		}
+	}
+	return fallback
 }
 
 // updateKey is the public half of the key that signs releases (base64; made
@@ -123,7 +170,7 @@ func pickRelease(bodies [][]byte, platform string) (version string, urls []strin
 		v, u, ok := parseDesktopRelease(b, platform)
 		switch {
 		case !ok:
-		case versionCode(v) > versionCode(version):
+		case newerVersion(v, version):
 			version, urls = v, []string{u}
 		case v == version:
 			urls = append(urls, u)
@@ -132,11 +179,18 @@ func pickRelease(bodies [][]byte, platform string) (version string, urls []strin
 	return version, urls, version != ""
 }
 
-// checkForUpdate returns a newer release for this OS, where to download it
-// and its signature, or ok=false (no network bothers nobody). reached says
-// whether any source answered at all, so a check by hand can tell "nothing
-// newer" from "no connection".
-func checkForUpdate(current string) (version string, urls []string, sig string, ok, reached bool) {
+// release is a newer version found by checkForUpdate.
+type release struct {
+	version string
+	urls    []string // the signed archive, from every source that has it
+	sig     string
+	manual  string // what the viewer downloads by hand when the app cannot update itself
+}
+
+// checkForUpdate returns a newer release for this OS, or ok=false (no network
+// bothers nobody). reached says whether any source answered at all, so a check
+// by hand can tell "nothing newer" from "no connection".
+func checkForUpdate(current string) (r release, ok, reached bool) {
 	c := route.HTTPClient(15 * time.Second) // through WARP when the viewer chose it
 	sources := releaseURLs
 	if v := os.Getenv("CANALPEER_RELEASE_URL"); v != "" { // for testing the update path
@@ -162,11 +216,11 @@ func checkForUpdate(current string) (version string, urls []string, sig string, 
 	}
 	wg.Wait()
 	platform := updatePlatform(runtime.GOOS, runtime.GOARCH)
-	version, urls, ok = pickRelease(bodies, platform)
-	if !ok || versionCode(version) <= versionCode(current) {
-		return "", nil, "", false, answered.Load()
+	version, urls, ok := pickRelease(bodies, platform)
+	if !ok || !newerVersion(version, current) {
+		return release{}, false, answered.Load()
 	}
-	return version, urls, releaseSig(bodies, platform, version), true, true
+	return release{version, urls, releaseSig(bodies, platform, version), manualDownload(bodies, platform, version, urls[0])}, true, true
 }
 
 func openInBrowser(url string) error {

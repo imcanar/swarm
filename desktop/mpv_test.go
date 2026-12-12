@@ -94,6 +94,29 @@ func TestGetReturnsData(t *testing.T) {
 	}
 }
 
+// A reply longer than any we read (a huge clipboard) is skipped, and the
+// connection goes on: losing it would leave mpv with nobody to drive it.
+func TestOverlongLineIsSkipped(t *testing.T) {
+	defer func(d time.Duration) { requestTimeout = d }(requestTimeout)
+	requestTimeout = 500 * time.Millisecond
+	f := newFakeMpv(t)
+	m, _ := dialMpv(f.path)
+	c := <-f.conn
+	go func() {
+		msg := f.next()
+		huge := strings.Repeat("x", 2*maxLine)
+		f.send(c, map[string]any{"request_id": msg["request_id"], "error": "success", "data": huge})
+		msg = f.next()
+		f.send(c, map[string]any{"request_id": msg["request_id"], "error": "success", "data": 1.0})
+	}()
+	if _, err := m.get("clipboard/text"); err == nil {
+		t.Fatal("an overlong reply was read")
+	}
+	if v, err := m.get("volume"); err != nil || v != 1.0 {
+		t.Fatalf("after it: %v %v", v, err)
+	}
+}
+
 func TestEventsDeliverClientMessages(t *testing.T) {
 	f := newFakeMpv(t)
 	m, _ := dialMpv(f.path)
@@ -162,6 +185,18 @@ func TestRealMpv(t *testing.T) {
 	}
 	if v, err := m.get("idle-active"); err != nil || v != true {
 		t.Fatalf("idle-active %v %v", v, err)
+	}
+	// What the mini player and keepAwake set (player.go).
+	for _, set := range [][2]any{{"ontop", "yes"}, {"geometry", miniGeometry}, {"geometry", "50%:50%"},
+		{"window-scale", 1.001}, {"ontop", "no"}, {"stop-screensaver", "always"}, {"stop-screensaver", "yes"}} {
+		if err := m.command("set", set[0], set[1]); err != nil {
+			t.Errorf("set %v %v: %v", set[0], set[1], err)
+		}
+	}
+	for _, prop := range []string{"current-window-scale", "window-maximized", "fullscreen"} {
+		if _, err := m.get(prop); err != nil {
+			t.Errorf("%s: %v", prop, err)
+		}
 	}
 	m.command("quit")
 	select {

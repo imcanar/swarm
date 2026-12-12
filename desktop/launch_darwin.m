@@ -26,11 +26,17 @@ static NSString *const bridge =
 @end
 
 @implementation CPLauncher
+// text is v when the page sent a string, else "": a number or null from the
+// page must not reach -UTF8String, which only strings answer.
+static NSString *text(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
+
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg {
+	if (![msg.body isKindOfClass:[NSDictionary class]]) return;
 	NSDictionary *body = msg.body;
-	char *reply = goLauncherMessage((char *)[body[@"fn"] UTF8String], (char *)[body[@"arg"] UTF8String]);
-	if ([body[@"fn"] isEqualToString:@"watch"] || [body[@"fn"] isEqualToString:@"setEngine"] ||
-	    [body[@"fn"] isEqualToString:@"lists"]) {
+	NSString *fn = text(body[@"fn"]);
+	char *reply = goLauncherMessage((char *)[fn UTF8String], (char *)[text(body[@"arg"]) UTF8String]);
+	if ([fn isEqualToString:@"watch"] || [fn isEqualToString:@"setEngine"] ||
+	    [fn isEqualToString:@"lists"]) {
 		NSData *json = [NSJSONSerialization dataWithJSONObject:@[[NSString stringWithUTF8String:reply]] options:0 error:nil];
 		NSString *arg = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
 		[self.web evaluateJavaScript:[NSString stringWithFormat:@"window._cpResolve(%@[0])", arg] completionHandler:nil];

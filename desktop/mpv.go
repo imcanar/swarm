@@ -78,7 +78,8 @@ func dialMpv(ipcPath string) (*mpv, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &mpv{conn: conn, wait: map[int]chan mpvReply{}, ev: make(chan mpvEvent, 64)}
+	// Room for a burst (a fast zap, keys held down): a full queue drops events.
+	m := &mpv{conn: conn, wait: map[int]chan mpvReply{}, ev: make(chan mpvEvent, 256)}
 	go m.read()
 	return m, nil
 }
@@ -101,11 +102,29 @@ func startMpv(ctx context.Context, bin string, args []string, ipcPath string) (*
 	}
 }
 
+// maxLine is the longest message read; a longer one is skipped whole.
+const maxLine = 1 << 20
+
 func (m *mpv) read() {
 	defer close(m.ev)
-	sc := bufio.NewScanner(m.conn)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
+	r := bufio.NewReaderSize(m.conn, maxLine)
+	for {
+		line, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			// A reply too long to be ours to read (a huge clipboard, asked by
+			// the paste key): skipped, so its request times out. Giving up on
+			// the connection instead would leave mpv running with nobody to drive it.
+			for err == bufio.ErrBufferFull {
+				_, err = r.ReadSlice('\n')
+			}
+			if err != nil {
+				break
+			}
+			continue
+		}
+		if err != nil {
+			break
+		}
 		var msg struct {
 			RequestID *int     `json:"request_id"`
 			Error     string   `json:"error"`
@@ -115,7 +134,7 @@ func (m *mpv) read() {
 			Args      []string `json:"args"`
 			Reason    string   `json:"reason"`
 		}
-		if json.Unmarshal(sc.Bytes(), &msg) != nil {
+		if json.Unmarshal(line, &msg) != nil {
 			continue
 		}
 		if msg.Event != "" {
@@ -143,6 +162,8 @@ func (m *mpv) read() {
 	m.mu.Unlock()
 }
 
+var requestTimeout = 5 * time.Second // a var: tests wait less
+
 func (m *mpv) request(args ...any) (any, error) {
 	m.mu.Lock()
 	m.nextID++
@@ -150,8 +171,16 @@ func (m *mpv) request(args ...any) (any, error) {
 	ch := make(chan mpvReply, 1)
 	m.wait[id] = ch
 	m.mu.Unlock()
+	forget := func() {
+		m.mu.Lock()
+		delete(m.wait, id)
+		m.mu.Unlock()
+	}
 	b, _ := json.Marshal(map[string]any{"command": args, "request_id": id})
+	// An mpv that stopped reading (hung) must not hang the player in Write.
+	m.conn.SetWriteDeadline(time.Now().Add(requestTimeout))
 	if _, err := m.conn.Write(append(b, '\n')); err != nil {
+		forget()
 		return nil, err
 	}
 	select {
@@ -163,7 +192,8 @@ func (m *mpv) request(args ...any) (any, error) {
 			return nil, fmt.Errorf("mpv %v: %s", args[0], r.Error)
 		}
 		return r.Data, nil
-	case <-time.After(5 * time.Second):
+	case <-time.After(requestTimeout):
+		forget() // a late reply finds nobody waiting
 		return nil, fmt.Errorf("mpv %v: timeout", args[0])
 	}
 }

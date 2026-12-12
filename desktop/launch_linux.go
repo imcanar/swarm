@@ -153,14 +153,18 @@ var destroyCallback = purego.NewCallback(func(widget, data uintptr) uintptr {
 })
 
 var messageCallback = purego.NewCallback(func(manager, result, data uintptr) uintptr {
-	var msg struct{ Fn, Arg string }
+	var msg struct {
+		Fn  string
+		Arg any // a string; anything else reads as "", and a question still gets its answer
+	}
 	if json.Unmarshal([]byte(gtk.jsValueString(gtk.resultValue(result))), &msg) != nil {
 		return 0
 	}
+	arg, _ := msg.Arg.(string)
 	h := linuxLauncher.h
 	switch msg.Fn {
 	case "watch":
-		reply, _ := json.Marshal(h.watch(msg.Arg))
+		reply, _ := json.Marshal(h.watch(arg))
 		gtk.webViewRunJS(linuxLauncher.view, "window._cpResolve("+string(reply)+")", 0, 0, 0)
 	case "download":
 		h.download()
@@ -169,16 +173,16 @@ var messageCallback = purego.NewCallback(func(manager, result, data uintptr) uin
 	case "source":
 		h.source()
 	case "forget":
-		h.forget(msg.Arg)
+		h.forget(arg)
 	case "setVpn":
-		h.setVpn(msg.Arg)
+		h.setVpn(arg)
 	case "setEngine":
-		reply, _ := json.Marshal(h.setEngine(msg.Arg))
+		reply, _ := json.Marshal(h.setEngine(arg))
 		gtk.webViewRunJS(linuxLauncher.view, "window._cpResolve("+string(reply)+")", 0, 0, 0)
 	case "setting":
-		h.setting(msg.Arg)
+		h.setting(arg)
 	case "lists":
-		reply, _ := json.Marshal(h.lists(msg.Arg))
+		reply, _ := json.Marshal(h.lists(arg))
 		gtk.webViewRunJS(linuxLauncher.view, "window._cpResolve("+string(reply)+")", 0, 0, 0)
 	}
 	return 0

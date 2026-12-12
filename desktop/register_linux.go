@@ -62,8 +62,7 @@ func ensureRegistered(exe, dataDir string) {
 		if !asked {
 			return // no way to ask here: leave the other app, ask next time
 		}
-		s.HandleLinks = &yes
-		saveSettings(dataDir, s)
+		updateSettings(dataDir, func(s *settings) { s.HandleLinks = &yes })
 		if !yes {
 			return
 		}

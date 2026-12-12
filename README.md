@@ -88,7 +88,7 @@ Every platform ships together, with one version, on the
   <tr>
     <td valign="top">
       <h3>🖼 Picture in Picture</h3>
-      On iPhone, leave the app and the channel keeps playing in a floating window.
+      On iPhone, leave the app and the channel keeps playing in a floating window. On the desktop, <code>p</code> shrinks the player to a corner, on top of every window.
     </td>
     <td valign="top">
       <h3>📺 Made for the TV</h3>

@@ -31,13 +31,14 @@ func TestUpdateCheck(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			release := make(chan struct{})
+			gate := make(chan struct{})
 			up := &appUpdate{}
 			u := &updateCheck{
 				version: "1.0.0", data: t.TempDir(), canUpdate: c.canUpdate, up: up,
-				check: func(string) (string, []string, string, bool, bool) {
-					<-release
-					return c.found.version, []string{"https://example.com/s.zip"}, "sig", c.found.ok, c.found.reached
+				check: func(string) (release, bool, bool) {
+					<-gate
+					r := release{c.found.version, []string{"https://example.com/s.zip"}, "sig", "https://example.com/s.exe"}
+					return r, c.found.ok, c.found.reached
 				},
 				prepare: func(v string, _ []string, _ string) (*staged, error) {
 					if c.prepErr != nil {
@@ -64,7 +65,7 @@ func TestUpdateCheck(t *testing.T) {
 			if u.start() {
 				t.Fatal("a second check started while the first runs")
 			}
-			close(release)
+			close(gate)
 			var r updateResult
 			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 				if r = get(`{"update":"poll"}`); r.State != "busy" {
@@ -74,8 +75,8 @@ func TestUpdateCheck(t *testing.T) {
 			if r != c.want {
 				t.Errorf("result = %+v, want %+v", r, c.want)
 			}
-			if _, url := up.banner(); (url != "") != c.offer {
-				t.Errorf("download offered = %v", url != "")
+			if _, url := up.banner(); (url != "") != c.offer || c.offer && url != "https://example.com/s.exe" {
+				t.Errorf("download offered = %q", url)
 			}
 			if (up.staged() != nil) != c.staged {
 				t.Errorf("staged = %v", up.staged() != nil)

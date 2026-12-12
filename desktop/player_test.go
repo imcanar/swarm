@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -121,6 +124,7 @@ func newRig(t *testing.T) *rig {
 	r.dir = t.TempDir()
 	r.p.settingsDir, r.p.vpn = r.dir, "auto"
 	r.p.setVpn = func(m string) { r.vpns = append(r.vpns, m) }
+	r.p.stopSession = func(_ string, s session) { s.Stop() } // counted at once
 	go func() { r.p.run(context.Background()); close(r.done) }()
 	r.p.play(link)
 	return r
@@ -140,6 +144,7 @@ func (r *rig) key(k string) {
 func (r *rig) playing() {
 	r.sess.set("playing", 3000)
 	r.tick()
+	r.event(mpvEvent{Name: "start-file"})
 	r.event(mpvEvent{Name: "playback-restart"})
 }
 
@@ -321,6 +326,7 @@ func TestEndOfFileReopens(t *testing.T) {
 	if lines := readLog(t, r.log); len(lines) != 0 {
 		t.Fatalf("logged before recovery: %q", lines) // the cut is logged when playback restarts
 	}
+	r.event(mpvEvent{Name: "start-file"})
 	r.event(mpvEvent{Name: "playback-restart"})
 	if lines := readLog(t, r.log); len(lines) != 1 || !strings.Contains(lines[0], `"reason":"error"`) {
 		t.Fatalf("log %q", lines)
@@ -520,5 +526,324 @@ func TestPlayerResendsVpnOnRequest(t *testing.T) {
 	r.key("vpn-state")
 	if n := r.ctl.count("script-message", "canalpeer-vpn"); n != before+1 {
 		t.Fatalf("told the mode %d times after the request, want %d", n, before+1)
+	}
+}
+
+// has says whether a command with exactly args was sent.
+func (f *fakeCtl) has(args ...any) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.cmds {
+		if slices.EqualFunc(c, args, func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// blockingSession's Stop waits for release, as a swarm closing its peers does.
+type blockingSession struct {
+	fakeSession
+	release chan struct{}
+}
+
+func (s *blockingSession) Stop() { <-s.release; s.fakeSession.Stop() }
+
+// A slow Stop must not freeze the player: keys and the new channel go on.
+func TestStopRunsInTheBackground(t *testing.T) {
+	r := newRig(t)
+	r.tick() // the rig's own link first
+	slow := &blockingSession{release: make(chan struct{})}
+	r.p.stopSession = stopLater
+	r.sess = &slow.fakeSession
+	r.p.start = func(string) (session, error) { return slow, nil }
+	r.p.play("acestream://0000000000000000000000000000000000000001")
+	r.tick()
+	next := &fakeSession{}
+	r.p.start = func(string) (session, error) { return next, nil }
+	r.p.play("acestream://0000000000000000000000000000000000000002")
+	r.tick() // returns although the old session has not stopped yet
+	r.key("info")
+	if slow.stopped != 0 {
+		t.Fatal("stopped before release")
+	}
+	close(slow.release)
+	waitStopped("0000000000000000000000000000000000000001", 2*time.Second)
+	if slow.stopped != 1 {
+		t.Fatalf("stopped %d times", slow.stopped)
+	}
+}
+
+// The same channel again waits for its last session: a movie's folder is one
+// session's at a time.
+func TestWaitStoppedWaitsForTheSameChannel(t *testing.T) {
+	s := &blockingSession{release: make(chan struct{})}
+	stopLater("x", s)
+	go func() { time.Sleep(50 * time.Millisecond); close(s.release) }()
+	waitStopped("x", 2*time.Second)
+	if s.stopped != 1 {
+		t.Fatal("returned before the session stopped")
+	}
+	waitStopped("x", time.Second) // nothing pending: at once
+}
+
+func TestPlayNeverBlocks(t *testing.T) {
+	p := newPlayer(newFakeCtl(), nil, "")
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 50; i++ { // nobody runs the player
+			p.play(fmt.Sprintf("acestream://%040d", i))
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("play blocked")
+	}
+	var last string
+	for len(p.links) > 0 {
+		last = <-p.links
+	}
+	if last != fmt.Sprintf("acestream://%040d", 49) {
+		t.Fatalf("the newest link was lost: %q", last)
+	}
+}
+
+// --keep-open: a live stream that ends only says eof-reached, and pauses on
+// the last frame. It must reopen, not sit there as "Paused".
+func TestLiveEndReopens(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.setProp("time-pos", 20.0)
+	r.prop("eof-reached", true)
+	if len(r.sess.jumps) != 1 || r.ctl.count("loadfile") != 2 || r.ctl.count("quit") != 0 {
+		t.Fatalf("jumps %v cmds %v", r.sess.jumps, r.ctl.cmds)
+	}
+	if r.ctl.count("set", "pause") != 2 {
+		t.Fatalf("left paused: %v", r.ctl.cmds)
+	}
+}
+
+// What mpv says about the file before ours, until ours starts, is ignored.
+func TestEventsOfThePreviousFileAreIgnored(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.key("forward") // reopens
+	r.prop("eof-reached", true)
+	r.event(mpvEvent{Name: "end-file", Reason: "eof"})
+	if len(r.sess.jumps) != 1 || r.ctl.count("loadfile") != 2 {
+		t.Fatalf("the old file's end reopened again: jumps %v", r.sess.jumps)
+	}
+	r.event(mpvEvent{Name: "start-file"})
+	r.prop("eof-reached", true) // now it is ours
+	if len(r.sess.jumps) != 2 {
+		t.Fatalf("jumps %v", r.sess.jumps)
+	}
+}
+
+// A lost start-file must not leave the player deaf to mpv.
+func TestLostStartFileStopsBeingWaitedFor(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.key("forward")
+	r.clk.add(openWaitMs + 1)
+	r.tick()
+	r.prop("eof-reached", true)
+	if len(r.sess.jumps) != 2 {
+		t.Fatalf("jumps %v", r.sess.jumps)
+	}
+}
+
+// A core whose stream keeps failing is reloaded once a second, not in a loop.
+func TestBreaksAreSpaced(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.event(mpvEvent{Name: "end-file", Reason: "error"})
+	r.event(mpvEvent{Name: "start-file"})
+	r.event(mpvEvent{Name: "end-file", Reason: "error"})
+	if n := r.ctl.count("loadfile"); n != 2 {
+		t.Fatalf("loadfile %d: the second break reloaded at once", n)
+	}
+	r.clk.add(recoverMs)
+	r.tick()
+	if n := r.ctl.count("loadfile"); n != 3 {
+		t.Fatalf("loadfile %d: the second break was never reloaded", n)
+	}
+}
+
+func TestMovieBreakBeforeItsEndResumes(t *testing.T) {
+	r := newRig(t)
+	r.sess.movie()
+	r.playing()
+	r.setProp("duration", 5400.0)
+	r.setProp("time-pos", 600.0)
+	r.prop("eof-reached", true)
+	if r.ctl.count("quit") != 0 || !r.ctl.has("loadfile", r.sess.URL(), "replace", -1, "start=600.000") {
+		t.Fatalf("a movie cut short went back or restarted: %v", r.ctl.cmds)
+	}
+	r.setProp("time-pos", 5395.0)
+	r.event(mpvEvent{Name: "start-file"})
+	r.clk.add(recoverMs)
+	r.prop("eof-reached", true)
+	if r.ctl.count("quit", mpvBackCode) != 1 {
+		t.Fatalf("the end of the movie did not go back: %v", r.ctl.cmds)
+	}
+}
+
+func TestScreenStaysOnWhilePlaying(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	if !r.ctl.has("set", "stop-screensaver", "always") {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+	r.setProp("pause", true)
+	r.tick()
+	if !r.ctl.has("set", "stop-screensaver", "yes") {
+		t.Fatalf("paused, the screen may sleep: %v", r.ctl.cmds)
+	}
+}
+
+func TestMiniPlayerAndBack(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.setProp("ontop", false)
+	r.setProp("current-window-scale", 0.8)
+	r.setProp("window-scale", 1.0)
+	r.setProp("geometry", "")
+	r.key("mini")
+	for _, c := range [][]any{{"set", "geometry", miniGeometry}, {"set", "ontop", "yes"}, {"script-message", "canalpeer-mini", "yes"}} {
+		if !r.ctl.has(c...) {
+			t.Fatalf("no %v in %v", c, r.ctl.cmds)
+		}
+	}
+	if r.ctl.lastText() != txtMiniOn.String() {
+		t.Fatalf("text %q", r.ctl.lastText())
+	}
+	r.key("esc") // leaves the mini player, not the channel
+	if r.ctl.count("quit") != 0 {
+		t.Fatal("Esc in the mini player quit")
+	}
+	for _, c := range [][]any{{"set", "ontop", "no"}, {"set", "geometry", "50%:50%"}, {"set", "window-scale", 0.8}, {"script-message", "canalpeer-mini", "no"}} {
+		if !r.ctl.has(c...) {
+			t.Fatalf("no %v in %v", c, r.ctl.cmds)
+		}
+	}
+	// The option already holds the scale: a hair more, or mpv would not resize.
+	r.setProp("window-scale", 0.8)
+	r.key("mini")
+	r.key("mini")
+	if !r.ctl.has("set", "window-scale", 0.8+1e-3) {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+}
+
+// From full screen: out of it first, the size once that is done; back, full
+// screen again.
+func TestMiniPlayerFromFullscreen(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.setProp("fullscreen", true)
+	r.key("mini")
+	if !r.ctl.has("set", "fullscreen", "no") || r.ctl.count("set", "geometry") != 0 {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+	r.setProp("fullscreen", false)
+	r.clk.add(miniAfterMs)
+	r.tick()
+	if !r.ctl.has("set", "geometry", miniGeometry) {
+		t.Fatalf("never shrank: %v", r.ctl.cmds)
+	}
+	r.key("fullscreen") // f or a double click: the mini player ends in full screen
+	if !r.ctl.has("set", "fullscreen", "yes") || r.ctl.count("cycle", "fullscreen") != 0 || r.p.mini.on {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+}
+
+type fakeTV struct {
+	names       []string
+	sent, stops []string
+	err         error
+}
+
+func (f *fakeTV) TVs() []string { return f.names }
+func (f *fakeTV) Send(name, id string) error {
+	f.sent = append(f.sent, name+" "+id)
+	return f.err
+}
+func (f *fakeTV) Stop(name string) error { f.stops = append(f.stops, name); return nil }
+
+// The feature is hidden without a sender: the key does nothing.
+func TestNoTVSenderNoTV(t *testing.T) {
+	r := newRig(t)
+	r.playing()
+	r.key("tv")
+	if r.ctl.count("script-message", "canalpeer-tvs") != 0 || r.sess.stopped != 0 {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+}
+
+// One TV: straight there. This window stops the channel and says where it
+// went; "t" again brings it back.
+func TestSendToTheOnlyTVAndBack(t *testing.T) {
+	r := newRig(t)
+	tv := &fakeTV{names: []string{"Living room"}}
+	r.p.tv = tv
+	r.playing()
+	if !r.ctl.has("script-message", "canalpeer-tvs", `{"on":"","tvs":["Living room"]}`) {
+		t.Fatalf("the controls were not told the TVs: %v", r.ctl.cmds)
+	}
+	r.key("tv")
+	id := "f16d68fa5ff64f3894a45062ca28e4e66f142c6a"
+	if len(tv.sent) != 1 || tv.sent[0] != "Living room "+id || r.sess.stopped != 1 {
+		t.Fatalf("sent %v, stopped %d", tv.sent, r.sess.stopped)
+	}
+	r.tick()
+	if want := fmt.Sprintf(txtOnTV.String(), "Living room"); r.ctl.lastText() != want {
+		t.Fatalf("text %q", r.ctl.lastText())
+	}
+	if !r.ctl.has("script-message", "canalpeer-tvs", `{"on":"Living room","tvs":["Living room"]}`) {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+	r.p.play("acestream://0000000000000000000000000000000000000002") // zapping goes to the TV
+	r.tick()
+	if len(tv.sent) != 2 || !strings.HasSuffix(tv.sent[1], "0000000000000000000000000000000000000002") || r.ctl.count("loadfile") != 1 {
+		t.Fatalf("sent %v", tv.sent)
+	}
+	r.sess = &fakeSession{}
+	r.key("tv")
+	if len(tv.stops) != 1 || r.p.s == nil || r.p.id != "0000000000000000000000000000000000000002" {
+		t.Fatalf("stops %v, session %v", tv.stops, r.p.s)
+	}
+}
+
+func TestSeveralTVsAskWhich(t *testing.T) {
+	r := newRig(t)
+	tv := &fakeTV{names: []string{"Living room", "Bedroom"}}
+	r.p.tv = tv
+	r.playing()
+	r.key("tv")
+	if r.ctl.count("script-message", "canalpeer-tv-choose") != 1 || len(tv.sent) != 0 {
+		t.Fatalf("cmds %v sent %v", r.ctl.cmds, tv.sent)
+	}
+	r.key("tv Bedroom")
+	if len(tv.sent) != 1 || !strings.HasPrefix(tv.sent[0], "Bedroom ") {
+		t.Fatalf("sent %v", tv.sent)
+	}
+	r.key("tv Kitchen") // gone since: nothing
+	if len(tv.sent) != 1 {
+		t.Fatalf("sent %v", tv.sent)
+	}
+}
+
+// A TV that does not answer leaves the channel playing here.
+func TestTVFailureKeepsPlaying(t *testing.T) {
+	r := newRig(t)
+	tv := &fakeTV{names: []string{"Living room"}, err: errors.New("refused")}
+	r.p.tv = tv
+	r.playing()
+	r.key("tv")
+	if r.sess.stopped != 0 || r.p.onTV != "" || r.ctl.lastText() != fmt.Sprintf(txtTVFailed.String(), "Living room") {
+		t.Fatalf("stopped %d, on %q, text %q", r.sess.stopped, r.p.onTV, r.ctl.lastText())
 	}
 }

@@ -7,9 +7,11 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -89,7 +91,7 @@ func TestApplyWindowsUpdateKeepsTheRunningExeAside(t *testing.T) {
 	os.WriteFile(filepath.Join(staged, "Swarm.exe"), []byte("new"), 0o755)
 	os.MkdirAll(filepath.Join(staged, "mpv"), 0o755)
 	os.WriteFile(filepath.Join(staged, "mpv", "mpv.exe"), []byte("mpv2"), 0o755)
-	if err := applyExeUpdate(staged, filepath.Join(install, "Swarm.exe"), "windows"); err != nil {
+	if _, err := applyExeUpdate(staged, filepath.Join(install, "Swarm.exe"), "windows"); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, filepath.Join(install, "Swarm.exe")) != "new" ||
@@ -97,7 +99,7 @@ func TestApplyWindowsUpdateKeepsTheRunningExeAside(t *testing.T) {
 		read(t, filepath.Join(install, "mpv", "mpv.exe")) != "mpv2" {
 		t.Fatal("not applied")
 	}
-	cleanupOldExe(filepath.Join(install, "Swarm.exe"))
+	cleanupAfterUpdate(filepath.Join(install, "Swarm.exe"), "windows")
 	if _, err := os.Stat(filepath.Join(install, "Swarm.exe.old")); !os.IsNotExist(err) {
 		t.Fatal(".old left behind")
 	}
@@ -114,11 +116,205 @@ func TestApplyMacUpdateSwapsTheBundle(t *testing.T) {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(body), 0o755)
 	}
-	if err := applyMacUpdate(staged, installed, filepath.Join(dir, "trash")); err != nil {
+	undo, done, err := applyMacUpdate(staged, installed)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if read(t, filepath.Join(installed, "Contents", "MacOS", "swarm")) != "new" {
 		t.Fatal("not swapped")
+	}
+	if err := undo(); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, filepath.Join(installed, "Contents", "MacOS", "swarm")) != "old" {
+		t.Fatal("undo did not bring the old bundle back")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Applications", macNext)); !os.IsNotExist(err) {
+		t.Fatal("undo left the new bundle behind")
+	}
+	if done == nil {
+		t.Fatal("no done")
+	}
+}
+
+// Swapped and kept: done drops the old bundle, and the folder holds only the app.
+func TestApplyMacUpdateDoneLeavesOnlyTheApp(t *testing.T) {
+	dir := t.TempDir()
+	apps := filepath.Join(dir, "Applications")
+	installed, staged := filepath.Join(apps, "Swarm.app"), filepath.Join(dir, "staged", "Swarm.app")
+	for p, body := range map[string]string{
+		filepath.Join(installed, "Contents", "MacOS", "swarm"): "old",
+		filepath.Join(staged, "Contents", "MacOS", "swarm"):    "new",
+	} {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o755)
+	}
+	os.MkdirAll(filepath.Join(staged, "Contents", "Frameworks"), 0o755)
+	os.Symlink("../MacOS/swarm", filepath.Join(staged, "Contents", "Frameworks", "link"))
+	_, done, err := applyMacUpdate(staged, installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	entries, _ := os.ReadDir(apps)
+	if len(entries) != 1 || entries[0].Name() != "Swarm.app" {
+		t.Fatalf("left %v", entries)
+	}
+	if target, _ := os.Readlink(filepath.Join(installed, "Contents", "Frameworks", "link")); target != "../MacOS/swarm" {
+		t.Fatalf("symlink became %q", target)
+	}
+}
+
+// Staging on another volume than the app: the bundle is copied, symlinks and modes kept.
+func TestCopyTreeKeepsSymlinksAndModes(t *testing.T) {
+	src, dst := filepath.Join(t.TempDir(), "a.app"), filepath.Join(t.TempDir(), "b.app")
+	os.MkdirAll(filepath.Join(src, "Contents", "MacOS"), 0o755)
+	os.WriteFile(filepath.Join(src, "Contents", "MacOS", "swarm"), []byte("bin"), 0o755)
+	os.Symlink("MacOS/swarm", filepath.Join(src, "Contents", "link"))
+	if err := copyTree(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(filepath.Join(dst, "Contents", "MacOS", "swarm"))
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o100 == 0 {
+		t.Fatalf("binary: %v %v", info, err)
+	}
+	if target, _ := os.Readlink(filepath.Join(dst, "Contents", "link")); target != "MacOS/swarm" {
+		t.Fatalf("symlink became %q", target)
+	}
+}
+
+// A new version that does not start, or says it is another version, is undone
+// and remembered; one that runs stays, and the old exe waits for the next start.
+func TestApplyUpdateUndoesAVersionThatDoesNotRun(t *testing.T) {
+	old := runSelfTest
+	t.Cleanup(func() { runSelfTest = old })
+	for name, c := range map[string]struct {
+		test   error
+		want   string
+		failed bool
+	}{
+		"runs":           {nil, "new", false},
+		"does not start": {errors.New("killed"), "old", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, install, next := t.TempDir(), t.TempDir(), t.TempDir()
+			exe := filepath.Join(install, "swarm")
+			os.WriteFile(exe, []byte("old"), 0o755)
+			os.WriteFile(filepath.Join(next, "swarm"), []byte("new"), 0o755)
+			var tested string
+			runSelfTest = func(path, version string) error {
+				tested = path + " " + version
+				return c.test
+			}
+			err := applyUpdate(&staged{"1.2.3", next}, exe, data, "linux")
+			if (err != nil) != c.failed || tested != exe+" 1.2.3" {
+				t.Fatalf("err %v, tested %q", err, tested)
+			}
+			if got := read(t, exe); got != c.want {
+				t.Fatalf("installed %q", got)
+			}
+			if applyFailed(data, "1.2.3") != c.failed {
+				t.Fatal("failure not remembered")
+			}
+			if _, err := os.Stat(filepath.Join(data, "updated-to")); os.IsNotExist(err) != c.failed {
+				t.Fatal("updated-to wrong")
+			}
+		})
+	}
+}
+
+func TestApplyMacUpdateUndoesAVersionThatDoesNotRun(t *testing.T) {
+	old := runSelfTest
+	t.Cleanup(func() { runSelfTest = old })
+	runSelfTest = func(path, version string) error {
+		if filepath.Base(path) != "swarm" || read(t, path) != "new" {
+			t.Errorf("tested %s", path)
+		}
+		return errors.New("says 1.2.2")
+	}
+	dir, data := t.TempDir(), t.TempDir()
+	installed, next := filepath.Join(dir, "Applications", "Swarm.app"), filepath.Join(dir, "staged", "Swarm.app")
+	for p, body := range map[string]string{
+		filepath.Join(installed, "Contents", "MacOS", "swarm"): "old",
+		filepath.Join(next, "Contents", "MacOS", "swarm"):      "new",
+	} {
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(body), 0o755)
+	}
+	if applyUpdate(&staged{"1.2.3", next}, installed, data, "darwin") == nil {
+		t.Fatal("kept a version that does not run")
+	}
+	if read(t, filepath.Join(installed, "Contents", "MacOS", "swarm")) != "old" || !applyFailed(data, "1.2.3") {
+		t.Fatal("not undone")
+	}
+	entries, _ := os.ReadDir(filepath.Join(dir, "Applications"))
+	if len(entries) != 1 {
+		t.Fatalf("left %v", entries)
+	}
+}
+
+func TestSelfTest(t *testing.T) {
+	if selfTest([]string{"swarm"}, "1.2.3") || selfTest([]string{"swarm", "acestream://x"}, "1.2.3") ||
+		selfTest([]string{"swarm", selfTestArg, "x"}, "1.2.3") {
+		t.Fatal("answered without being asked")
+	}
+	if checkSelfTest([]byte("1.2.3\n"), "1.2.3") != nil || checkSelfTest([]byte("noise\n1.2.3\r\n"), "1.2.3") != nil {
+		t.Fatal("refused the right version")
+	}
+	for _, out := range []string{"", "1.2.2\n", "1.2.3 extra"} {
+		if checkSelfTest([]byte(out), "1.2.3") == nil {
+			t.Errorf("accepted %q", out)
+		}
+	}
+}
+
+// The test binary answers selfTestArg as version 9.9.9 (TestMain).
+const testBinaryVersion = "9.9.9"
+
+func TestMain(m *testing.M) {
+	if selfTest(os.Args, testBinaryVersion) {
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+// The real thing: this test binary stands in for the new version.
+func TestRunSelfTestRunsTheBinary(t *testing.T) {
+	exe, _ := os.Executable()
+	if err := runSelfTest(exe, testBinaryVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSelfTest(exe, "1.2.3"); err == nil {
+		t.Fatal("another version passed")
+	}
+	if err := runSelfTest(filepath.Join(t.TempDir(), "missing"), "1.2.3"); err == nil {
+		t.Fatal("a missing binary passed")
+	}
+}
+
+func TestPrepareUpdateLeavesNothingWhenItFails(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "next")
+	if _, err := prepareUpdate("1.2.3", []string{"http://127.0.0.1:1/x.zip"}, "", dir, "linux"); err == nil {
+		t.Fatal("prepared from nowhere")
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("left the download folder")
+	}
+	if _, err := prepareUpdate("1.2.3", nil, "", dir, "linux"); err == nil {
+		t.Fatal("prepared without a source")
+	}
+}
+
+func TestSaveLimited(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f")
+	if err := saveLimited(strings.NewReader("12345"), path, 5); err != nil || read(t, path) != "12345" {
+		t.Fatalf("at the limit: %v", err)
+	}
+	if err := saveLimited(strings.NewReader("123456"), path, 5); err == nil {
+		t.Fatal("took more than the limit")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("left a partial file")
 	}
 }
 
@@ -197,13 +393,13 @@ func TestApplyLinuxUpdateReplacesTheBinary(t *testing.T) {
 	install, staged := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(install, "swarm"), []byte("old"), 0o755)
 	os.WriteFile(filepath.Join(staged, "swarm"), []byte("new"), 0o755)
-	if err := applyExeUpdate(staged, filepath.Join(install, "swarm"), "linux"); err != nil {
+	if _, err := applyExeUpdate(staged, filepath.Join(install, "swarm"), "linux"); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, filepath.Join(install, "swarm")) != "new" {
 		t.Fatal("not applied")
 	}
-	cleanupOldExe(filepath.Join(install, "swarm"))
+	cleanupAfterUpdate(filepath.Join(install, "swarm"), "linux")
 	if _, err := os.Stat(filepath.Join(install, "swarm.old")); !os.IsNotExist(err) {
 		t.Fatal(".old left behind")
 	}
@@ -216,7 +412,7 @@ func TestApplyWindowsUpdateToAnExeWithItsDownloadName(t *testing.T) {
 	exe := filepath.Join(install, "Swarm-1.6.1-windows-x64.exe")
 	os.WriteFile(exe, []byte("old"), 0o755)
 	os.WriteFile(filepath.Join(staged, "Swarm.exe"), []byte("new"), 0o755)
-	if err := applyExeUpdate(staged, exe, "windows"); err != nil {
+	if _, err := applyExeUpdate(staged, exe, "windows"); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, exe) != "new" || read(t, exe+".old") != "old" {

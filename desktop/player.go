@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"canalpeer.com/core/mobile"
@@ -35,10 +38,100 @@ var (
 	txtUpload       = " · ↑ %.1f Mbps"
 )
 
+// Texts newer than lang.go's list (useLanguage): each carries its Spanish and
+// picks it when shown, as uiLang is set once at start.
+var (
+	txtMiniOn   = l10n{"Mini player · press P to restore", "Minirreproductor · pulsa P para volver"}
+	txtOnTV     = l10n{"Playing on %s · press T to bring it back", "Reproduciendo en %s · pulsa T para traerlo de vuelta"}
+	txtTVFailed = l10n{"%s did not answer.", "%s no ha respondido."}
+)
+
+type l10n struct{ en, es string }
+
+func (t l10n) String() string {
+	if uiLang == "es" {
+		return t.es
+	}
+	return t.en
+}
+
 const (
 	seekStepMs = 5000
 	liveMs     = 13_000 // the core never jumps nearer than ~12 s to the edge
+	// recoverMs spaces the reloads after mpv loses the stream: a core whose
+	// server is gone would otherwise answer every loadfile with another error.
+	recoverMs = 1000
+	// openWaitMs: a start-file lost with a full event queue must not leave the
+	// player ignoring mpv for good.
+	openWaitMs = 5000
+	// movieTailSec: a movie that stops this near its end has ended; earlier,
+	// the stream broke.
+	movieTailSec = 10
+	// miniGeometry is the mini player: 30% of the screen's width, in the
+	// bottom right corner, clear of the taskbar or the Dock.
+	miniGeometry = "30%-32-72"
+	// miniAfterMs: macOS animates out of full screen, and a size set meanwhile is lost.
+	miniAfterMs = 1000
 )
+
+// tvSender sends the channel playing to a TV on the network. nil hides the
+// feature. TVs is asked every second, so it must answer from what discovery
+// already found, without waiting on the network.
+type tvSender interface {
+	TVs() []string              // the names of the TVs found, in the order to show them
+	Send(name, id string) error // play content id on the TV called name
+	Stop(name string) error     // the TV called name stops playing
+}
+
+// stopping holds the sessions being stopped in the background, by channel:
+// closing a swarm takes a moment, and the player must keep answering meanwhile.
+var stopping = struct {
+	sync.Mutex
+	m map[string]chan struct{}
+}{m: map[string]chan struct{}{}}
+
+// stopLater stops s off the player's goroutine (the iPhone's do too).
+func stopLater(id string, s session) {
+	done := make(chan struct{})
+	stopping.Lock()
+	stopping.m[id] = done
+	stopping.Unlock()
+	go func() {
+		s.Stop()
+		stopping.Lock()
+		if stopping.m[id] == done {
+			delete(stopping.m, id)
+		}
+		stopping.Unlock()
+		close(done)
+	}()
+}
+
+// waitStopped returns once the last session of id has stopped, or after max:
+// a movie's folder must be one session's at a time.
+func waitStopped(id string, max time.Duration) {
+	stopping.Lock()
+	ch := stopping.m[id]
+	stopping.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case <-ch:
+	case <-time.After(max):
+	}
+}
+
+// miniState is the window as it was before the mini player shrank it.
+type miniState struct {
+	on         bool
+	pendingAt  int64 // when to shrink, once out of full screen; 0 when not waiting
+	fullscreen bool
+	ontop      any
+	maximized  any
+	scale      float64
+	geometry   string
+}
 
 // offer is a newer release, announced on screen; "u" opens its download.
 type offer struct{ text, url, version string }
@@ -64,16 +157,18 @@ type mpvCtl interface {
 // player ties the core session to mpv. Everything runs on run's goroutine;
 // play may be called from anywhere.
 type player struct {
-	m       mpvCtl
-	start   func(id string) (session, error)
-	logPath string
-	version string
-	now     func() int64
-	ticks   <-chan time.Time
-	links   chan string
-	update  func() // the "u" key; nil when there is nothing newer
-	offers  chan offer
-	offer   *offer // shown once, when playback first starts
+	m     mpvCtl
+	start func(id string) (session, error)
+	// stopSession ends a session that is no longer shown; stopLater unless a test says otherwise.
+	stopSession func(id string, s session)
+	logPath     string
+	version     string
+	now         func() int64
+	ticks       <-chan time.Time
+	links       chan string
+	update      func() // the "u" key; nil when there is nothing newer
+	offers      chan offer
+	offer       *offer // shown once, when playback first starts
 
 	s              session
 	st             *mobile.Status
@@ -86,6 +181,17 @@ type player struct {
 	cuts           *cutTracker
 	lastReopen     int64
 	failed         string // text of a failure shown instead of the stream
+	opening        bool   // a loadfile was sent and mpv has not started that file yet
+	openedAt       int64  // when
+	recoverAt      int64  // the earliest the stream is reloaded again after a break
+	mustRecover    bool   // a break came too soon after the last reload: the tick reloads
+	saver          string // what stop-screensaver was last set to
+
+	mini miniState // the floating mini player ("p")
+
+	tv      tvSender // nil: no TVs, the button stays hidden
+	onTV    string   // the TV playing the channel, "" when this window plays it
+	tvShown string   // what the controls were last told about TVs
 
 	vpn         string            // the WARP mode chosen: "auto", "on" or "off"
 	setVpn      func(mode string) // hands a new mode to the core
@@ -99,14 +205,28 @@ type player struct {
 }
 
 func newPlayer(m mpvCtl, start func(string) (session, error), logPath string) *player {
-	p := &player{m: m, start: start, logPath: logPath, links: make(chan string, 8), offers: make(chan offer, 1),
+	p := &player{m: m, start: start, stopSession: stopLater, logPath: logPath, links: make(chan string, 8), offers: make(chan offer, 1),
 		now: func() int64 { return time.Now().UnixMilli() }}
 	p.cuts = newCutTracker(func() int64 { return p.now() })
 	return p
 }
 
-// play switches to link: the old channel stops, the new one starts.
-func (p *player) play(link string) { p.links <- link }
+// play switches to link: the old channel stops, the new one starts. It never
+// blocks: with links queued, the oldest goes (the newest wins a fast zap), and
+// one sent while run is ending must not hang the caller.
+func (p *player) play(link string) {
+	for {
+		select {
+		case p.links <- link:
+			return
+		default:
+		}
+		select {
+		case <-p.links:
+		default:
+		}
+	}
+}
 
 // run returns when mpv exits or ctx ends; the session is always stopped.
 func (p *player) run(ctx context.Context) {
@@ -118,10 +238,11 @@ func (p *player) run(ctx context.Context) {
 	// Only what changes rarely is observed: time-pos changes every frame and
 	// would flood the event channel. Everything else is read with get when needed.
 	p.m.observe("paused-for-cache")
-	p.m.observe("eof-reached") // a movie's end: --keep-open sends no end-file
+	p.m.observe("eof-reached") // the stream's end: --keep-open sends no end-file
 	defer func() {
 		if p.s != nil {
-			p.s.Stop()
+			p.stopSession(p.id, p.s)
+			p.s = nil
 		}
 	}()
 	for {
@@ -169,9 +290,9 @@ func (p *player) changeVpn(mode string) {
 	p.vpn = mode
 	saveVpn(p.settingsDir, mode)
 	p.setVpn(mode)
-	if p.id != "" { // also a channel that failed to start: the new route may reach it
+	if p.id != "" && p.onTV == "" { // also a channel that failed to start: the new route may reach it
 		if p.s != nil {
-			p.s.Stop()
+			p.stopSession(p.id, p.s)
 			p.s = nil
 		}
 		p.switchTo(p.id)
@@ -197,29 +318,41 @@ func (p *player) switchTo(link string) {
 		p.fail(txtBadLink)
 		return
 	}
+	if p.onTV != "" { // the TV plays: a new channel goes there too
+		p.toTV(p.onTV, id)
+		return
+	}
 	if p.s != nil && id == p.id && (p.st == nil || p.st.Phase != "failed") {
 		return // the channel already playing: clicking it again must not restart it (a failed one, it retries)
 	}
-	p.m.command("stop")
-	p.m.command("set", "pause", "no")
-	// A track picked at runtime outlives loadfile, which keeps it across the
-	// reloads of one channel; the next channel starts on its own default.
-	p.m.command("set", "aid", "auto")
-	if p.s != nil {
-		p.s.Stop()
-		p.s = nil
-	}
-	p.id, p.st = id, nil // the old channel's status says nothing of this one
-	p.failed, p.loaded, p.everReady, p.buffering = "", false, false, false
-	p.cuts = newCutTracker(func() int64 { return p.now() })
+	p.unload()
+	p.id = id
+	p.m.showText(txtResolving, 1500)
+	waitStopped(id, 5*time.Second) // the same channel again: its last session goes first
 	s, err := p.start(id)
 	if err != nil {
 		p.fail(txtNoNetwork)
 		return
 	}
 	p.s = s
-	p.m.showText(txtResolving, 1500)
 	p.sendPanel(true) // the panel marks the new channel
+}
+
+// unload stops what plays here: mpv's file and the core's session.
+func (p *player) unload() {
+	p.m.command("stop")
+	p.m.command("set", "pause", "no")
+	// A track picked at runtime outlives loadfile, which keeps it across the
+	// reloads of one channel; the next channel starts on its own default.
+	p.m.command("set", "aid", "auto")
+	if p.s != nil {
+		p.stopSession(p.id, p.s)
+		p.s = nil
+	}
+	p.st = nil // the old channel's status says nothing of the next one
+	p.failed, p.loaded, p.everReady, p.buffering = "", false, false, false
+	p.opening, p.mustRecover, p.recoverAt = false, false, 0
+	p.cuts = newCutTracker(func() int64 { return p.now() })
 }
 
 func (p *player) fail(text string) {
@@ -229,9 +362,19 @@ func (p *player) fail(text string) {
 
 func (p *player) tick() {
 	p.sendPanel(false)
+	p.tellTVs()
+	if p.mini.pendingAt != 0 && p.now() >= p.mini.pendingAt {
+		p.shrink()
+	}
+	if p.opening && p.now()-p.openedAt > openWaitMs {
+		p.opening = false
+	}
 	if p.s == nil {
 		p.tellVpn()
-		if p.failed != "" {
+		p.keepAwake(false)
+		if p.onTV != "" {
+			p.m.showText(fmt.Sprintf(txtOnTV.String(), p.onTV), 1500)
+		} else if p.failed != "" {
 			p.m.showText(p.failed, 1500)
 		} else {
 			p.m.showText(txtIdle, 1500)
@@ -242,8 +385,12 @@ func (p *player) tick() {
 	p.tellVpn()
 	v, _ := p.m.get("pause")
 	p.paused = v == true
+	p.keepAwake(!p.paused && p.st.Phase != "failed")
 	if p.st.Phase == "playing" && !p.loaded {
 		p.load()
+	}
+	if p.mustRecover && p.loaded && !p.opening && p.now() >= p.recoverAt {
+		p.recover()
 	}
 	if p.loaded && shouldReopen(p.st.Phase, p.st.QueuedMs, p.cuts.openForMs(), p.now()-p.lastReopen) {
 		p.lastReopen = p.now()
@@ -252,13 +399,69 @@ func (p *player) tick() {
 	p.render()
 }
 
+// keepAwake keeps the screen on while a channel plays or is on its way:
+// mpv's own stop-screensaver lets it sleep through a long reconnect or search,
+// which mpv counts as paused. A viewer's pause lets it sleep again. "always"
+// is mpv 0.33's: an older mpv refuses it and keeps its default.
+func (p *player) keepAwake(on bool) {
+	want := "yes"
+	if on {
+		want = "always"
+	}
+	if want != p.saver {
+		p.saver = want
+		p.m.command("set", "stop-screensaver", want)
+	}
+}
+
 // load opens the stream in mpv; the player shows nothing until the first frame.
-func (p *player) load() {
+func (p *player) load(opts ...any) {
 	p.loaded = true
-	p.m.command("loadfile", p.s.URL())
+	// What mpv says until it starts this file is about the one before.
+	p.opening, p.openedAt = true, p.now()
+	p.m.command(append([]any{"loadfile", p.s.URL()}, opts...)...)
 	if !p.buffering {
 		p.buffering, p.bufferingSince = true, p.now()
 	}
+}
+
+// broke: mpv lost the stream (an error, or an end a live stream never has).
+// The viewer is never left on a frozen last frame: it reloads now, or at the
+// next tick when the last reload was just now.
+func (p *player) broke() {
+	if p.now() < p.recoverAt {
+		p.mustRecover = true
+		return
+	}
+	p.recover()
+}
+
+func (p *player) recover() {
+	p.mustRecover = false
+	if p.s == nil || p.st != nil && p.st.Phase == "failed" {
+		return // the failure says so; nothing to reload
+	}
+	p.recoverAt = p.now() + recoverMs
+	p.m.command("set", "pause", "no") // --keep-open paused on the last frame
+	if p.st != nil && p.st.Vod {
+		// A movie is a file: reload it where it broke, not from the start.
+		pos, _ := p.m.get("time-pos")
+		at, _ := pos.(float64)
+		p.load("replace", -1, fmt.Sprintf("start=%.3f", at))
+		return
+	}
+	p.cuts.onError()
+	p.reopen(0)
+}
+
+// movieOver says whether a movie that reached its end really did: one that
+// stops well before its length lost its stream. Without a length, mpv's word.
+func (p *player) movieOver() bool {
+	d, _ := p.m.get("duration")
+	t, _ := p.m.get("time-pos")
+	dur, _ := d.(float64)
+	pos, _ := t.(float64)
+	return dur <= 0 || pos >= dur-movieTailSec
 }
 
 // reopen moves the core to what is on screen plus deltaMs and reloads, so
@@ -323,10 +526,25 @@ func (p *player) ready() {
 }
 
 func (p *player) handle(e mpvEvent) {
+	if p.opening {
+		switch e.Name {
+		case "start-file":
+			p.opening = false
+			return
+		case "property-change", "playback-restart", "end-file":
+			if e.Name != "property-change" || e.Property == "paused-for-cache" || e.Property == "eof-reached" {
+				return // the file before ours: its end, its last frame, its stall
+			}
+		}
+	}
 	switch e.Name {
 	case "property-change":
-		if e.Property == "eof-reached" && e.Data == true && p.loaded && p.st != nil && p.st.Vod {
-			p.m.command("quit", mpvBackCode) // the movie ended
+		if e.Property == "eof-reached" && e.Data == true && p.loaded {
+			if p.st != nil && p.st.Vod && p.movieOver() {
+				p.m.command("quit", mpvBackCode) // the movie ended
+				return
+			}
+			p.broke()
 			return
 		}
 		if e.Property == "paused-for-cache" {
@@ -345,18 +563,9 @@ func (p *player) handle(e mpvEvent) {
 		}
 	case "end-file":
 		// Our own loadfile/stop end the old file with "stop"; eof or error means
-		// the stream broke: never leave the viewer on a frozen last frame.
-		if p.loaded && e.Reason == "error" && p.st != nil && p.st.Vod {
-			// A movie is a file: reload it where it broke, not from the start.
-			pos, _ := p.m.get("time-pos")
-			at, _ := pos.(float64)
-			p.m.command("loadfile", p.s.URL(), "replace", -1, fmt.Sprintf("start=%.3f", at))
-			return
-		}
+		// the stream broke.
 		if p.loaded && (e.Reason == "eof" || e.Reason == "error") {
-			p.cuts.onError()
-			p.m.command("set", "pause", "no")
-			p.reopen(0)
+			p.broke()
 		}
 	case "client-message":
 		if len(e.Args) == 2 && e.Args[0] == "canalpeer" {
@@ -395,10 +604,25 @@ func (p *player) key(k string) {
 	case "audio":
 		p.m.command("osd-msg", "cycle", "audio") // osd-msg: mpv says which track it is
 	case "fullscreen":
+		if p.mini.on || p.mini.pendingAt != 0 {
+			p.leaveMini()
+			p.m.command("set", "fullscreen", "yes")
+			return
+		}
 		p.m.command("cycle", "fullscreen")
+	case "mini":
+		if p.mini.on || p.mini.pendingAt != 0 {
+			p.leaveMini()
+		} else {
+			p.enterMini()
+		}
+	case "tv":
+		p.chooseTV()
 	case "esc":
 		// Asked, not remembered: a dropped event must not turn Esc into quit.
-		if fs, _ := p.m.get("fullscreen"); fs == true {
+		if p.mini.on || p.mini.pendingAt != 0 {
+			p.leaveMini()
+		} else if fs, _ := p.m.get("fullscreen"); fs == true {
 			p.m.command("set", "fullscreen", "no")
 		} else {
 			p.m.command("quit", mpvBackCode)
@@ -425,8 +649,10 @@ func (p *player) key(k string) {
 			p.update()
 		}
 	case "vpn-state": // the controls just loaded: whatever was sent before is lost
-		p.vpnShown = ""
+		p.vpnShown, p.tvShown = "", ""
 		p.tellVpn()
+		p.tellTVs()
+		p.tellMini()
 	case "channels-state": // the same, for the channel panel
 		p.sendPanel(true)
 	case "chan-next":
@@ -438,6 +664,8 @@ func (p *player) key(k string) {
 			p.changeVpn(mode)
 		} else if id, ok := strings.CutPrefix(k, "play "); ok {
 			p.switchTo(id)
+		} else if name, ok := strings.CutPrefix(k, "tv "); ok {
+			p.toTV(name, p.id)
 		}
 	}
 }
@@ -465,4 +693,171 @@ func (p *player) logCut(c *Cut) {
 	}
 	defer f.Close()
 	f.Write(append(b, '\n'))
+}
+
+// enterMini floats the window: small, in a corner, over every other window
+// (the desktop's answer to the iPhone's Picture in Picture). Out of full
+// screen first; the size waits for that to finish.
+func (p *player) enterMini() {
+	m := &p.mini
+	m.ontop, _ = p.m.get("ontop")
+	fs, _ := p.m.get("fullscreen")
+	m.fullscreen = fs == true
+	if m.fullscreen {
+		p.m.command("set", "fullscreen", "no")
+		m.pendingAt = p.now() + miniAfterMs
+		return
+	}
+	p.shrink()
+}
+
+// shrink saves the window's size and makes it the mini player.
+func (p *player) shrink() {
+	m := &p.mini
+	m.pendingAt = 0
+	m.maximized, _ = p.m.get("window-maximized")
+	// current-window-scale is the size the viewer left the window at (mpv
+	// 0.37); window-scale, on an older mpv, the last one asked for.
+	m.scale = 0
+	if v, err := p.m.get("current-window-scale"); err == nil {
+		m.scale, _ = v.(float64)
+	}
+	if m.scale <= 0 {
+		v, _ := p.m.get("window-scale")
+		m.scale, _ = v.(float64)
+	}
+	g, _ := p.m.get("geometry")
+	m.geometry, _ = g.(string)
+	if m.maximized == true {
+		p.m.command("set", "window-maximized", "no")
+	}
+	p.m.command("set", "geometry", miniGeometry)
+	p.m.command("set", "ontop", "yes")
+	m.on = true
+	p.tellMini()
+	p.m.showText(txtMiniOn.String(), 2500)
+}
+
+// leaveMini puts the window back as it was: on top or not, its size, centred
+// (mpv cannot say where it was), maximized or in full screen again.
+func (p *player) leaveMini() {
+	m := &p.mini
+	if m.pendingAt != 0 { // still leaving full screen: nothing shrank yet
+		m.pendingAt = 0
+		if m.fullscreen {
+			p.m.command("set", "fullscreen", "yes")
+		}
+		return
+	}
+	if !m.on {
+		return
+	}
+	m.on = false
+	if ontop, ok := m.ontop.(bool); ok {
+		p.m.command("set", "ontop", yesNo(ontop))
+	}
+	geometry := m.geometry
+	if geometry == "" {
+		geometry = "50%:50%" // where mpv opens it
+	}
+	p.m.command("set", "geometry", geometry)
+	if m.scale > 0 {
+		// mpv resizes only when the option changes: if it already holds this
+		// scale (left so by the last restore), a hair more makes it change.
+		scale := m.scale
+		if v, _ := p.m.get("window-scale"); v != nil {
+			if cur, ok := v.(float64); ok && math.Abs(cur-scale) < 1e-4 {
+				scale += 1e-3
+			}
+		}
+		p.m.command("set", "window-scale", scale)
+	}
+	if m.maximized == true {
+		p.m.command("set", "window-maximized", "yes")
+	}
+	if m.fullscreen {
+		p.m.command("set", "fullscreen", "yes")
+	}
+	p.tellMini()
+}
+
+// tellMini tells the controls whether the window is the mini player: they
+// draw fewer buttons then.
+func (p *player) tellMini() {
+	p.m.command("script-message", "canalpeer-mini", yesNo(p.mini.on))
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+// tellTVs sends the controls the TVs to send to and the one playing, when
+// that changed: the button shows only with a TV to send to.
+func (p *player) tellTVs() {
+	if p.tv == nil {
+		return
+	}
+	names := p.tv.TVs()
+	if names == nil {
+		names = []string{}
+	}
+	b, _ := json.Marshal(map[string]any{"tvs": names, "on": p.onTV})
+	if s := string(b); s != p.tvShown {
+		p.tvShown = s
+		p.m.command("script-message", "canalpeer-tvs", s)
+	}
+}
+
+// chooseTV is the TV button and "t": back from the TV when one plays, else
+// straight to the only TV, or the controls' list to choose among several.
+func (p *player) chooseTV() {
+	if p.tv == nil {
+		return
+	}
+	if p.onTV != "" {
+		p.backFromTV()
+		return
+	}
+	switch names := p.tv.TVs(); len(names) {
+	case 0:
+	case 1:
+		p.toTV(names[0], p.id)
+	default:
+		p.m.command("script-message", "canalpeer-tv-choose")
+	}
+}
+
+// toTV plays id on the TV called name. The TV takes the channel: this window
+// stops it and says where it went, as the iPhone does.
+func (p *player) toTV(name, id string) {
+	if p.tv == nil || id == "" || !slices.Contains(p.tv.TVs(), name) {
+		return
+	}
+	if err := p.tv.Send(name, id); err != nil {
+		p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
+		return
+	}
+	if p.onTV == "" {
+		p.unload()
+	}
+	p.id, p.onTV = id, name
+	p.m.showText(fmt.Sprintf(txtOnTV.String(), name), 1500)
+	p.tellTVs()
+	p.sendPanel(true)
+}
+
+// backFromTV stops the TV and plays the channel here again.
+func (p *player) backFromTV() {
+	name := p.onTV
+	p.onTV = ""
+	if err := p.tv.Stop(name); err != nil {
+		p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
+	}
+	p.tellTVs()
+	if p.id != "" {
+		p.switchTo(p.id)
+	}
 }

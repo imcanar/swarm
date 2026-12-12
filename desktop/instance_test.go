@@ -68,3 +68,24 @@ func TestSimultaneousStartsHaveOnePrimary(t *testing.T) {
 		}
 	}
 }
+
+// The open instance went away (it was closing): the next one takes its place
+// and keeps the link, instead of handing it to nobody.
+func TestJoinAfterTheOpenInstanceReleases(t *testing.T) {
+	path := sockPath(t)
+	first, primary, err := joinInstance(path, "")
+	if err != nil || !primary {
+		t.Fatalf("first: primary %v err %v", primary, err)
+	}
+	if _, primary, err := joinInstance(path, link); err != nil || primary {
+		t.Fatalf("second: primary %v err %v", primary, err)
+	}
+	if got := <-first; got != link {
+		t.Fatalf("handed %q", got)
+	}
+	releaseInstance(path)
+	if _, primary, err := joinInstance(path, link); err != nil || !primary {
+		t.Fatalf("after release: primary %v err %v", primary, err)
+	}
+	releaseInstance(path)
+}

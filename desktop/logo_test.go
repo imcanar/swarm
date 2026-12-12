@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -38,9 +39,9 @@ func TestFitBGRA(t *testing.T) {
 func TestLogoFileDownloadsOnce(t *testing.T) {
 	var buf bytes.Buffer
 	png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 10, 10)))
-	hits := 0
+	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
+		hits.Add(1)
 		if r.URL.Path == "/bad.png" {
 			w.Write([]byte("not a picture"))
 			return
@@ -65,8 +66,8 @@ func TestLogoFileDownloadsOnce(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	logoFile(dir, srv.URL+"/bad.png") // failed: not asked again
 	logoFile(dir, srv.URL+"/a.png")
-	if hits != 2 {
-		t.Errorf("%d downloads, want 2", hits)
+	if n := hits.Load(); n != 2 {
+		t.Errorf("%d downloads, want 2", n)
 	}
 }
 

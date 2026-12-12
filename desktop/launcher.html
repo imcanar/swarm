@@ -51,9 +51,14 @@ button:active { opacity: 0.8; }
   flex-shrink: 0; padding: 10px 14px; font-size: 14px;
   border: 1px solid var(--accent); border-radius: 8px;
 }
-.banner a { color: var(--accent); font-weight: 600; cursor: pointer; margin-left: 6px; }
-.notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; columns: 2 280px; }
-.notes li { margin-top: 2px; }
+/* A button that reads as a link: the banner's Download, the footer's. */
+.linkbtn {
+  min-height: 0; padding: 0; font: inherit; color: inherit; background: none; border: 0; border-radius: 4px;
+  text-decoration: underline; cursor: pointer;
+}
+.linkbtn:hover { color: var(--text); }
+.linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.banner .linkbtn { color: var(--accent); font-weight: 600; margin-left: 6px; }
 .main {
   flex: 1; min-height: 0; display: grid; gap: 16px;
   grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);
@@ -109,10 +114,35 @@ button:active { opacity: 0.8; }
 .row .x.star.on { color: #f5c542; }
 .recent .row .x { width: 28px; } /* three of them beside a recent channel */
 footer { flex-shrink: 0; color: var(--muted); font-size: 12px; display: flex; justify-content: center; gap: 12px; }
-footer a { color: var(--muted); cursor: pointer; text-decoration: underline; }
-footer a.repo { display: inline-flex; align-items: center; gap: 5px; }
-footer a.repo:hover, footer a.repo:focus-visible { color: var(--text); }
-footer a.repo svg { width: 14px; height: 14px; fill: currentColor; }
+footer .repo { display: inline-flex; align-items: center; gap: 5px; }
+footer .repo svg { width: 14px; height: 14px; fill: currentColor; }
+footer .ver { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
+footer .ver svg { width: 13px; height: 13px; }
+/* What's new: the version's notes over the page, as on the iPhone. */
+.notesback {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 24px;
+  background: rgb(0 0 0 / 0.6);
+}
+.notesbox {
+  width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+}
+.notesbody { overflow-y: auto; padding: 32px 28px 8px; display: flex; flex-direction: column; gap: 22px; user-select: text; -webkit-user-select: text; }
+.notesbody:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.noteshead .mark { width: 52px; height: 52px; margin-bottom: 12px; }
+.noteshead h2 { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 700; color: var(--ink); }
+.noteshead .label { margin-top: 6px; font-size: 14px; color: var(--muted); }
+.note { display: flex; gap: 14px; align-items: flex-start; }
+.note .icon {
+  width: 40px; height: 40px; flex-shrink: 0; display: grid; place-items: center; border-radius: 10px;
+  color: var(--accent); background: rgb(242 179 61 / 0.14);
+}
+.note .icon svg { width: 20px; height: 20px; }
+.note b { display: block; font-weight: 600; color: var(--text); }
+.note p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.notesbody .none { margin: 0; color: var(--muted); }
+.notesfoot { padding: 14px 28px 24px; }
+.notesfoot button { width: 100%; }
 .gear {
   width: 44px; min-height: 44px; font-size: 22px; font-weight: 400; flex-shrink: 0;
   background: none; color: var(--muted); border: 2px solid transparent;
@@ -171,9 +201,9 @@ footer a.repo svg { width: 14px; height: 14px; fill: currentColor; }
 .editor input, .editor textarea { width: 100%; }
 .editor .acts button { flex: 1; min-height: 40px; }
 .info { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; font-size: 14px; }
-.info dt { color: var(--dim); }
+.info dt { color: var(--muted); }
 .info dd { margin: 0; overflow-wrap: anywhere; }
-.info .groups { color: var(--dim); font-size: 13px; }
+.info .groups { color: var(--muted); font-size: 13px; }
 textarea {
   font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--text); background: var(--bg); min-height: 120px;
   padding: 10px; border: 1px solid var(--line); border-radius: 8px; outline: none; resize: vertical;
@@ -197,6 +227,12 @@ textarea:focus { border-color: var(--accent); }
 .lists .group .arrow { width: 12px; color: var(--muted); transition: transform 0.15s; }
 .lists .group[aria-expanded="true"] .arrow { transform: rotate(90deg); }
 .lists .group .count { margin-left: auto; color: var(--muted); font-weight: 400; letter-spacing: 0; }
+/* The rest of a long list, made as the viewer gets to it. */
+.lists .more {
+  grid-column: 1 / -1; min-height: 40px; font-size: 14px; font-weight: 400;
+  background: none; color: var(--muted); border: 2px dashed var(--line);
+}
+.lists .more:hover, .lists .more:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
 form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
 .addf input { flex: 2 1 220px; min-width: 0; min-height: 40px; font-size: 14px; }
 .addf #addname { flex: 1 1 160px; }
@@ -228,10 +264,9 @@ form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shr
     </div>
     <div id="error" class="error">{{.T.notALink}}</div>
   </form>
-  <button class="gear" id="gear" type="button" title="{{.T.settings}}" aria-label="{{.T.settings}}" aria-controls="settings">⚙</button>
+  <button class="gear" id="gear" type="button" title="{{.T.settings}}" aria-label="{{.T.settings}}" aria-controls="settings" aria-expanded="false">⚙</button>
 </header>
-{{if .Banner}}<div class="banner">{{.Banner}}{{if eq .BannerAction "download"}}<a onclick="cpDownload()">{{.T.download}}</a>{{end}}
-{{if .Notes}}<ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>{{end}}
+{{if .Banner}}<div class="banner" role="status">{{.Banner}}{{if eq .BannerAction "download"}}<button class="linkbtn" type="button" onclick="cpDownload()">{{.T.download}}</button>{{end}}</div>{{end}}
 <main class="main">
 <section class="lists card" id="lists">
   <div class="listhead">
@@ -263,7 +298,7 @@ form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shr
     <input id="addid" spellcheck="false" autocomplete="off" placeholder="{{.T.linkPlaceholder}}" aria-label="{{.T.contentIdOrLink}}">
     <button type="submit">{{.T.add}}</button>
   </form>
-  <div class="error" id="adderror"></div>
+  <div class="error" id="adderror" role="alert"></div>
 </section>
 {{if .Recent}}<section class="recent card" id="recent">
   <h2>{{.T.recent}}</h2>
@@ -276,7 +311,7 @@ form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shr
   </div>
 </section>{{end}}
 </main>
-<footer><span>{{.T.version}} {{.Version}}</span><a onclick="cpLicenses()">{{.T.licenses}}</a><a class="repo" onclick="cpSource()" title="{{.T.sourceCode}}" aria-label="{{.T.sourceCode}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></footer>
+<footer><button class="linkbtn ver" id="ver" type="button" aria-haspopup="dialog" aria-controls="notes" title="{{.T.whatsNew}}">{{.T.version}} {{.VersionLabel}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button><button class="linkbtn" type="button" onclick="cpLicenses()">{{.T.licenses}}</button><button class="linkbtn repo" type="button" onclick="cpSource()" title="{{.T.sourceCode}}" aria-label="{{.T.sourceCode}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</button></footer>
 <aside class="settings" id="settings" aria-label="{{.T.settings}}">
   <h2>{{.T.settings}}<button class="close" id="settingsclose" type="button" title="{{.T.close}}" aria-label="{{.T.close}}">✕</button></h2>
   <h3>VPN (WARP)</h3>
@@ -320,6 +355,20 @@ form.addf { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shr
   <input type="file" id="backupfile" accept=".json,application/json" hidden>
   <div class="help" id="backuphelp">{{.T.backupHelp}}</div>
 </aside>
+<div class="notesback" id="notes" hidden>
+  <div class="notesbox" role="dialog" aria-modal="true" aria-labelledby="notestitle">
+    <div class="notesbody" id="notesbody" tabindex="0">
+      <div class="noteshead">
+        <div class="mark" aria-hidden="true">{{.Mark}}</div>
+        <h2 id="notestitle">{{.T.whatsNew}}</h2>
+        <div class="label">Swarm {{.VersionLabel}}</div>
+      </div>
+      {{range .NoteItems}}<div class="note"><span class="icon">{{.Icon}}</span><div>{{if .Title}}<b>{{.Title}}</b>{{end}}<p>{{.Text}}</p></div></div>
+      {{else}}<p class="none">{{$.T.noNotes}}</p>{{end}}
+    </div>
+    <div class="notesfoot"><button type="button" id="notesok">{{.T.gotIt}}</button></div>
+  </div>
+</div>
 <script>
 // T holds the page's words in the app's language; f fills in its {0}, {1}...
 const T = {{.T}};
@@ -351,9 +400,18 @@ const isLink = s => /^https?:\/\/\S+$/i.test(s);
 const defaultName = /^(List \d+|Lista \d+|My channels|Mis canales)$/;
 // The search box shows once a list is this long.
 const searchFrom = 12;
+// What the app keeps (core/lists): more is dropped when the lists are saved,
+// so the page says so instead.
+const maxLists = 200, maxChannels = 5000;
 async function ask(req) {
   try { return JSON.parse(await cpLists(JSON.stringify(req))); }
   catch (e) { return {error: T.noAnswer}; }
+}
+// roomForList says whether one more list fits, and says so when it does not.
+function roomForList() {
+  if (lists.length < maxLists) return true;
+  say(T.listsFull, true);
+  return false;
 }
 // fetchList has the app download a list: it starts the download, then asks
 // how it went until it is done.
@@ -370,21 +428,33 @@ async function fetchList(link) {
 // listError says in the page's language the app's reasons a download failed.
 function listError(e) {
   const known = {"That is not an http:// or https:// link.": T.badLink, "That link cannot be opened.": T.fetchCantOpen,
-    "The link could not be opened. Check it, or try with the VPN on.": T.fetchFailed,
+    "The link could not be opened. Check it, or try with the VPN on.": T.fetchFailed, "That download is gone.": T.fetchFailed,
+    "Bad request.": T.noAnswer,
     "The download was cut off. Try again.": T.fetchCut, "That link is too big to be a channel list.": T.fetchTooBig};
   if (known[e]) return known[e];
   const m = /^The link answered "(.*)"\.$/.exec(e);
   if (!m) return e;
   return f(T.fetchAnswered, m[1]) + (m[1].startsWith("429") ? " " + T.fetchBusy : "");
 }
-// Each change is stored in order, one after the other.
+// Each change is stored in order, one after the other, and so are a
+// backup's import and export: a save never lands in the middle of a restore.
+// A save sends the lists as they are when its turn comes.
 let saving = Promise.resolve();
+function queue(job) {
+  const done = saving.then(job);
+  saving = done.catch(() => {});
+  return done;
+}
 function persist() {
-  const req = {save: lists};
-  saving = saving.then(async () => {
-    const r = await ask(req);
-    if (r.error) say(r.error, true);
+  queue(async () => {
+    const r = await ask({save: lists});
+    if (r.error) say(saveError(r.error), true);
   });
+}
+// saveError says in the page's language why the app could not store the lists.
+function saveError(e) {
+  const m = /^The lists could not be saved: (.*)$/s.exec(e);
+  return m ? f(T.saveFailed, m[1]) : e === "Bad request." ? T.noAnswer : e;
 }
 let sayTimer;
 function say(text, bad) {
@@ -393,12 +463,16 @@ function say(text, bad) {
   clearTimeout(sayTimer);
   if (!bad) sayTimer = setTimeout(() => { statusEl.textContent = ""; }, 4000);
 }
-// addChannel puts c at the end of the open list, unless it is there already.
-function addChannel(c) {
-  const ch = lists[cur].channels;
-  if (ch.some(x => x.id === c.id)) return false;
+// addChannel puts c at the end of list (the open one unless said): 1 when it
+// did, 0 when c is there already, -1 when the list is full. have, when
+// given, is the set of the list's ids, kept up to date (for many at once).
+function addChannel(c, list = lists[cur], have = null) {
+  const ch = list.channels;
+  if (have ? have.has(c.id) : ch.some(x => x.id === c.id)) return 0;
+  if (ch.length >= maxChannels) return -1;
   ch.push({id: c.id, name: c.name || "", group: c.group || "", logo: c.logo || "", tvg: c.tvg || ""});
-  return true;
+  have?.add(c.id);
+  return 1;
 }
 // Favourites: a list of their own (fav), always the first, made of the
 // channels starred in any list or in Recent. It goes away with its last one.
@@ -411,6 +485,8 @@ function toggleFav(c, from) {
     fl.channels = fl.channels.filter(x => x.id !== c.id);
     say(f(T.favRemoved, name));
   } else {
+    if (!fl && !roomForList()) return;
+    if (fl && fl.channels.length >= maxChannels) { say(f(T.listFull, T.favorites), true); return; }
     if (!fl) { fl = {name: T.favorites, fav: true, channels: []}; lists.unshift(fl); cur++; }
     fl.channels.push({id: c.id, name: c.name || "", group: "", logo: c.logo || "", tvg: c.tvg || ""});
     if (!fl.epg && from?.epg) fl.epg = from.epg; // the guide of the first list a favourite came from
@@ -534,7 +610,11 @@ function logoOf(link, name) {
 }
 // The programme guide of the open list: what each channel shows now, asked of
 // the app (which downloads the list's XMLTV apart) at most once a minute.
-let guide = {list: -1, at: 0, byId: new Map()}, guideTimer = 0, sentOpen = -1;
+// Guide and signal belong to a list itself, not to its place: deleting one
+// moves the next into it.
+let guide = {list: null, at: 0, byId: new Map()}, guideTimer = 0, sentOpen = -1;
+// stale has the guide and the signal asked again: the open list's channels changed.
+function stale() { guide.at = 0; live.at = 0; }
 const hm = s => new Date(s * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 function guideNote(text) { $("listguide").textContent = text; }
 // guideError says in the page's language the app's reasons it knows.
@@ -542,8 +622,12 @@ function guideError(e) {
   const known = [["the guide link opens a web page", T.guidePage], ["the guide link gives a WebGrab+Plus settings file", T.guideWebGrab], ["the guide link gives a Git LFS pointer", T.guideLFS],
     ["the guide is compressed with xz", T.guideXz], ["the guide is compressed with bzip2", T.guideBz],
     ["the guide link gives JSON", T.guideJSON], ["the guide link gives an empty file", T.guideEmpty],
+    ["the guide link cannot be opened", T.guideCantOpen], ["the guide is not a valid zip file", T.guideBadZip],
+    ["the guide's zip file is empty", T.guideZipEmpty], ["the guide is not a valid gzip file", T.guideBadGzip],
     ["the guide could not be downloaded", T.guideNoDownload]];
   for (const [start, text] of known) if (e.startsWith(start)) return text;
+  const format = /^the guide is in (.*), which is not read$/.exec(e);
+  if (format) return f(T.guideFormat, format[1]);
   if (e.startsWith("the guide link is not an XMLTV guide")) {
     const m = /it begins "(.*)"\)$/.exec(e);
     return T.guideNotXml + (m ? "; " + f(T.guideBegins, "«" + m[1].replace(/\\(.)/g, "$1") + "»") : "");
@@ -557,16 +641,16 @@ function guideError(e) {
 }
 async function refreshGuide(force) {
   const l = lists[cur];
-  if (!l || !l.epg) { guide = {list: cur, at: 0, byId: new Map()}; guideNote(""); paintGuide(); return; }
-  if (!force && guide.list === cur && guide.epg === l.epg && Date.now() - guide.at < 60000) { paintGuide(); return; }
-  const at = cur, link = l.epg;
+  if (!l || !l.epg) { guide = {list: l, at: 0, byId: new Map()}; guideNote(""); paintGuide(); return; }
+  if (!force && guide.list === l && guide.epg === l.epg && Date.now() - guide.at < 60000) { paintGuide(); return; }
+  const link = l.epg, asked = l.channels.map(c => c.id); // the answer is in this order, whatever moves meanwhile
   const r = await ask({guide: {url: link, channels: l.channels.map(c => ({id: c.id, name: c.name, tvg: c.tvg || ""}))}});
-  if (at !== cur || lists[cur] !== l) return;
+  if (lists[cur] !== l || l.epg !== link) return;
   clearTimeout(guideTimer);
   if (r.pending) { guideNote(T.guideLoading); guideTimer = setTimeout(() => refreshGuide(true), 3000); return; }
   if (r.error) { guideNote(f(T.guideFailed, guideError(r.error))); guideTimer = setTimeout(() => refreshGuide(true), 600000); return; }
   guideNote("");
-  guide = {list: cur, epg: link, at: Date.now(), info: r.info, byId: new Map(l.channels.map((c, i) => [c.id, (r.now || [])[i]]))};
+  guide = {list: l, epg: link, at: Date.now(), info: r.info, byId: new Map(asked.map((id, i) => [id, (r.now || [])[i]]))};
   guideTimer = setTimeout(() => refreshGuide(true), 60000);
   paintGuide();
 }
@@ -591,18 +675,17 @@ const guideTitle = id => guide.byId.get(id)?.t || "";
 // Whether each channel of the open list has anyone broadcasting it, asked of
 // the app (which asks the trackers apart) once a minute, every 3 s while
 // answers are coming.
-let live = {list: -1, at: 0, byId: new Map()}, liveTimer = null, infoShown = false;
+let live = {list: null, at: 0, byId: new Map()}, liveTimer = null, infoShown = false;
 async function refreshLive(force) {
   const l = lists[cur];
   if (!l || !l.channels.length) return;
-  if (!force && live.list === cur && Date.now() - live.at < 60000) { paintLive(); return; }
-  const at = cur;
+  if (!force && live.list === l && Date.now() - live.at < 60000) { paintLive(); return; }
   const r = await ask({status: l.channels.map(c => c.id)});
-  if (at !== cur || lists[cur] !== l) return;
+  if (lists[cur] !== l) return;
   clearTimeout(liveTimer);
-  if (live.list !== cur) live.byId = new Map();
+  if (live.list !== l) live.byId = new Map();
   for (const [id, v] of Object.entries(r.st || {})) live.byId.set(id, v);
-  live.list = cur; live.at = Date.now();
+  live.list = l; live.at = Date.now();
   liveTimer = setTimeout(() => refreshLive(true), r.pending ? 3000 : 60000);
   paintLive();
 }
@@ -654,6 +737,36 @@ function groupHead(group, key, open, count) {
   });
   return b;
 }
+// A long list makes its rows a chunk at a time, the next ones as the viewer
+// scrolls to its end (or clicks there): thousands of rows at once would make
+// every change slow.
+const chunk = 200;
+let items = [], made = 0, madeRows = 0, rowsLeft = 0, wantRows = chunk, wantFor = {};
+const moreEl = el("button", "more");
+moreEl.addEventListener("click", () => {
+  const from = madeRows;
+  wantRows += chunk; fill();
+  rowsEl.querySelectorAll(".row .play")[from]?.focus(); // the keyboard goes on from where it was
+});
+const moreSeen = "IntersectionObserver" in window ? new IntersectionObserver(es => {
+  if (es.some(e => e.isIntersecting) && moreEl.isConnected) { wantRows += chunk; fill(); }
+}) : null;
+function fill() {
+  moreEl.remove();
+  const frag = document.createDocumentFragment();
+  while (made < items.length && (madeRows < wantRows || !items[made].row)) { // closed groups' heads cost nothing
+    const it = items[made++];
+    if (it.head) frag.append(groupHead(...it.head));
+    else { frag.append(channelRow(...it.row)); madeRows++; }
+  }
+  if (made < items.length) {
+    moreEl.textContent = f(T.showMore, rowsLeft - madeRows);
+    frag.append(moreEl);
+  }
+  rowsEl.append(frag);
+  paintGuide(); paintLive();
+  if (moreEl.isConnected && moreSeen) { moreSeen.unobserve(moreEl); moreSeen.observe(moreEl); } // seen again if still in view
+}
 function render() {
   if (favs() && !favs().channels.length) { lists.shift(); cur--; } // its last one went: persist follows
   const has = lists.length > 0;
@@ -676,7 +789,7 @@ function render() {
   const q = search.value.trim().toLowerCase();
   const grouped = ch.some(c => c.group);
   const {order, by} = groupOrder(ch);
-  const parts = [];
+  items = [];
   let group = null, shown = 0, open = true, prev = -1;
   order.forEach(i => {
     const c = ch[i];
@@ -688,22 +801,30 @@ function render() {
       group = k; prev = -1;
       if (grouped) {
         open = !!q || openGroups.has(groupKey(k));
-        parts.push(groupHead(by.get(k).name, k, open, by.get(k).idx.length));
+        items.push({head: [by.get(k).name, k, open, by.get(k).idx.length]});
       }
     }
     if (!open) return;
-    parts.push(channelRow(c, i, q ? -1 : prev));
+    items.push({row: [c, i, q ? -1 : prev]});
     prev = i;
     shown++;
   });
-  rowsEl.replaceChildren(...parts);
+  // The same list and search keep the rows already made (after ↑ or ☆);
+  // another starts again from the first chunk.
+  if (wantFor.list !== lists[cur] || wantFor.q !== q) { wantFor = {list: lists[cur], q}; wantRows = chunk; }
+  rowsEl.replaceChildren();
+  made = madeRows = 0;
+  rowsLeft = shown;
+  fill();
   hint.textContent = !has ? T.hintNoLists : !ch.length ? T.hintEmpty : q && !shown ? f(T.noMatches, search.value.trim()) : "";
   try { localStorage.setItem("cpList", cur); } catch (e) {}
   if (sentOpen !== cur) { sentOpen = cur; ask({open: cur}); } // the player's channel panel shows it too
   refreshGuide(false);
   refreshLive(false);
 }
-search.addEventListener("input", render);
+// Searching waits for a pause in the typing: a long list takes a moment.
+let searchTimer = 0;
+search.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(render, 150); });
 sel.addEventListener("change", () => {
   const info = infoShown;
   cur = +sel.value; search.value = ""; closeEditor(); render();
@@ -738,7 +859,8 @@ function nameEditor(title, value, done) {
   openEditor([el("p", "", title), input, actions(sel, T.save, save)], input);
   input.select();
 }
-$("listnew").addEventListener("click", () => nameEditor(T.newListTitle, "", name => {
+$("listnew").addEventListener("click", () => roomForList() && nameEditor(T.newListTitle, "", name => {
+  if (lists.length >= maxLists) return;
   lists.push({name: name || f(T.defaultName, lists.length + 1), channels: []});
   cur = lists.length - 1;
 }));
@@ -750,6 +872,7 @@ async function update(l) {
   btn.disabled = true;
   const r = await fetchList(l.source);
   btn.disabled = false;
+  if (!lists.includes(l)) return; // deleted, or replaced by a backup, meanwhile
   if (r.error) { say(r.error, true); return; }
   const found = r.channels || [];
   if (!found.length) { say(T.updateEmpty, true); return; }
@@ -760,7 +883,7 @@ async function update(l) {
   l.channels = found.map(c => ({id: c.id, name: c.name || before.get(c.id)?.name || "", group: c.group || "",
     logo: c.logo || before.get(c.id)?.logo || "", tvg: c.tvg || before.get(c.id)?.tvg || ""}));
   if (r.epg && !l.epg) l.epg = r.epg;
-  render(); persist();
+  stale(); render(); persist();
   say(f(T.updated, l.name, fresh, gone, found.length));
 }
 // guideCoverage says how much of a list of n channels the guide covers, and
@@ -791,7 +914,7 @@ function showInfo() {
   let epg = T.infoNo, epgNote = "";
   if (l.epg) {
     epg = host(rawLink(l.epg));
-    if (guide.list === cur && guide.epg === l.epg) {
+    if (guide.list === l && guide.epg === l.epg) {
       epg = f(T.infoGuideNow, epg, count(c => guide.byId.get(c.id)));
       epgNote = guideCoverage(guide.info, n);
     }
@@ -853,7 +976,7 @@ menu.addEventListener("click", e => {
       const v = input.value.trim();
       if (v && !isLink(v)) { err.textContent = T.badLink; err.classList.add("shown"); input.classList.add("bad"); return; }
       l[key] = v;
-      guide.list = -1;
+      guide.list = null;
       closeEditor(); render(); persist();
       say(act === "link" ? (v ? T.linkSaved : T.linkRemoved) : (v ? T.guideSaved : T.guideRemoved));
     };
@@ -865,8 +988,10 @@ menu.addEventListener("click", e => {
   if (act === "delete") {
     openEditor([el("p", "", f(T.deleteAsk, l.name, l.channels.length)),
       actions(sel, T.delete, () => {
-        lists.splice(cur, 1);
-        cur = Math.max(0, cur - 1);
+        const at = lists.indexOf(l); // favourites coming or going since moved it
+        if (at < 0) { closeEditor(); return; }
+        lists.splice(at, 1);
+        cur = Math.max(0, at - 1);
         closeEditor(); render(); persist();
         say(T.listDeleted);
       }, true)]);
@@ -878,54 +1003,120 @@ menu.addEventListener("click", e => {
       (c.name || shortId(c.id)) + "\n" + linkOf(c.id)).join("\n") + "\n");
     say(l.channels.length ? f(T.copied, l.name) : T.nothingToCopy);
   }
-  if (act === "import") {
-    const text = el("textarea"), file = el("input"), pick = el("button", "alt", T.openFile);
-    text.placeholder = T.importText;
-    text.spellcheck = false;
-    file.type = "file"; file.accept = ".m3u,.m3u8,.txt"; file.hidden = true;
-    file.addEventListener("change", async () => { if (file.files[0]) text.value = await file.files[0].text(); });
-    pick.addEventListener("click", () => file.click());
-    const link = el("input");
-    link.placeholder = T.linkToList; link.spellcheck = false;
-    link.setAttribute("aria-label", T.linkToListLabel);
-    link.style.marginTop = "8px";
-    let ok;
-    // A link (in its field, or alone in the box) is downloaded by the app;
-    // anything else is read as the list itself.
-    const run = async () => {
-      let src = link.value.trim(), r;
-      if (!src) {
-        r = await ask({parse: text.value});
-        const lone = text.value.trim();
-        if (!(r.channels || []).length && isLink(lone)) src = lone;
-      }
-      if (src) {
-        ok.disabled = true;
-        say(T.downloading);
-        r = await fetchList(src);
-        ok.disabled = false;
-        if (r.error) { say(r.error, true); return; }
-      }
-      const found = r.channels || [];
-      if (!found.length) { say(src ? T.noChannelsLink : T.noChannelsText, true); return; }
-      const wasEmpty = !l.channels.length;
-      // An empty list the viewer did not name takes the name of the list it gets.
-      if (src && r.name && wasEmpty && defaultName.test(l.name)) l.name = tidy(r.name);
-      // The list remembers its link, so Update can fetch it again; one that
-      // had channels of its own keeps the link it had.
-      if (src && (wasEmpty || !l.source)) l.source = src;
-      if (r.epg && !l.epg) l.epg = r.epg; // its programme guide
-      const n = found.filter(addChannel).length;
-      closeEditor(); render();
-      if (n || src) persist();
-      say(n ? f(T.added, n, found.length, l.name) : T.allThere);
-    };
-    link.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
-    const acts = actions(sel, T.import, run);
-    ok = acts.querySelector("button:not(.alt)");
-    acts.prepend(pick);
-    openEditor([el("p", "", f(T.importInto, l.name)), text, link, file, acts], text);
-  }
+  if (act === "import") openImport(l);
+});
+// openImport opens the form that imports into list l: a pasted text, a file
+// or a link. It returns load, which reads a file into it (a file dropped on
+// the window too).
+function openImport(l) {
+  const text = el("textarea"), file = el("input"), pick = el("button", "alt", T.openFile);
+  text.placeholder = T.importText;
+  text.spellcheck = false;
+  text.setAttribute("aria-label", T.importText);
+  file.type = "file"; file.accept = ".m3u,.m3u8,.txt,.json"; file.hidden = true;
+  const load = async picked => {
+    const r = await readFile(picked);
+    if (r.error) { say(r.error, true); return; }
+    if (isBackup(r.text)) { closeEditor(); say(await restoreBackup(r.text)); return; } // its lists come in whole
+    if (picked.size > maxListBytes) { say(T.fileTooBig, true); return; }
+    text.value = r.text;
+    link.value = "";
+    text.focus();
+  };
+  file.addEventListener("change", () => {
+    const picked = file.files[0];
+    file.value = ""; // the same file again is a change too
+    if (picked) load(picked);
+  });
+  pick.addEventListener("click", () => file.click());
+  const link = el("input");
+  link.placeholder = T.linkToList; link.spellcheck = false;
+  link.setAttribute("aria-label", T.linkToListLabel);
+  link.style.marginTop = "8px";
+  let ok;
+  // A link (in its field, or alone in the box) is downloaded by the app; a
+  // backup brings its lists back whole; anything else is read as the list itself.
+  const run = async () => {
+    let src = link.value.trim(), r;
+    if (!src && isBackup(text.value)) { closeEditor(); say(await restoreBackup(text.value)); return; }
+    ok.disabled = true;
+    if (!src) {
+      r = await ask({parse: text.value});
+      const lone = text.value.trim();
+      if (!(r.channels || []).length && isLink(lone)) src = lone;
+    }
+    if (src) {
+      say(T.downloading);
+      r = await fetchList(src);
+    }
+    ok.disabled = false;
+    // Cancelled, or the list deleted, while it was read: nothing to do.
+    if (!ok.isConnected || !lists.includes(l)) return;
+    if (r.error) { say(src ? r.error : saveError(r.error), true); return; }
+    const found = r.channels || [];
+    if (!found.length) { say(src ? T.noChannelsLink : T.noChannelsText, true); return; }
+    const wasEmpty = !l.channels.length;
+    // An empty list the viewer did not name takes the name of the list it gets.
+    if (src && r.name && wasEmpty && defaultName.test(l.name)) l.name = tidy(r.name);
+    // The list remembers its link, so Update can fetch it again; one that
+    // had channels of its own keeps the link it had. Favourites keep none.
+    if (src && !l.fav && (wasEmpty || !l.source)) l.source = src;
+    if (r.epg && !l.epg) l.epg = r.epg; // its programme guide
+    const have = new Set(l.channels.map(c => c.id));
+    let n = 0, full = false;
+    for (const c of found) {
+      const got = addChannel(c, l, have);
+      if (got > 0) n++; else if (got < 0) full = true;
+    }
+    closeEditor(); stale(); render();
+    if (n || src) persist();
+    if (full) say((n ? f(T.added, n, found.length, l.name) + ". " : "") + f(T.listFull, l.name), true);
+    else say(n ? f(T.added, n, found.length, l.name) : T.allThere);
+  };
+  link.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+  const acts = actions(sel, T.import, run);
+  ok = acts.querySelector("button:not(.alt)");
+  acts.prepend(pick);
+  openEditor([el("p", "", f(T.importInto, l.fav ? T.favorites : l.name)), text, link, file, acts], text);
+  return load;
+}
+// readFile has the app read a file the viewer chose or dropped, whatever
+// Windows saved it as: UTF-8, UTF-16 or Windows-1252 (decodeText in lists.go).
+// {text} or {error} in the page's words.
+const maxListBytes = 8 << 20, maxFileBytes = 64 << 20;
+async function readFile(file) {
+  if (file.size > maxFileBytes) return {error: T.fileTooBig};
+  if (!file.size) return {text: ""};
+  const data = await new Promise(done => {
+    const rd = new FileReader();
+    rd.onload = () => done(String(rd.result || ""));
+    rd.onerror = () => done("");
+    rd.readAsDataURL(file);
+  });
+  const comma = data.indexOf(",");
+  if (comma < 0) return {error: T.fileUnreadable};
+  const r = await ask({file: data.slice(comma + 1)});
+  if (r.error) return {error: r.error === "tooBig" ? T.fileTooBig : T.fileUnreadable};
+  return {text: r.text || ""};
+}
+// isBackup tells a backup of the lists (Settings > Export, here or in another app).
+function isBackup(text) {
+  const t = (text || "").replace(/^\uFEFF/, "").trim();
+  if (t[0] !== "{" || !t.includes("canalpeer-lists")) return false;
+  try { return JSON.parse(t).kind === "canalpeer-lists"; } catch (e) { return false; }
+}
+// A file dropped on the window is imported into the open list, as Open a
+// file would; the web view would otherwise leave the launcher to show it.
+document.addEventListener("dragover", e => {
+  if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+});
+document.addEventListener("drop", e => {
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  e.preventDefault();
+  if (!notesEl.hidden) return;
+  if (!lists.length) { lists.push({name: T.myChannels, channels: []}); cur = 0; render(); persist(); }
+  openImport(lists[cur])(file);
 });
 addf.addEventListener("submit", async e => {
   e.preventDefault();
@@ -934,18 +1125,21 @@ addf.addEventListener("submit", async e => {
   addErr.classList.toggle("shown", !c);
   addId.classList.toggle("bad", !c);
   if (!c) { addErr.textContent = T.notALink; return; }
-  if (!addChannel({id: c.id, name: tidy(addName.value) || c.name})) {
-    say(f(T.already, lists[cur].name), true);
+  const got = addChannel({id: c.id, name: tidy(addName.value) || c.name});
+  if (got <= 0) {
+    say(got < 0 ? f(T.listFull, lists[cur].name) : f(T.already, lists[cur].name), true);
     return;
   }
   addName.value = addId.value = "";
-  render(); persist();
+  stale(); render(); persist();
   say(f(T.addedTo, lists[cur].name));
   addName.focus();
 });
 addId.addEventListener("input", () => { addId.classList.remove("bad"); addErr.classList.remove("shown"); });
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && !editor.hidden && !panel.classList.contains("open")) { e.preventDefault(); closeEditor(); sel.focus(); }
+  if (e.key !== "Escape" || panel.classList.contains("open")) return;
+  if (!editor.hidden) { e.preventDefault(); closeEditor(); sel.focus(); }
+  else if (!menu.hidden) { e.preventDefault(); menu.hidden = true; more.setAttribute("aria-expanded", false); more.focus(); }
 });
 render();
 // paintRecentStars fills the ☆ of the recent channels that are favourites.
@@ -973,12 +1167,7 @@ document.querySelectorAll("#recent .row").forEach(row => {
     if (e.target === idEl) return;
     cpWatch(id);
   });
-  idEl.addEventListener("click", () => {
-    copyText("acestream://" + id);
-    const was = idEl.textContent;
-    idEl.textContent = T.linkCopied;
-    setTimeout(() => { idEl.textContent = was; }, 1500);
-  });
+  idEl.addEventListener("click", () => copyLink(idEl, id)); // an infohash's link is not acestream://<id>
   const star = starButton(false);
   star.classList.add("fav");
   row.querySelector(".save").before(star);
@@ -989,11 +1178,14 @@ document.querySelectorAll("#recent .row").forEach(row => {
   row.querySelector(".save").addEventListener("click", () => {
     // Recent names a channel without one "Unnamed · …": the list shows that by itself.
     const name = row.dataset.name.startsWith(T.unnamed) ? "" : row.dataset.name;
-    if (!lists.length) { lists.push({name: T.myChannels, channels: []}); cur = 0; }
-    const added = addChannel({id, name});
-    say(f(added ? T.savedTo : T.alreadyIn, lists[cur].name));
+    const made = !lists.length;
+    if (made) { lists.push({name: T.myChannels, channels: []}); cur = 0; }
+    const added = addChannel({id, name, logo: knownLogos.get(id)});
+    if (added < 0) say(f(T.listFull, lists[cur].name), true);
+    else say(f(added ? T.savedTo : T.alreadyIn, lists[cur].name));
+    if (added > 0) stale();
     render();
-    if (added) persist();
+    if (added > 0 || made) persist();
   });
   row.querySelector(".forget").addEventListener("click", () => {
     cpForget(id);
@@ -1044,33 +1236,48 @@ async function checkUpdates(first) {
   const msg = {latest: T.updLatest, available: T.updAvailable, staged: T.updStaged, offline: T.updOffline}[r.state] || T.updFailed;
   updHelp.textContent = f(msg, r.version || "");
   if (r.state === "available") {
-    const a = document.createElement("a");
-    a.textContent = T.download;
-    a.tabIndex = 0;
+    const a = el("button", "linkbtn", T.download);
     a.addEventListener("click", () => cpDownload());
-    a.addEventListener("keydown", e => { if (e.key === "Enter") cpDownload(); });
     updHelp.append(" ", a);
   }
 }
 updButton.addEventListener("click", () => { updButton.disabled = true; checkUpdates(true); });
 const backupFile = $("backupfile"), backupHelp = $("backuphelp");
-$("backupout").addEventListener("click", async () => {
-  await saving;
+$("backupout").addEventListener("click", () => queue(async () => { // after the saves before it
   const r = await ask({backup: true});
   backupHelp.textContent = r.error ? f(T.backupFailed, r.error) : f(T.backupSaved, r.file, r.folder);
-});
+}));
 $("backupin").addEventListener("click", () => backupFile.click());
 backupFile.addEventListener("change", async () => {
   const file = backupFile.files[0];
   backupFile.value = "";
   if (!file) return;
-  await saving;
-  const r = await ask({restore: await file.text()});
-  if (r.error) { backupHelp.textContent = T.backupBad; return; }
-  lists = r.lists || [];
-  closeEditor(); render();
-  backupHelp.textContent = f(T.backupDone, r.added, r.joined, r.channels);
+  const r = await readFile(file);
+  backupHelp.textContent = r.error || await restoreBackup(r.text);
 });
+// restoreBackup joins a backup's lists to these, in turn with the saves, and
+// says how it went. The list open stays open, wherever it moved.
+function restoreBackup(text) {
+  return queue(async () => {
+    const open = lists[cur], had = lists.length;
+    const r = await ask({restore: text});
+    let msg;
+    if (r.error) {
+      msg = r.error === "That file is not a Swarm or CanalPeer backup." ? T.backupBad :
+        r.error === T.noAnswer ? r.error : f(T.saveFailed, r.error);
+    } else {
+      lists = r.lists || [];
+      const at = open ? lists.findIndex(x => open.fav ? x.fav : !x.fav && x.name === open.name) : -1;
+      cur = Math.max(0, at);
+      closeEditor(); render();
+      msg = f(T.backupDone, r.added, r.joined, r.channels);
+      const lost = had + r.added - lists.length; // the app keeps 200 lists at most
+      if (lost > 0) msg += " " + f(T.backupLost, lost);
+    }
+    backupHelp.textContent = msg;
+    return msg;
+  });
+}
 const engineOpts = [...panel.querySelectorAll("[data-engine]")], engineHelp = document.getElementById("enginehelp");
 const engineBusy = document.getElementById("enginebusy");
 function markEngine(b) {
@@ -1107,6 +1314,33 @@ document.addEventListener("keydown", e => {
   const i = all.indexOf(document.activeElement), d = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1}[e.key];
   if (i >= 0 && d) { e.preventDefault(); all[Math.max(0, Math.min(all.length - 1, i + d))].focus(); }
 });
+// What's new: this version's notes, opened by the version line, and by
+// themselves right after an update. Esc, the button or a click beside close it.
+const notesEl = $("notes"), notesBody = $("notesbody"), notesOk = $("notesok");
+let notesFrom = null;
+function showNotes(open) {
+  notesEl.hidden = !open;
+  for (const c of document.body.children) if (c !== notesEl && c.tagName !== "SCRIPT") c.inert = open;
+  if (open) {
+    notesFrom = document.activeElement;
+    notesBody.scrollTop = 0;
+    notesOk.focus();
+  } else {
+    (notesFrom?.isConnected && notesFrom !== document.body ? notesFrom : field).focus();
+  }
+}
+$("ver").addEventListener("click", () => showNotes(true));
+notesOk.addEventListener("click", () => showNotes(false));
+notesEl.addEventListener("click", e => { if (e.target === notesEl) showNotes(false); });
+document.addEventListener("keydown", e => { // first, so no other Esc acts under the notes
+  if (notesEl.hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); showNotes(false); }
+  if (e.key === "Tab") { // the notes and their button, round and round
+    e.preventDefault();
+    (document.activeElement === notesOk ? notesBody : notesOk).focus();
+  }
+}, true);
+if ({{.AutoNotes}}) showNotes(true);
 function copyText(text) {
   const ta = document.createElement("textarea");
   ta.value = text;
