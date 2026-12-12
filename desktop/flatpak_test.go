@@ -11,7 +11,7 @@ import (
 )
 
 func TestFlatpakMpvRunsThroughAWrapperThatSharesTheDataDir(t *testing.T) {
-	bin, data := t.TempDir(), filepath.Join(t.TempDir(), "it's CanalPeer")
+	bin, data := t.TempDir(), filepath.Join(t.TempDir(), "it's Swarm")
 	os.MkdirAll(data, 0o755)
 	t.Setenv("PATH", bin+":/bin:/usr/bin")
 	if _, ok := flatpakMpv(data); ok {

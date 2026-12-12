@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -216,6 +217,9 @@ func parseChannels(text string) []listChannel {
 // parseList is parseChannels plus the playlist's programme guide: the first
 // link of its #EXTM3U url-tvg (or x-tvg-url), "" without one.
 func parseList(text string) (channels []listChannel, epg string) {
+	if ch, ok := parseJSON(text); ok {
+		return ch, ""
+	}
 	out := []listChannel{}
 	seen := map[string]bool{}
 	pending := ""       // the name an #EXTINF line gave the next link
@@ -280,6 +284,55 @@ func parseList(text string) (channels []listChannel, epg string) {
 		out = append(out, listChannel{ID: id, Name: name, Group: group, Logo: pic, Tvg: gid})
 	}
 	return out, epg
+}
+
+// parseJSON reads text that is JSON, such as a backup of the lists or a
+// file of channels: every object in it with a channel "id" is a channel, with
+// its "name", "group", "logo" and "tvg" if it has them. Read line by line, the
+// same text would give channels named after the key ("id"). ok is false for
+// text that is not JSON or holds no channel.
+func parseJSON(text string) (channels []listChannel, ok bool) {
+	t := strings.TrimSpace(strings.TrimPrefix(text, "\uFEFF"))
+	if t == "" || t[0] != '{' && t[0] != '[' {
+		return nil, false
+	}
+	var v any
+	if json.Unmarshal([]byte(t), &v) != nil {
+		return nil, false
+	}
+	out := []listChannel{}
+	seen := map[string]bool{}
+	str := func(m map[string]any, k string) string { s, _ := m[k].(string); return s }
+	var walk func(any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, e := range v {
+				walk(e)
+			}
+		case map[string]any:
+			if raw := str(v, "id"); raw != "" {
+				if id, err := ace.Normalize(raw); err == nil && id != "" {
+					if !seen[id] && len(out) < maxListChannels {
+						seen[id] = true
+						out = append(out, listChannel{ID: id, Name: cleanName(str(v, "name")), Group: cleanName(str(v, "group")),
+							Logo: cleanSource(str(v, "logo")), Tvg: cleanName(str(v, "tvg"))})
+					}
+					return
+				}
+			}
+			keys := make([]string, 0, len(v))
+			for k := range v {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys) // the same file gives the channels in the same order
+			for _, k := range keys {
+				walk(v[k])
+			}
+		}
+	}
+	walk(v)
+	return out, len(out) > 0
 }
 
 // channelOnLine finds the first word of line that is a channel, and names it

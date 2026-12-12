@@ -31,7 +31,7 @@ private const val TAG = "canalpeer"
 
 /**
  * Engine mode: the core listens on 127.0.0.1:6878 as the official AceStream engine
- * would, so list apps (OTT Navigator) play channels through CanalPeer with their own
+ * would, so list apps (OTT Navigator) play channels through Swarm with their own
  * player. Runs under a notification with Turn off while the setting is on; the locks
  * are held only while a channel plays, so an idle engine costs no battery.
  *

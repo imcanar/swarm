@@ -54,6 +54,7 @@ type harness struct {
 	warpDelay         time.Duration
 	onWarp            bool
 	remembered        bool
+	off               bool          // the mode is Off
 	switchAfter       time.Duration // 0: an hour, the rule never fires
 	warpCalls         int
 	switches          int
@@ -131,6 +132,11 @@ func (h *harness) deps(stallAfter, giveUpAfter time.Duration) deps {
 		},
 		onWarp:     func() bool { return h.onWarp },
 		remembered: func(time.Time) bool { return h.remembered },
+		off: func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.off
+		},
 		switched: func(time.Time) {
 			h.mu.Lock()
 			h.switches++

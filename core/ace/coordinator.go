@@ -1,6 +1,7 @@
 package ace
 
 import (
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,6 +43,14 @@ type ChunkRef struct {
 	Chunk int
 }
 
+// assignment is who a chunk was last handed to, and the peer before: a reply
+// that arrives past AssignCooldown, after the chunk went to another, is still
+// the chunk we asked for.
+type assignment struct {
+	at        time.Time
+	src, prev string
+}
+
 // Coordinator tracks the live edge and the received chunks, tells peers which
 // chunks to (re-)request, and writes the reassembled window out in order.
 //
@@ -58,6 +67,7 @@ type Coordinator struct {
 	reasm    *Reassembler
 	edge     int64 // highest piece any peer claims
 	trusted  int64 // the edge two peers agree on (see NoteEdge)
+	lone     bool  // trusted was last moved by a lone peer, unconfirmed
 	peerEdge map[string]int64
 	chunkLen int
 	synced   bool
@@ -69,8 +79,9 @@ type Coordinator struct {
 	// from one peer alone: a second failure then names the liar.
 	solo map[int64]*soloist
 	// assigned records when each chunk was last handed to some peer, which is
-	// how many peers calling Wanted split the window between them.
-	assigned map[ChunkRef]time.Time
+	// how many peers calling Wanted split the window between them, and to
+	// whom: a peer's chunk is only taken if it was asked of that peer.
+	assigned map[ChunkRef]assignment
 
 	seed     *seedStore   // the recent pieces, raw, to pass on
 	uploaded atomic.Int64 // PIECE payload bytes sent to peers
@@ -90,7 +101,7 @@ func NewCoordinator(out func([]byte), pieceLen, chunkLen, sigLen int, t Tuning) 
 		trusted:  -1,
 		peerEdge: map[string]int64{},
 		chunkLen: chunkLen,
-		assigned: map[ChunkRef]time.Time{},
+		assigned: map[ChunkRef]assignment{},
 		solo:     map[int64]*soloist{},
 		seed:     newSeedStore(max(1, pieceLen/chunkLen)),
 	}
@@ -124,7 +135,7 @@ func (c *Coordinator) NoteEdge(src string, piece int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	prev, known := c.peerEdge[src]
-	if piece < 0 || known && piece <= prev || !known && len(c.peerEdge) >= maxEdgeSources {
+	if piece < 0 || piece > maxPiece || known && piece <= prev || !known && len(c.peerEdge) >= maxEdgeSources {
 		return
 	}
 	c.peerEdge[src] = piece
@@ -144,6 +155,18 @@ const maxLoneJump = 1 << 16
 
 // maxEdgeSources bounds the vote's bookkeeping; MaxPeers is far below it.
 const maxEdgeSources = 4096
+
+// maxPiece is past any real live channel (35,000 years of one-second pieces):
+// a claim beyond it is a lie, and would overflow the window arithmetic.
+const maxPiece = 1 << 40
+
+// addSat is a+b for b >= 0, saturating instead of overflowing.
+func addSat(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
 
 func (c *Coordinator) updateEdges() {
 	first, second := int64(-1), int64(-1)
@@ -166,8 +189,26 @@ func (c *Coordinator) updateEdges() {
 		if c.trusted >= 0 && first > c.trusted+maxLoneJump {
 			second = c.trusted
 		}
+		if second > c.trusted {
+			c.lone = true
+		}
+	} else if c.lone && second >= 0 && second < c.trusted-maxLoneJump && c.played == 0 {
+		// The first peer alone set the edge, and nothing it pointed at ever
+		// played: peers that agree on one far below it outvote it. Without
+		// this a lying first peer freezes the swarm for good.
+		c.trusted = second
+		c.lone = false
+		if front, started := c.reasm.Front(); started && front > second {
+			for _, p := range c.reasm.Reset() {
+				c.seed.drop(p)
+			}
+			clear(c.solo)
+		}
 	}
-	// Both only move forward.
+	if second > c.trusted && len(c.peerEdge) > 1 {
+		c.lone = false
+	}
+	// Both only move forward, but for the case above.
 	c.trusted = max(c.trusted, second)
 	c.edge = max(c.edge, first)
 }
@@ -176,23 +217,25 @@ func (c *Coordinator) updateEdges() {
 // sends (wrong size), and the caller should drop that peer: holding oversized
 // chunks of pieces that never complete is a memory exhaustion attack.
 func (c *Coordinator) Sink(piece int64, chunk int, data []byte) bool {
-	ok, _ := c.sink("", piece, chunk, data)
+	ok, _ := c.sink("", Piece{Index: piece, Chunk: chunk, Data: data})
 	return ok
 }
 
 // Take is Sink for a chunk from the peer src, plus Keep when the chunk was
-// stored: one outside the window is never passed on, so a peer cannot fill
-// the seed store with junk. It also returns false when src alone sent a piece
-// that failed its signature.
+// stored: one outside the window, or not asked of src, is never passed on, so
+// a peer cannot fill the seed store with junk. It also returns false when src
+// alone sent a piece that failed its signature, or sent a chunk nobody asked
+// it for.
 func (c *Coordinator) Take(src string, p Piece) bool {
-	ok, stored := c.sink(src, p.Index, p.Chunk, p.Data)
-	if stored {
-		c.Keep(p)
-	}
+	ok, _ := c.sink(src, p)
 	return ok
 }
 
-func (c *Coordinator) sink(src string, piece int64, chunk int, data []byte) (ok, stored bool) {
+// sink stores a chunk; from a peer (src not empty), only one handed to it by
+// WantedBy, and it is kept to pass on under the same lock, so the seed store
+// holds exactly the chunks the reassembler verifies.
+func (c *Coordinator) sink(src string, p Piece) (ok, stored bool) {
+	piece, chunk, data := p.Index, p.Chunk, p.Data
 	if len(data) != c.chunkLen {
 		return false, false
 	}
@@ -211,7 +254,7 @@ func (c *Coordinator) sink(src string, piece int64, chunk int, data []byte) (ok,
 		c.reasm.ResyncTo(max(0, c.trusted-int64(c.tune.BufferDepth)))
 		c.skipped++
 	}
-	if front, _ := c.reasm.Front(); piece > front+2*int64(c.tune.RequestAhead) {
+	if front, _ := c.reasm.Front(); piece > addSat(front, 2*int64(c.tune.RequestAhead)) {
 		return true, false // far past anything requested: an honest peer does not send it
 	}
 	solo := c.solo[piece]
@@ -219,20 +262,41 @@ func (c *Coordinator) sink(src string, piece int64, chunk int, data []byte) (ok,
 		if solo.at.IsZero() || solo.src != src {
 			return true, false // asked of several peers before it failed: late
 		}
+	}
+	if src != "" {
+		if !c.reasm.Wants(piece, chunk) {
+			return true, false // held already, complete or behind: a late duplicate
+		}
+		a, asked := c.assigned[ChunkRef{piece, chunk}]
+		if !asked {
+			return false, false // pushed unasked: no honest peer does that
+		}
+		if a.src != src && a.prev != src {
+			return true, false // asked long ago, and of others since: late
+		}
+	}
+	if solo != nil {
 		solo.at = c.now()
 	}
+	took := c.reasm.Wants(piece, chunk)
 	done, bad := c.reasm.Add(piece, chunk, data)
 	if bad {
 		c.rejected++
 		c.seed.drop(piece)
-		for p := range c.solo {
-			if p < front {
-				delete(c.solo, p)
+		for pi := range c.solo {
+			if pi < front {
+				delete(c.solo, pi)
 			}
 		}
 		c.solo[piece] = &soloist{} // whoever asks next fetches all of it
 		// Sent by several peers, any of them may have lied; sent by one, it did.
 		return solo == nil, false
+	}
+	if !took {
+		return true, false
+	}
+	if src != "" {
+		c.Keep(p)
 	}
 	if done != nil {
 		delete(c.solo, piece)
@@ -282,7 +346,8 @@ func (c *Coordinator) WantedBy(src string, peerMin, peerMax int64, limit int) []
 		}
 		front = max(0, c.trusted-int64(c.tune.BufferDepth))
 	}
-	hi := min(c.edge, front+int64(c.tune.RequestAhead))
+	start := front
+	hi := min(c.edge, addSat(front, int64(c.tune.RequestAhead)))
 	if peerMax >= 0 {
 		hi = min(hi, peerMax)
 	}
@@ -312,16 +377,23 @@ func (c *Coordinator) WantedBy(src string, peerMin, peerMax int64, limit int) []
 			if c.reasm.Has(pi, ci) {
 				continue
 			}
-			if t, ok := c.assigned[ref]; ok && now.Sub(t) < c.tune.AssignCooldown {
+			a, ok := c.assigned[ref]
+			if ok && now.Sub(a.at) < c.tune.AssignCooldown {
 				continue // recently handed to another peer; let it try
 			}
-			c.assigned[ref] = now
+			if a.src != src {
+				a.prev = a.src
+			}
+			a.at, a.src = now, src
+			c.assigned[ref] = a
 			want = append(want, ref)
 		}
 	}
 	if len(c.assigned) > 100000 { // bound the bookkeeping
-		for ref, t := range c.assigned {
-			if now.Sub(t) > 5*time.Second {
+		// Pieces behind playback are never taken again; the rest go once no
+		// reply can still be on its way (a peer silent this long is dropped).
+		for ref, a := range c.assigned {
+			if ref.Piece < start || now.Sub(a.at) > time.Minute {
 				delete(c.assigned, ref)
 			}
 		}

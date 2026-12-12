@@ -11,7 +11,7 @@ class TargetsTest {
     private fun cp(name: String, ip: String) = Target(name, ip, Kind.CANALPEER, port = 4000)
     private fun dlna(name: String, ip: String) = Target(name, ip, Kind.DLNA, control = "http://$ip/ctl")
 
-    // A Fire TV with CanalPeer open that also answers DLNA shows once, as CanalPeer.
+    // A Fire TV with Swarm open that also answers DLNA shows once, as Swarm.
     @Test fun sameIpShowsOnceAsCanalPeer() {
         val merged = mergeTargets(listOf(cp("Fire TV", "192.168.1.20")), listOf(dlna("Fire TV DLNA", "192.168.1.20")))
         assertEquals(listOf(cp("Fire TV", "192.168.1.20")), merged)
@@ -31,7 +31,7 @@ class TargetsTest {
 
     @Test fun nothingFound() = assertEquals(emptyList<Target>(), mergeTargets(emptyList(), emptyList()))
 
-    // DLNA sends are live only; CanalPeer TVs play movies themselves.
+    // DLNA sends are live only; Swarm TVs play movies themselves.
     @Test fun moviesOnlyGoToCanalPeer() {
         assertTrue(targetEnabled(cp("Fire TV", "1.1.1.1"), isMovie = true))
         assertTrue(targetEnabled(cp("Fire TV", "1.1.1.1"), isMovie = false))

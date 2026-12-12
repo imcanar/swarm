@@ -34,7 +34,7 @@ class Users {
 }
 
 /**
- * While CanalPeer is on screen on a TV, phones on the LAN find it as
+ * While Swarm is on screen on a TV, phones on the LAN find it as
  * _canalpeer._tcp and send it a channel to play, or stop. Each screen calls
  * start in onStart and stop in onStop; the next screen starts before the last
  * one stops, so the receiver stays up across them. Main thread only.

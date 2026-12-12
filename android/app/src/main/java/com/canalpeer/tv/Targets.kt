@@ -7,10 +7,10 @@ import org.json.JSONArray
 
 enum class Kind { CANALPEER, DLNA }
 
-/** A TV the phone can send to: a CanalPeer TV (ip:port, its receiver) or a DLNA renderer (its control URL). */
+/** A TV the phone can send to: a Swarm or CanalPeer TV (ip:port, its receiver) or a DLNA renderer (its control URL). */
 data class Target(val name: String, val ip: String, val kind: Kind, val port: Int = 0, val control: String = "")
 
-/** One row per TV: a TV found both ways is the CanalPeer one (it plays the channel itself). By name. */
+/** One row per TV: a TV found both ways is the Swarm one (it plays the channel itself). By name. */
 fun mergeTargets(canalpeer: List<Target>, dlna: List<Target>): List<Target> =
     (canalpeer + dlna).distinctBy { it.ip }.sortedBy { it.name.lowercase() }
 
@@ -30,7 +30,7 @@ fun parseDlna(json: String): List<Target> = try {
 }
 
 /**
- * POSTs to a CanalPeer TV's receiver; true on 200. Straight to the LAN, never
+ * POSTs to a Swarm or CanalPeer TV's receiver; true on 200. Straight to the LAN, never
  * through WARP's proxy, on a plain socket: the app's network security config
  * allows cleartext HTTP only to 127.0.0.1, and a LAN IP cannot be listed there.
  * Blocking: call it off the main thread.

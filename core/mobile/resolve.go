@@ -217,7 +217,7 @@ func (rc resolveChain) race(ctx context.Context, id string) (ace.Descriptor, err
 
 // fromMirror looks a channel up in a mirror's copy of the site's archive.
 func (rc resolveChain) fromMirror(ctx context.Context, url, id string) (ace.Descriptor, error) {
-	gz, err := rc.fetchMirror(ctx, url)
+	gz, err := rc.mirrorCopy(ctx, url)
 	if err != nil {
 		return ace.Descriptor{}, err
 	}
@@ -225,6 +225,60 @@ func (rc resolveChain) fromMirror(ctx context.Context, url, id string) (ace.Desc
 		return d, nil
 	}
 	return ace.Descriptor{}, fmt.Errorf("mirror: %s not listed", id)
+}
+
+// mirrorTTL is how long a mirror's copy answers the lookups after the one
+// that downloaded it: while the site is blocked every channel the device does
+// not know is a miss, and probing a list misses 8 at a time. The mirrors are
+// published hourly. One gzipped copy per mirror, a few MB.
+const mirrorTTL = 5 * time.Minute
+
+var mirrorCopies = struct {
+	sync.Mutex
+	m map[string]*mirrorFetch // by URL
+}{m: map[string]*mirrorFetch{}}
+
+// mirrorFetch is one download of a mirror's copy; gz and err are set before
+// done closes.
+type mirrorFetch struct {
+	done chan struct{}
+	gz   []byte
+	err  error
+}
+
+// mirrorCopy is fetchMirror shared: callers at the same time wait for one
+// download, and a good copy is kept mirrorTTL. A failure is not kept.
+func (rc resolveChain) mirrorCopy(ctx context.Context, url string) ([]byte, error) {
+	mirrorCopies.Lock()
+	f := mirrorCopies.m[url]
+	if f == nil {
+		f = &mirrorFetch{done: make(chan struct{})}
+		mirrorCopies.m[url] = f
+		go func() {
+			// Not the first caller's to cancel: the others wait for it too.
+			// fetchMirror bounds it.
+			f.gz, f.err = rc.fetchMirror(context.WithoutCancel(ctx), url)
+			close(f.done)
+			keepFor := mirrorTTL
+			if f.err != nil {
+				keepFor = 0
+			}
+			time.AfterFunc(keepFor, func() {
+				mirrorCopies.Lock()
+				defer mirrorCopies.Unlock()
+				if mirrorCopies.m[url] == f {
+					delete(mirrorCopies.m, url)
+				}
+			})
+		}()
+	}
+	mirrorCopies.Unlock()
+	select {
+	case <-f.done:
+		return f.gz, f.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // fetchMirror downloads a mirror's archive: the gzipped batch, served as is.
@@ -417,8 +471,12 @@ func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, al
 	}
 	// Set by hand, so the transport leaves the body gzipped: it is kept as is.
 	req.Header.Set("Accept-Encoding", "gzip")
-	if tag, err := os.ReadFile(tagPath); err == nil && len(all) > 0 {
-		req.Header.Set("If-None-Match", string(tag))
+	// Only for a copy that reads: a torn one must be downloaded again, not
+	// kept by a 304.
+	if tag, err := os.ReadFile(tagPath); err == nil && len(tag) > 0 {
+		if _, err := readBatch(all); err == nil {
+			req.Header.Set("If-None-Match", string(tag))
+		}
 	}
 	resp, err := rc.client.Do(req)
 	if err != nil {
@@ -455,7 +513,7 @@ func (rc resolveChain) syncMirrors(ctx context.Context, allPath string) {
 	have, _ := os.ReadFile(allPath)
 	best, bestSeq := []byte(nil), lastSeq(have)
 	for _, m := range rc.mirrors {
-		gz, err := rc.fetchMirror(ctx, m)
+		gz, err := rc.mirrorCopy(ctx, m)
 		if err != nil {
 			log.Print("descriptor mirror: ", err)
 			continue
@@ -469,11 +527,24 @@ func (rc resolveChain) syncMirrors(ctx context.Context, allPath string) {
 	}
 }
 
+// writeFile replaces path whole: a temporary file of its own (writers run at
+// once: sync, and resolves keeping what they found), renamed over it.
 func writeFile(path string, b []byte) error {
-	os.MkdirAll(filepath.Dir(path), 0o700)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	dir := filepath.Dir(path)
+	os.MkdirAll(dir, 0o700)
+	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }

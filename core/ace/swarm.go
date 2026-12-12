@@ -41,6 +41,9 @@ const (
 	// retryPeer is how long a dialled peer waits before it is dialled again:
 	// a seeder that dropped must come back while others keep the pool busy.
 	retryPeer = 2 * time.Minute
+	// maxQueue bounds the peers waiting to be dialled: every announce brings
+	// hundreds, far more than dialling clears, so the oldest are let go.
+	maxQueue = 4096
 )
 
 func NewSwarm(cfg SwarmConfig) *Swarm {
@@ -130,6 +133,12 @@ func (s *Swarm) Run(ctx context.Context) error {
 				queue = append(queue, p)
 				n++
 			}
+		}
+		if over := len(queue) - maxQueue; over > 0 {
+			for _, p := range queue[:over] {
+				delete(queued, p)
+			}
+			queue = queue[:copy(queue, queue[over:])]
 		}
 		return n
 	}

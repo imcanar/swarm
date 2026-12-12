@@ -157,7 +157,7 @@ func TestRealMpv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.showText("CanalPeer", 2000); err != nil {
+	if err := m.showText("Swarm", 2000); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := m.get("idle-active"); err != nil || v != true {

@@ -336,7 +336,7 @@ func fetchGuide(link string, now time.Time) (*guide, error) {
 
 // userAgent names the app to the sites it downloads from; some (Wikimedia's)
 // refuse a request that does not say who makes it.
-func userAgent() string { return "CanalPeer/" + Version + " (+https://canalpeer.com)" }
+func userAgent() string { return "Swarm/" + Version + " (+https://github.com/imcanar/swarm)" }
 
 // Version is the app's, for the User-Agent of what the lists download.
 var Version = "0.0.0"

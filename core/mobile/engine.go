@@ -214,7 +214,7 @@ func (e *engine) join(id string) (*Session, error) {
 }
 
 // viewing returns the pipe offset a live request's byte 0 is at. Unlike
-// CanalPeer's own player, a request from the start (no Range, or bytes=0-) is
+// Swarm's own player, a request from the start (no Range, or bytes=0-) is
 // a new viewing: another app, or the same one zapping back. The first viewing
 // starts at the session's first byte; later ones join near live, with the
 // player's own jump-to-live margin. A reconnect keeps its viewing's origin.

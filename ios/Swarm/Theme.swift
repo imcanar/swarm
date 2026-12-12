@@ -27,7 +27,11 @@ extension Font {
         case .semibold, .medium: "Outfit-SemiBold"
         default: "Outfit-Regular"
         }
-        return .custom(name, size: UIFont.preferredFont(forTextStyle: style.uiKit).pointSize, relativeTo: style)
+        // The size at the default text size: relativeTo scales it to the viewer's,
+        // once (the viewer's own size here would scale twice).
+        let base = UIFont.preferredFont(forTextStyle: style.uiKit,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+        return .custom(name, size: base, relativeTo: style)
     }
 }
 

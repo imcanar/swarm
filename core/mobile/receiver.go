@@ -4,8 +4,10 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 
 	"rsc.io/qr"
@@ -44,6 +46,9 @@ func Listen(r Receiver) (int, error) {
 		w.Write(receiverPage)
 	})
 	mux.HandleFunc("POST /play", func(w http.ResponseWriter, req *http.Request) {
+		if !fromSender(w, req) {
+			return
+		}
 		var body struct{ ID string }
 		if err := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4<<10)).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -56,16 +61,54 @@ func Listen(r Receiver) (int, error) {
 		}
 		r.Play(id)
 	})
-	mux.HandleFunc("POST /stop", func(http.ResponseWriter, *http.Request) { r.Stop() })
+	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, req *http.Request) {
+		if fromSender(w, req) {
+			r.Stop()
+		}
+	})
 	receiver.mu.Lock()
 	defer receiver.mu.Unlock()
 	if receiver.srv != nil {
 		receiver.srv.Close()
 	}
-	receiver.srv = &http.Server{Handler: mux}
+	receiver.srv = &http.Server{Handler: lanHost(mux)}
 	receiver.port = ln.Addr().(*net.TCPAddr).Port
 	go receiver.srv.Serve(ln)
 	return receiver.port, nil
+}
+
+// lanHost refuses a Host that is not an IP literal or a .local name: a web
+// page could rebind its own DNS name to the TV's address. "canalpeer" is what
+// the iOS sender sends.
+func lanHost(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		host := req.Host
+		if hh, _, err := net.SplitHostPort(host); err == nil {
+			host = hh
+		}
+		host = strings.TrimSuffix(strings.ToLower(host), ".")
+		if net.ParseIP(host) == nil && !strings.HasSuffix(host, ".local") && host != "canalpeer" && host != "localhost" {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, req)
+	})
+}
+
+// fromSender refuses a POST that any web page could make: one from another
+// origin, or not JSON (a JSON body makes a browser ask first, and the
+// receiver answers no preflight). The apps send no Origin; the receiver's
+// page sends its own.
+func fromSender(w http.ResponseWriter, req *http.Request) bool {
+	if o := req.Header.Get("Origin"); o != "" && o != "http://"+req.Host {
+		http.Error(w, "forbidden origin", http.StatusForbidden)
+		return false
+	}
+	if t, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || t != "application/json" {
+		http.Error(w, "JSON only", http.StatusUnsupportedMediaType)
+		return false
+	}
+	return true
 }
 
 // StopListening closes the receiver. Safe to repeat.

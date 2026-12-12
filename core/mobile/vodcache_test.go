@@ -69,3 +69,30 @@ func TestPrepareCacheCapsToWhatFits(t *testing.T) {
 		t.Fatalf("short film: %d %v", capacity, err)
 	}
 }
+
+func TestPrepareCacheSparesMoviesPlaying(t *testing.T) {
+	root := t.TempDir()
+	movieDir(t, root, "playing", 200<<20, 3*time.Hour)
+	movieDir(t, root, "stale", 10, 8*24*time.Hour)
+	movieDir(t, root, "idle", 200<<20, time.Hour)
+	release := useMovie(root, "playing")
+	staleDone := useMovie(root, "stale")
+	free := fakeDisk(t, root, cacheReserve+100<<20)
+	// Wants 500 MiB, and only "idle" may go: it ends up capped.
+	_, capacity, err := prepareCache(root, "new", 500<<20, free, time.Now())
+	if err != nil || capacity != 300<<20 {
+		t.Fatalf("capacity %d %v", capacity, err)
+	}
+	if !exists(filepath.Join(root, "playing", "0")) || !exists(filepath.Join(root, "stale", "0")) || exists(filepath.Join(root, "idle")) {
+		t.Fatal("a movie in use was deleted, or the idle one kept")
+	}
+	release()
+	release() // safe to repeat
+	staleDone()
+	if _, _, err := prepareCache(root, "new", 500<<20, free, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(root, "playing")) || exists(filepath.Join(root, "stale")) {
+		t.Fatal("released movies kept")
+	}
+}

@@ -72,7 +72,7 @@
     <string name="from_link_help">La dirección de una lista M3U (https://…). También valen enlaces de GitHub e IPFS.</string>
     <string name="link_to_list">https://…</string>
     <string name="from_text">O pega la lista</string>
-    <string name="import_text">Una lista M3U, o enlaces acestream:// o IDs de contenido, uno por línea (el nombre puede ir antes o después).</string>
+    <string name="import_text">Una lista M3U, o enlaces acestream:// o IDs de contenido, uno por línea (el nombre puede ir antes o después). También la copia de seguridad (.json) de Swarm o CanalPeer: entran todas sus listas.</string>
     <string name="open_file">Abrir un archivo…</string>
     <string name="import_into_label">Guardar en</string>
     <string name="as_new_list">Una lista nueva</string>
@@ -133,4 +133,18 @@
     <string name="backup_bad">Ese archivo no es una copia de Swarm ni de CanalPeer.</string>
     <string name="backup_done">Hecho: %1$d listas añadidas, %2$d juntadas con las tuyas, %3$d canales nuevos.</string>
     <string name="source_code">El código de Swarm en GitHub</string>
+    <string name="airplay_title">Apple TV o tele con AirPlay</string>
+    <string name="airplay_how">Abre el Centro de control, toca Duplicar pantalla y elige la tele. El vídeo ocupa toda la tele y este móvil se queda con los controles.</string>
+    <string name="tv_playing">Viéndose en la tele</string>
+    <string name="tv_playing_how">Cambia de canal o pausa desde aquí. Para dejar de verlo en la tele, abre el Centro de control y detén Duplicar pantalla.</string>
+    <string name="file_unreadable">No se pudo leer ese archivo.</string>
+    <string name="send_denied">Swarm no puede buscar teles: tiene la Red local desactivada. Actívala en Ajustes › Privacidad y seguridad › Red local.</string>
+    <string name="send_none">No hay ninguna tele con Swarm abierto en esta wifi. Abre Swarm en la tele, o usa AirPlay, aquí debajo.</string>
+    <string name="ns_local_network">Swarm busca teles en tu red para poner un canal en ellas.</string>
+    <string name="lists_full">No caben más listas (200 como mucho): borra alguna primero.</string>
+    <string name="guide_cant_open">el enlace no se puede abrir</string>
+    <string name="guide_bad_zip">la guía es un zip dañado</string>
+    <string name="guide_zip_empty">el zip de la guía está vacío</string>
+    <string name="guide_bad_gzip">la guía es un gzip dañado</string>
+    <string name="guide_format">la guía está en %s, que la app no lee</string>
 </resources>

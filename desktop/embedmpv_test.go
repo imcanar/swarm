@@ -110,6 +110,6 @@ func TestRemoveLegacyMpvKeepsOtherMpv(t *testing.T) {
 	}
 	removeLegacyMpv(dir)
 	if _, err := os.Stat(filepath.Join(dir, "mpv", "mpv.exe")); err != nil {
-		t.Fatal("a mpv folder that is not CanalPeer's was removed")
+		t.Fatal("a mpv folder that is not Swarm's was removed")
 	}
 }

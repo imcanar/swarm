@@ -20,7 +20,7 @@ type backup struct {
 	Lists   []List `json:"lists"`
 }
 
-var errNotBackup = errors.New("That file is not a CanalPeer backup.")
+var errNotBackup = errors.New("That file is not a Swarm or CanalPeer backup.")
 
 // exportLists is the backup of the lists in dir, as JSON text.
 func exportLists(dir string, now time.Time) string {

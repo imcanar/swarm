@@ -99,9 +99,14 @@ make ios-device TEAM=<personal team> DEVICE=<udid>   # debug build on a cabled i
 ### Release
 
 Set `ios/VERSION` to the other apps' version, then `scripts/package-ios.sh
-release` writes the unsigned, privacy-checked `dist/Swarm-<version>-ios.ipa`.
-Attach it to the GitHub release: the app finds the newest release's
-`*-ios.ipa` and links to it; installing it is the viewer's own step again.
+release` writes the unsigned, privacy-checked `dist/Swarm-<version>-ios.ipa`
+from HEAD (a clean tree, with the version's notes dated), and
+`scripts/package-ios.sh publish` attaches it to that version's GitHub release:
+the app finds the newest `Swarm-*-ios.ipa` there and links to it; installing
+it is the viewer's own step again. `scripts/package-ios.sh test` packages the
+working tree as `dist/Swarm-<version>-ios-test.ipa`, to try on a device. The
+build number (`ios/BUILD_NUMBER`, the last one used) goes up with every package and
+shows next to the version: "1.0.0 (7)".
 
 The texts are Android's: `scripts/ios-strings.py` (run by `make ios-project`)
 writes the `Localizable.strings` from `android/.../values*/strings.xml`. Send

@@ -18,13 +18,17 @@ import (
 // network, so the download runs apart: {"fetch": link} starts it and answers
 // with a ticket at once, and the app asks {"poll": ticket} until it is done.
 
-const maxListBytes = 8 << 20
+const (
+	maxListBytes = 8 << 20
+	fetchKeep    = 10 * time.Minute // how long a finished download waits to be asked for
+)
 
 // listClient follows the app's route, WARP included when the viewer chose it.
 var listClient = route.HTTPClient(30 * time.Second)
 
 type fetchResult struct {
 	ready    bool
+	at       time.Time // when it finished
 	channels []listChannel
 	name     string // what the list calls itself, or its link's file name
 	epg      string // the list's programme guide, if it names one
@@ -44,6 +48,13 @@ func startFetch(link string) (int, error) {
 		return 0, errors.New("That is not an http:// or https:// link.")
 	}
 	fetches.Lock()
+	// A finished download nobody asked for (the app closed the screen that
+	// wanted it) goes after a while: a list can be megabytes.
+	for t, r := range fetches.jobs {
+		if r.ready && time.Since(r.at) > fetchKeep {
+			delete(fetches.jobs, t)
+		}
+	}
 	fetches.next++
 	ticket := fetches.next
 	fetches.jobs[ticket] = fetchResult{}
@@ -51,6 +62,7 @@ func startFetch(link string) (int, error) {
 	go func() {
 		r := fetchResult{ready: true}
 		text, err := fetchText(u.String())
+		r.at = time.Now()
 		if err != nil {
 			r.err = err.Error()
 		} else {
@@ -124,7 +136,7 @@ func fetchOne(link string) (string, error) {
 	if err != nil {
 		return "", errors.New("That link cannot be opened.")
 	}
-	req.Header.Set("User-Agent", "CanalPeer")
+	req.Header.Set("User-Agent", "Swarm")
 	resp, err := listClient.Do(req)
 	if err != nil {
 		return "", errors.New("The link could not be opened. Check it, or try with the VPN on.")

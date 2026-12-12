@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -67,11 +68,18 @@ func (s *seedStore) keep(p Piece) {
 }
 
 // drop forgets a piece that failed its signature: it is never passed on. Its
-// place in the eviction queue stays, and is skipped when it comes up.
+// place in the eviction queue goes too, or a copy fetched again would be
+// evicted early, when that stale place comes up.
 func (s *seedStore) drop(piece int64) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.pieces[piece] == nil {
+		return
+	}
 	s.dropLocked(piece)
-	s.mu.Unlock()
+	if i := slices.Index(s.order, piece); i >= 0 {
+		s.order = slices.Delete(s.order, i, i+1)
+	}
 }
 
 func (s *seedStore) dropLocked(piece int64) {

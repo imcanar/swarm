@@ -40,6 +40,34 @@ func TestParseChannelsM3U(t *testing.T) {
 	}
 }
 
+// A backup of the lists pasted or opened as a list: its channels, with their
+// names, groups and logos, not channels named "id" after the key.
+func TestParseChannelsJSON(t *testing.T) {
+	text := `{"kind": "canalpeer-lists", "version": 1, "saved": 1, "lists": [
+ {"name": "Uno", "channels": [
+  {"id": "` + idA + `", "name": "Canal Uno", "group": "Sport", "logo": "https://example.com/uno.png", "tvg": "uno"},
+  {"id": "` + idB + `", "name": "Canal Dos"}]},
+ {"name": "Dos", "channels": [
+  {"id": "` + idA + `", "name": "Again"},
+  {"id": "not a channel", "name": "Nada"},
+  {"id": "` + idC + `"}]}]}`
+	want := []listChannel{
+		{ID: idA, Name: "Canal Uno", Group: "Sport", Logo: "https://example.com/uno.png", Tvg: "uno"},
+		{ID: idB, Name: "Canal Dos"},
+		{ID: idC, Name: ""},
+	}
+	if got := parseChannels(text); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+	// A bare array of channels too; JSON without channels finds none.
+	if got := parseChannels(`[{"id": "acestream://` + idB + `", "name": "Dos"}]`); !reflect.DeepEqual(got, []listChannel{{ID: idB, Name: "Dos"}}) {
+		t.Fatalf("array: got %+v", got)
+	}
+	if got := parseChannels(`{"kind": "canalpeer-lists", "lists": []}`); len(got) != 0 {
+		t.Fatalf("empty: got %+v", got)
+	}
+}
+
 // One per line, a name before or after the link, kept once.
 func TestParseChannelsLines(t *testing.T) {
 	text := "Canal Uno - acestream://" + idA + "\n" +

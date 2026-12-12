@@ -146,3 +146,13 @@ func TestReassemblerDuplicateChunkDoesNotComplete(t *testing.T) {
 		t.Fatal("completed with 2 of 3 chunks")
 	}
 }
+
+// The first copy of a chunk stays: it is the one the seed store passes on.
+func TestReassemblerKeepsFirstCopy(t *testing.T) {
+	r := NewReassembler(4, 2, 0)
+	r.Add(1, 0, []byte("aa"))
+	r.Add(1, 0, []byte("zz"))
+	if got, _ := r.Add(1, 1, []byte("bb")); string(got) != "aabb" {
+		t.Fatalf("got %q", got)
+	}
+}

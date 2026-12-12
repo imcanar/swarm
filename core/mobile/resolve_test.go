@@ -222,7 +222,102 @@ func mirror(t *testing.T, archive []byte) *httptest.Server {
 		w.Write(sealed)
 	}))
 	t.Cleanup(s.Close)
+	t.Cleanup(func() { forgetMirror(s.URL) }) // a later test may get the same port
 	return s
+}
+
+func forgetMirror(url string) {
+	mirrorCopies.Lock()
+	defer mirrorCopies.Unlock()
+	delete(mirrorCopies.m, url)
+}
+
+// While the site is blocked every miss reads a mirror: misses at once share
+// one download, and later ones reuse it.
+func TestMirrorDownloadedOnceForManyMisses(t *testing.T) {
+	one := ace.Descriptor{Name: "one", Trackers: []string{"udp://t:1/announce"}, PieceLength: 16384, ChunkLength: 16384}
+	sealed := seal(t, gz(t, batch{Items: []entry{{Seq: 5, CID: otherID, Desc: one}}, Next: 5}))
+	var downloads atomic.Int32
+	release := make(chan struct{})
+	m := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		<-release
+		w.Write(sealed)
+	}))
+	t.Cleanup(m.Close)
+	t.Cleanup(func() { forgetMirror(m.URL) })
+	rc := resolveChain{mirrors: []string{m.URL}, mirrorKey: testKey, client: http.DefaultClient}
+	errs := make(chan error, 8)
+	for range 8 {
+		go func() {
+			_, err := rc.fromMirror(context.Background(), m.URL, testID)
+			errs <- err
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	for range 8 {
+		if err := <-errs; err == nil || !strings.Contains(err.Error(), "not listed") {
+			t.Fatalf("a miss: %v", err)
+		}
+	}
+	if d, err := rc.fromMirror(context.Background(), m.URL, otherID); err != nil || d.Name != "one" {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if n := downloads.Load(); n != 1 {
+		t.Fatalf("%d downloads", n)
+	}
+	// A caller that gives up does not cancel the others' download.
+	forgetMirror(m.URL)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := rc.fromMirror(ctx, m.URL, otherID); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	if d, err := rc.fromMirror(context.Background(), m.URL, otherID); err != nil || d.Name != "one" {
+		t.Fatalf("after a cancelled caller: %+v %v", d, err)
+	}
+	if n := downloads.Load(); n != 2 {
+		t.Fatalf("%d downloads", n)
+	}
+}
+
+// A torn copy must not be kept by a 304: the ETag goes only with one that reads.
+func TestSyncRefetchesATornCopy(t *testing.T) {
+	one := ace.Descriptor{Name: "one", Trackers: []string{"udp://t:1/announce"}, PieceLength: 16384, ChunkLength: 16384}
+	all := gz(t, batch{Items: []entry{{Seq: 5, CID: otherID, Desc: one}}, Next: 5})
+	var asked []string
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/descriptors" {
+			http.NotFound(w, r)
+			return
+		}
+		asked = append(asked, r.Header.Get("If-None-Match"))
+		if r.Header.Get("If-None-Match") == `"5"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"5"`)
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Write(all)
+	}))
+	defer site.Close()
+	dir := t.TempDir()
+	writeFile(filepath.Join(dir, "descriptors", "all.json.gz"), all[:len(all)/2])
+	writeFile(filepath.Join(dir, "descriptors", "all.etag"), []byte(`"5"`))
+	rc := resolveChain{cacheDir: dir, site: site.URL, client: site.Client()}
+	if err := rc.sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 || asked[0] != "" {
+		t.Fatalf("asked %q", asked)
+	}
+	if d, ok := rc.fromCopies(otherID); !ok || d.Name != "one" {
+		t.Fatal("the torn copy was not replaced")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "descriptors", "*.tmp")); len(left) != 0 {
+		t.Fatalf("temporary files left: %q", left)
+	}
 }
 
 func TestResolveFromMirrorWhileSiteHangs(t *testing.T) {

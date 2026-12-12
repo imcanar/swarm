@@ -14,8 +14,8 @@ ios/Vendor/
 ios/Frameworks/
 ios/*.xcodeproj/
 ios/build/
-ios/CanalPeer/Info.plist
-ios/CanalPeer/*.lproj/
+ios/Swarm/Info.plist
+ios/Swarm/*.lproj/
 /desktop/mpvbin/*
 !/desktop/mpvbin/README
 core/mobile/descriptors.snapshot.json.gz

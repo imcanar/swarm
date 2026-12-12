@@ -54,6 +54,31 @@ func (r *Reassembler) ResyncTo(piece int64) {
 	}
 }
 
+// Reset forgets the position and every piece held, and returns the pieces it
+// held: the playback start came from a lie and nothing was played yet.
+func (r *Reassembler) Reset() []int64 {
+	var held []int64
+	for p := range r.pieces {
+		held = append(held, p)
+	}
+	for p := range r.done {
+		held = append(held, p)
+	}
+	clear(r.pieces)
+	clear(r.done)
+	r.next, r.started = 0, false
+	return held
+}
+
+// Wants reports whether Add would take the chunk: in range, not held, its
+// piece neither complete nor behind the front.
+func (r *Reassembler) Wants(piece int64, chunk int) bool {
+	if chunk < 0 || chunk >= r.nChunks || r.started && piece < r.next {
+		return false
+	}
+	return !r.Has(piece, chunk)
+}
+
 // Has reports whether the chunk is already held (or its piece is complete).
 func (r *Reassembler) Has(piece int64, chunk int) bool {
 	if _, ok := r.done[piece]; ok {
@@ -71,7 +96,8 @@ func (r *Reassembler) Complete(piece int64) bool {
 
 // Add stores one chunk and returns the piece bytes if it completed one. bad
 // says it completed one that failed check: the whole piece is dropped, to be
-// fetched again.
+// fetched again. A chunk already held is not replaced: the first copy is the
+// one passed on (seedStore.keep), so it must be the one verified.
 //
 // Pieces below the playback front are dropped: a newly connected peer must
 // never rewind the stream by pushing its older window (that caused a
@@ -93,6 +119,9 @@ func (r *Reassembler) Add(piece int64, chunk int, data []byte) (out []byte, bad 
 	if chunks == nil {
 		chunks = make(map[int][]byte, r.nChunks)
 		r.pieces[piece] = chunks
+	}
+	if _, dup := chunks[chunk]; dup {
+		return nil, false
 	}
 	chunks[chunk] = data
 	if len(chunks) < r.nChunks {
