@@ -20,6 +20,14 @@ local vbar = nil -- {x1, y1, x2, y2} of the volume bar
 local audio_menu = false -- the list of audio tracks is open
 local rows = {} -- {x1, y1, x2, y2, track id} of the list's rows
 local last_click = 0
+-- The mini player ("p", player.go): the app says when the window is one, and
+-- the controls keep to what fits it.
+local mini = false
+-- Send to TV: the app lists the TVs (script-message canalpeer-tvs) and asks
+-- for the list to choose from when there are several (canalpeer-tv-choose).
+local tvs, tv_on = {}, ""
+local tv_menu = false
+local tv_rows = {} -- {x1, y1, x2, y2, name} of the list's rows
 -- The settings panel: the app tells the mode (script-message canalpeer-vpn).
 local settings_open = false
 local vpn_mode, vpn_inuse = "auto", false
@@ -123,6 +131,16 @@ local function shape(ass, kind, cx, cy, r)
             ass:rect_cw(cx - r * 0.75, y - t, cx - r * 0.5, y + t)
             ass:rect_cw(cx - r * 0.3, y - t, cx + r * 0.75, y + t)
         end
+    elseif kind == "mini" then -- a window with a smaller one in its corner
+        local t = r * 0.12
+        ass:rect_cw(cx - r * 0.8, cy - r * 0.6, cx + r * 0.8, cy + r * 0.6)
+        ass:rect_ccw(cx - r * 0.8 + t, cy - r * 0.6 + t, cx + r * 0.8 - t, cy + r * 0.6 - t)
+        ass:rect_cw(cx + r * 0.05, cy + r * 0.05, cx + r * 0.6, cy + r * 0.45)
+    elseif kind == "tv" then -- a screen on its stand
+        local t = r * 0.12
+        ass:rect_cw(cx - r * 0.8, cy - r * 0.6, cx + r * 0.8, cy + r * 0.4)
+        ass:rect_ccw(cx - r * 0.8 + t, cy - r * 0.6 + t, cx + r * 0.8 - t, cy + r * 0.4 - t)
+        ass:rect_cw(cx - r * 0.4, cy + r * 0.55, cx + r * 0.4, cy + r * 0.55 + t)
     elseif kind == "fullscreen" then
         local a, t = r * 0.7, r * 0.18
         for _, s in ipairs({{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}) do
@@ -544,6 +562,7 @@ local function draw()
     if not visible or not w or w == 0 then
         overlay:remove()
         buttons, bar, vbar, rows, audio_menu, vpn_rows, panel_x = {}, nil, nil, {}, false, {}, nil
+        tv_menu, tv_rows = false, {}
         chan_rows, chan_x2 = {}, nil
         sync_logos({})
         return
@@ -570,6 +589,15 @@ local function draw()
     button(paused and "play" or "pause", "pause", cx, cy, 36 * s)
     button("+5", "forward", cx + gap, cy, 26 * s)
     button("stop", "stop", 48 * s, top, r)
+    if mini then -- a small window: back, the centre's buttons, a movie's bar, and out of it
+        rows, tv_rows, vbar = {}, {}, nil
+        button("mini", "mini", w - 48 * s, top, r)
+        progress(ass, w, h, s)
+        overlay.res_x, overlay.res_y, overlay.data = w, h, ass.text
+        overlay:update()
+        sync_logos(logos)
+        return
+    end
     -- Volume: the speaker mutes, the bar beside it sets the level (0-100).
     local muted, vol = mp.get_property_bool("mute"), mp.get_property_number("volume") or 100
     button((muted or vol == 0) and "mute" or "volume", "mute", 104 * s, top, r)
@@ -580,18 +608,37 @@ local function draw()
     if chan then button("list", "channels", 296 * s, top, r) end
     -- What plays, at the top: the channel and, with a guide, what it shows.
     local playing = not chan_open and not settings_open and chan_current()
-    local room = w - 2 * 350 * s
+    local room = w - 2 * (#tvs > 0 and 410 or 350) * s
     if playing and room > 120 * s then
         local title = playing.name or ""
         if playing.now and (playing.now.t or "") ~= "" then title = title .. " · " .. playing.now.t end
         label(ass, esc(fit(title, room, 22 * s, true)), w / 2, top, 22 * s, INK)
     end
-    button("info", "info", w - 110 * s, top, r)
-    button("gear", "settings", w - 172 * s, top, r)
+    button("mini", "mini", w - 110 * s, top, r)
+    button("info", "info", w - 172 * s, top, r)
+    button("gear", "settings", w - 234 * s, top, r)
+    -- Send to TV, with a TV to send to; lit while one plays the channel.
+    tv_rows = {}
+    if #tvs > 0 then
+        local tx = w - 358 * s
+        if tv_on ~= "" then box(ass, tx - r * 1.2, top - r * 1.2, tx + r * 1.2, top + r * 1.2, ACCENT, "60", 6 * s) end
+        button("tv", "tv", tx, top, r)
+        if tv_menu then
+            local y, size = top + 56 * s, 24 * s
+            for _, name in ipairs(tvs) do
+                ass:new_event()
+                ass:append(string.format("{\\an6\\pos(%d,%d)\\fs%d\\b1%s\\1c&H%s&}%s", w - 48 * s, y, size, OUTLINE, INK, esc(name)))
+                tv_rows[#tv_rows + 1] = {w - 420 * s, y - 18 * s, w - 40 * s, y + 18 * s, name}
+                y = y + 40 * s
+            end
+        end
+    else
+        tv_menu = false
+    end
     local tracks = audio_tracks()
     rows = {}
     if #tracks > 1 then
-        button("audio", "audiomenu", w - 234 * s, top, r)
+        button("audio", "audiomenu", w - 296 * s, top, r)
         if audio_menu then
             local y, size = top + 56 * s, 24 * s
             for n, t in ipairs(tracks) do
@@ -721,7 +768,10 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
     local pos = mp.get_property_native("mouse-pos")
     local action = visible and pos and hit(pos.x, pos.y)
     local now = mp.get_time()
-    local row, vrow, crow = nil, nil, nil
+    local row, vrow, crow, trow = nil, nil, nil, nil
+    for _, rw in ipairs(visible and pos and tv_rows or {}) do
+        if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then trow = rw end
+    end
     for _, rw in ipairs(visible and pos and chan_rows or {}) do
         if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then crow = rw end
     end
@@ -733,6 +783,10 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
     end
     if crow and not action then
         if crow[5] then chan_play(crow[5]) else chan_toggle(crow[6]) end
+        last_click = 0
+    elseif trow and not action then
+        send("tv " .. trow[5])
+        tv_menu = false
         last_click = 0
     elseif vrow then
         -- Always sent: the app ignores its own mode, and what is drawn may be
@@ -762,7 +816,10 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
         last_click = 0
     elseif action == "audiomenu" then
         audio_menu = not audio_menu
-        if audio_menu then set_settings(false) end
+        if audio_menu then set_settings(false); tv_menu = false end
+        last_click = 0
+    elseif action == "tv" and tv_menu then -- the list open: the button closes it
+        tv_menu = false
         last_click = 0
     elseif visible and pos and bar and pos.x >= bar[1] and pos.x <= bar[3] and pos.y >= bar[2] and pos.y <= bar[4] then
         -- A movie: jump to the clicked moment (live streams draw no bar).
@@ -781,6 +838,34 @@ mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
         last_click = 0
     else
         last_click = now
+    end
+    show()
+end)
+
+mp.register_script_message("canalpeer-mini", function(on)
+    mini = on == "yes"
+    if mini then -- no room for the panels in a small window
+        set_settings(false)
+        set_chan(false)
+        audio_menu, tv_menu = false, false
+    end
+    draw()
+end)
+
+mp.register_script_message("canalpeer-tvs", function(json)
+    local d = utils.parse_json(json or "")
+    if type(d) ~= "table" then return end
+    tvs = type(d.tvs) == "table" and d.tvs or {}
+    tv_on = type(d.on) == "string" and d.on or ""
+    if #tvs < 2 then tv_menu = false end
+    draw()
+end)
+mp.register_script_message("canalpeer-tv-choose", function()
+    tv_menu = #tvs > 1 and not mini -- the mini player draws no list: P first
+    if tv_menu then
+        audio_menu = false
+        set_settings(false)
+        set_chan(false)
     end
     show()
 end)
@@ -811,9 +896,12 @@ mp.register_script_message("canalpeer-channels", function(json)
     draw()
 end)
 send("channels-state")
-mp.register_event("file-loaded", function() send("channels-state") end)
+-- Again with each file until the panel arrives; not after: a live stream
+-- reloads on every seek and reconnect, and the app sends changes itself.
+mp.register_event("file-loaded", function() if not chan then send("channels-state") end end)
 -- c, from input.conf: the app ignores messages that are not its own.
 mp.register_script_message("canalpeer-panel", function()
+    if mini then return end -- no room for it: P first
     set_chan(not chan_open)
     show()
 end)

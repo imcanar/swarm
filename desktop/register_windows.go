@@ -22,8 +22,7 @@ func ensureRegistered(exe, dataDir string) {
 		return
 	case regAsk:
 		yes := askYesNo("Swarm", txtOpenLinks)
-		s.HandleLinks = &yes
-		saveSettings(dataDir, s)
+		updateSettings(dataDir, func(s *settings) { s.HandleLinks = &yes })
 		if !yes {
 			return
 		}

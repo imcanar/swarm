@@ -20,14 +20,22 @@ func registrationDecision(current, ourExe string, saved *bool) regAction {
 		return regRegister
 	case strings.EqualFold(exe, ourExe):
 		return regNothing
-	case strings.EqualFold(exe[strings.LastIndexAny(exe, `\/`)+1:], "Swarm.exe"):
-		return regRegister // our own app from an older folder: follow the move
+	case ourExeName(exe[strings.LastIndexAny(exe, `\/`)+1:]):
+		return regRegister // our own app from an older folder or download: follow it
 	case saved != nil && *saved:
 		return regRegister
 	case saved != nil:
 		return regNothing
 	}
 	return regAsk
+}
+
+// ourExeName: Swarm.exe, or the download's own name, which it keeps when run
+// straight from the browser's folder (Swarm-1.2.0-windows-x64.exe, or
+// "… (1).exe" when downloaded twice).
+func ourExeName(name string) bool {
+	name = strings.ToLower(name)
+	return name == "swarm.exe" || strings.HasPrefix(name, "swarm-") && strings.Contains(name, "-windows-x64") && strings.HasSuffix(name, ".exe")
 }
 
 // commandExe is the program of a shell command line such as `"C:\x\a.exe" "%1"`.

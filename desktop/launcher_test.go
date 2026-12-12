@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -32,16 +33,24 @@ func TestLauncherEscapesBanner(t *testing.T) {
 	}
 }
 
-// After updating itself, the launcher lists what changed.
+// After updating itself, the launcher opens What's new by itself, once a run;
+// the notes are text, not markup.
 func TestLauncherShowsNotes(t *testing.T) {
-	page := launcherHTML(launcherView{Version: "1.5.0", Banner: "Updated to Swarm 1.5.0",
-		Notes: []string{"Picture in picture", "Works on <Android 7>"}})
-	if !strings.Contains(page, `class="notes"`) || !strings.Contains(page, "<li>Picture in picture</li>") ||
-		!strings.Contains(page, "&lt;Android 7&gt;") {
-		t.Fatalf("notes missing or unescaped:\n%s", page[strings.Index(page, "<body>"):])
+	notesShown.Store(false)
+	defer notesShown.Store(false)
+	v := launcherView{Version: "1.5.0", Banner: "Updated to Swarm 1.5.0",
+		Notes: []string{"Picture in picture", "Works on <Android 7>"}}
+	page := launcherHTML(v)
+	if !strings.Contains(page, `id="notes"`) || !strings.Contains(page, "<p>Picture in picture</p>") ||
+		!strings.Contains(page, "&lt;Android 7&gt;") || !regexp.MustCompile(`if \(\s*true\s*\) showNotes\(true\)`).MatchString(page) {
+		t.Fatalf("notes missing, unescaped or not opened:\n%s", page[strings.Index(page, `id="notes"`):])
 	}
-	if strings.Contains(launcherHTML(launcherView{Version: "1.5.0"}), `class="notes"`) {
-		t.Error("notes shown with nothing to say")
+	if strings.Contains(page, `class="notes"`) {
+		t.Error("the notes are still listed under the banner")
+	}
+	if page := launcherHTML(v); !regexp.MustCompile(`if \(\s*false\s*\) showNotes\(true\)`).MatchString(page) ||
+		!strings.Contains(page, "<p>Picture in picture</p>") {
+		t.Error("the launcher coming back opened the notes again, or lost them")
 	}
 }
 

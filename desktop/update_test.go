@@ -2,7 +2,7 @@ package main
 
 import "testing"
 
-const release = `{"version":"1.2.3",
+const releaseJSON = `{"version":"1.2.3",
  "windows":"https://dl.canalpeer.com/CanalPeer-1.2.3-windows-x64.zip",
  "mac":"https://dl.canalpeer.com/CanalPeer-1.2.3-mac.zip",
  "linuxX64":"https://dl.canalpeer.com/CanalPeer-1.2.3-linux-x64.tar.gz",
@@ -15,7 +15,7 @@ func TestParseDesktopReleasePicksTheOS(t *testing.T) {
 		updatePlatform("linux", "amd64"): "https://dl.canalpeer.com/CanalPeer-1.2.3-linux-x64.tar.gz",
 		updatePlatform("linux", "arm64"): "https://dl.canalpeer.com/CanalPeer-1.2.3-linux-arm64.tar.gz",
 	} {
-		v, u, ok := parseDesktopRelease([]byte(release), goos)
+		v, u, ok := parseDesktopRelease([]byte(releaseJSON), goos)
 		if !ok || v != "1.2.3" || u != want {
 			t.Errorf("%s: %q %q %v", goos, v, u, ok)
 		}
@@ -25,7 +25,7 @@ func TestParseDesktopReleasePicksTheOS(t *testing.T) {
 	if _, _, ok := parseDesktopRelease([]byte(before), "linux-x64"); ok {
 		t.Error("linux offered a build that does not exist")
 	}
-	if _, _, ok := parseDesktopRelease([]byte(release), updatePlatform("linux", "riscv64")); ok {
+	if _, _, ok := parseDesktopRelease([]byte(releaseJSON), updatePlatform("linux", "riscv64")); ok {
 		t.Error("riscv64 offered another architecture's build")
 	}
 }
@@ -43,12 +43,46 @@ func TestParseRejectsNonHTTPSAndHTML(t *testing.T) {
 	}
 }
 
-func TestVersionCode(t *testing.T) {
-	if got := versionCode("1.2.3"); got != 10203 {
-		t.Fatalf("got %d", got)
+func TestNewerVersion(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"1.2.4", "1.2.3", true},
+		{"1.2.3", "1.2.3", false},
+		{"1.2.3", "1.2.4", false},
+		{"1.10.0", "1.9.9", true}, // part by part, not as one number
+		{"1.100.0", "2.0.0", false},
+		{"2.0.0", "1.99.99", true},
+		{"1.2.3", "", true},      // nothing yet: anything well-formed is newer
+		{"1.2.3", "0.0.0", true}, // a development build
+		{"bad", "1.0.0", false},
+		{"1.2", "1.0.0", false},
+		{"v1.2.3", "1.0.0", false},
+		{"1.2.3-beta", "1.0.0", false},
+		{"99999999999999999999.0.0", "1.0.0", false}, // does not fit: malformed
+	} {
+		if got := newerVersion(c.a, c.b); got != c.want {
+			t.Errorf("newerVersion(%q, %q) = %v", c.a, c.b, got)
+		}
 	}
-	if got := versionCode("bad"); got != 0 {
-		t.Fatalf("bad version: %d", got)
+}
+
+// By hand, Windows gets the exe; the zip is for self-updates.
+func TestManualDownload(t *testing.T) {
+	body := []byte(`{"version":"1.2.3","windows":"https://x/a.zip","windowsExe":"https://x/a.exe"}`)
+	if got := manualDownload([][]byte{nil, body}, "windows", "1.2.3", "https://x/a.zip"); got != "https://x/a.exe" {
+		t.Errorf("windows: %q", got)
+	}
+	if got := manualDownload([][]byte{body}, "windows", "1.2.4", "z"); got != "z" {
+		t.Errorf("another version's exe: %q", got)
+	}
+	if got := manualDownload([][]byte{body}, "darwin", "1.2.3", "m"); got != "m" {
+		t.Errorf("mac: %q", got)
+	}
+	bad := []byte(`{"version":"1.2.3","windowsExe":"http://evil/a.exe"}`)
+	if got := manualDownload([][]byte{bad}, "windows", "1.2.3", "z"); got != "z" {
+		t.Errorf("took a plain http exe: %q", got)
 	}
 }
 

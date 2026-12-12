@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -74,5 +75,21 @@ func TestSaveSetting(t *testing.T) {
 		if got := uploadKBps(mode); got != want {
 			t.Errorf("uploadKBps(%q) = %d, want %d", mode, got, want)
 		}
+	}
+}
+
+// Changes made at once from the launcher, the player and the engine all stay.
+func TestSettingsChangesTogether(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(3)
+		go func() { defer wg.Done(); saveVpn(dir, "on") }()
+		go func() { defer wg.Done(); saveEngine(dir, true) }()
+		go func() { defer wg.Done(); saveSetting(dir, "upload", "off") }()
+	}
+	wg.Wait()
+	if s := loadSettings(dir); s.Vpn != "on" || !s.Engine || s.Upload != "off" {
+		t.Errorf("settings = %+v", s)
 	}
 }

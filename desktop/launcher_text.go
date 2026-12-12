@@ -176,6 +176,21 @@ var launcherEN = map[string]string{
 	"updStaged":        "Swarm {0} is downloaded and will be installed when you close the app.",
 	"updOffline":       "GitHub could not be reached. Check the connection, or try with the VPN on.",
 	"updFailed":        "The new version could not be downloaded. Try again later.",
+	"whatsNew":         "What's new",
+	"gotIt":            "Got it",
+	"noNotes":          "This version has no notes.",
+	"showMore":         "Show {0} more",
+	"listsFull":        "There is no room for more lists (200 at most): delete one first.",
+	"listFull":         "“{0}” is full: a list holds 5,000 channels at most",
+	"saveFailed":       "The lists could not be saved: {0}",
+	"backupLost":       "{0} lists did not fit (200 at most).",
+	"fileUnreadable":   "That file could not be read.",
+	"fileTooBig":       "That file is too big to be a channel list.",
+	"guideCantOpen":    "the link cannot be opened",
+	"guideBadZip":      "the guide is a broken zip file",
+	"guideZipEmpty":    "the guide's zip file is empty",
+	"guideBadGzip":     "the guide is a broken gzip file",
+	"guideFormat":      "the guide is in {0}, which this app does not read",
 }
 
 var launcherES = map[string]string{
@@ -350,6 +365,21 @@ var launcherES = map[string]string{
 	"updStaged":        "Swarm {0} ya está descargada y se instalará cuando cierres la app.",
 	"updOffline":       "No se ha podido conectar con GitHub. Revisa la conexión o prueba con la VPN activada.",
 	"updFailed":        "No se ha podido descargar la versión nueva. Prueba más tarde.",
+	"whatsNew":         "Novedades",
+	"gotIt":            "Entendido",
+	"noNotes":          "Esta versión no tiene notas.",
+	"showMore":         "Mostrar {0} más",
+	"listsFull":        "No caben más listas (200 como mucho): borra alguna primero.",
+	"listFull":         "«{0}» está llena: una lista tiene como mucho 5000 canales",
+	"saveFailed":       "No se han podido guardar las listas: {0}",
+	"backupLost":       "No cabían {0} listas (200 como mucho).",
+	"fileUnreadable":   "No se pudo leer ese archivo.",
+	"fileTooBig":       "Ese archivo es demasiado grande para ser una lista de canales.",
+	"guideCantOpen":    "el enlace no se puede abrir",
+	"guideBadZip":      "la guía es un zip dañado",
+	"guideZipEmpty":    "el zip de la guía está vacío",
+	"guideBadGzip":     "la guía es un gzip dañado",
+	"guideFormat":      "la guía está en {0}, que la app no lee",
 }
 
 // launcherText is the launcher's words in lang, English unless "es".

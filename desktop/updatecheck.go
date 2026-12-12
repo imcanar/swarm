@@ -17,7 +17,7 @@ type updateCheck struct {
 	data      string // the app's data folder
 	canUpdate bool
 	up        *appUpdate
-	check     func(current string) (version string, urls []string, sig string, ok, reached bool)
+	check     func(current string) (r release, ok, reached bool)
 	prepare   func(version string, urls []string, sig string) (*staged, error)
 
 	mu     sync.Mutex
@@ -56,17 +56,18 @@ func (u *updateCheck) run() updateResult {
 	if s := u.up.staged(); s != nil { // found earlier, waiting for the app to close
 		return updateResult{State: "staged", Version: s.version}
 	}
-	v, urls, sig, ok, reached := u.check(u.version)
+	r, ok, reached := u.check(u.version)
+	v := r.version
 	switch {
 	case !reached:
 		return updateResult{State: "offline"}
 	case !ok:
 		return updateResult{State: "latest", Version: u.version}
 	case !u.canUpdate || applyFailed(u.data, v):
-		u.up.set(offer{fmt.Sprintf(txtAvailablePressU, v), urls[0], v})
+		u.up.set(offer{fmt.Sprintf(txtAvailablePressU, v), r.manual, v})
 		return updateResult{State: "available", Version: v}
 	}
-	s, err := u.prepare(v, urls, sig)
+	s, err := u.prepare(v, r.urls, r.sig)
 	if err != nil {
 		log.Print("update: ", err)
 		return updateResult{State: "failed", Version: v}

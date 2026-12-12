@@ -14,13 +14,18 @@ extern void goTerminate(void);
 
 // The Dock's Quit ends the app through Cocoa, not a signal: mpv goes with it.
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-	// Cmd+Q on the launcher closes it, which ends the app the normal way
-	// (a staged update is applied); anything else ends it here.
-	NSWindow *key = NSApp.keyWindow;
-	if (key && key.isVisible) {
-		[key close];
-		return NSTerminateCancel;
+	// With the launcher open (Cmd+Q, the Dock's Quit even while another app is
+	// in front, logging out), closing it ends the app the normal way: a staged
+	// update is applied and the process exits, which is the reply macOS waits
+	// for (Later, not Cancel: Cancel would stop a logout). Anything else ends here.
+	BOOL closed = NO;
+	for (NSWindow *w in NSApp.windows) {
+		if ((w.isVisible || w.isMiniaturized) && (w.styleMask & NSWindowStyleMaskTitled)) {
+			[w close];
+			closed = YES;
+		}
 	}
+	if (closed) return NSTerminateLater;
 	goTerminate();
 	return NSTerminateNow;
 }

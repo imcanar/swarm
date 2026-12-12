@@ -4,11 +4,13 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -166,14 +168,16 @@ func exeName(goos string) string {
 // applyExeUpdate copies the staged files over the install of the running exe,
 // whatever it is called (the Windows download keeps its versioned name): the
 // staged executable lands on exe itself. The exe that is still running can be
-// renamed but not overwritten, so it moves aside first.
-func applyExeUpdate(staged, exe, goos string) error {
+// renamed but not overwritten, so it moves aside first, as exe.old; undo puts
+// it back (the other files copied stay: they belong to either version).
+func applyExeUpdate(staged, exe, goos string) (undo func() error, err error) {
 	install := filepath.Dir(exe)
 	os.Remove(exe + ".old")
 	if err := os.Rename(exe, exe+".old"); err != nil {
-		return err
+		return nil, err
 	}
-	err := filepath.Walk(staged, func(p string, info os.FileInfo, err error) error {
+	undo = func() error { return os.Rename(exe+".old", exe) }
+	err = filepath.Walk(staged, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
 		}
@@ -188,28 +192,89 @@ func applyExeUpdate(staged, exe, goos string) error {
 		return copyFile(p, dst, info.Mode())
 	})
 	if err != nil {
-		os.Rename(exe+".old", exe) // keep a working install
+		undo() // keep a working install
+		return nil, err
 	}
-	return err
+	return undo, nil
 }
 
-func cleanupOldExe(exe string) { os.Remove(exe + ".old") }
+// Beside the installed bundle while it is swapped: the new one on its way in,
+// the old one until the new one has started once. Hidden, and removed by
+// cleanupAfterUpdate if the app died in between.
+const macNext, macOld = ".Swarm-update.app", ".Swarm-old.app"
 
-// applyMacUpdate swaps the whole bundle; macOS lets a running app's bundle move.
-func applyMacUpdate(staged, installed, trash string) error {
-	if err := os.MkdirAll(trash, 0o755); err != nil {
-		return err
+// cleanupAfterUpdate removes what an earlier update left beside the install:
+// the old exe (Windows, Linux; a running exe cannot be deleted, so it waits
+// for the next start) or the old and half-moved bundles (macOS).
+func cleanupAfterUpdate(target, goos string) {
+	if goos != "darwin" {
+		os.Remove(target + ".old")
+		return
 	}
-	old := filepath.Join(trash, fmt.Sprintf("Swarm-%d.app", time.Now().UnixNano()))
-	if err := os.Rename(installed, old); err != nil {
-		return err
-	}
-	if err := os.Rename(staged, installed); err != nil {
-		os.Rename(old, installed)
-		return err
-	}
+	dir := filepath.Dir(target)
+	os.RemoveAll(filepath.Join(dir, macNext))
+	os.RemoveAll(filepath.Join(dir, macOld))
+}
+
+// applyMacUpdate swaps the whole bundle; macOS lets a running app's bundle
+// move. The new bundle is first brought beside the installed one, so the swap
+// itself is two renames in one folder: staging may sit on another volume than
+// the app (an external disk), where a rename cannot reach. undo puts the old
+// bundle back; done discards it.
+func applyMacUpdate(staged, installed string) (undo, done func() error, err error) {
+	dir := filepath.Dir(installed)
+	next, old := filepath.Join(dir, macNext), filepath.Join(dir, macOld)
+	os.RemoveAll(next)
 	os.RemoveAll(old)
-	return nil
+	if err := os.Rename(staged, next); err != nil {
+		if err := copyTree(staged, next); err != nil {
+			os.RemoveAll(next)
+			return nil, nil, err
+		}
+	}
+	if err := os.Rename(installed, old); err != nil {
+		os.RemoveAll(next)
+		return nil, nil, err
+	}
+	if err := os.Rename(next, installed); err != nil {
+		os.Rename(old, installed)
+		os.RemoveAll(next)
+		return nil, nil, err
+	}
+	undo = func() error {
+		if err := os.Rename(installed, next); err != nil {
+			return err
+		}
+		if err := os.Rename(old, installed); err != nil {
+			os.Rename(next, installed)
+			return err
+		}
+		return os.RemoveAll(next)
+	}
+	return undo, func() error { return os.RemoveAll(old) }, nil
+}
+
+// copyTree copies a bundle: folders, files with their modes, and symlinks as
+// symlinks (the player's frameworks use them).
+func copyTree(src, dst string) error {
+	return filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, to)
+		case info.IsDir():
+			return os.MkdirAll(to, 0o755)
+		}
+		return copyFile(p, to, info.Mode())
+	})
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {
@@ -221,6 +286,11 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return writeFile(dst, in, mode.Perm())
 }
 
+// maxRelease bounds a download: a release is tens of MB, and whoever can
+// change desktop.json must not be able to fill the disk before the signature
+// check refuses the file.
+const maxRelease = 512 << 20
+
 func download(url, path string) error {
 	c := route.HTTPClient(10 * time.Minute)
 	resp, err := c.Get(url)
@@ -231,15 +301,27 @@ func download(url, path string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("download: %s", resp.Status)
 	}
+	return saveLimited(resp.Body, path, maxRelease)
+}
+
+// saveLimited writes r to path, failing (and removing path) past limit bytes
+// or on any write error, a full disk say: no partial file stays behind.
+func saveLimited(r io.Reader, path string, limit int64) error {
 	out, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, resp.Body); err != nil {
-		out.Close()
-		return err
+	n, err := io.Copy(out, io.LimitReader(r, limit+1))
+	if err == nil && n > limit {
+		err = errors.New("download: larger than any release")
 	}
-	return out.Close()
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 
 // staged is an update ready to swap in when the app closes.
@@ -275,14 +357,20 @@ func selfUpdateTarget(goos string) (string, bool) {
 }
 
 // prepareUpdate downloads a release from the first source that serves it
-// with a good signature and stages it under dir.
-func prepareUpdate(version string, urls []string, sig, dir, goos string) (*staged, error) {
+// with a good signature and stages it under dir. Whatever fails, nothing is
+// left in dir; once staged, only the staged files are.
+func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *staged, err error) {
 	os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(dir) // a partial download or a half-extracted release
+		}
+	}()
 	zipPath := filepath.Join(dir, "release") // a zip, or a tar.gz on Linux
-	var err error
+	err = errors.New("update: no download")
 	for _, u := range urls {
 		if err = download(u, zipPath); err == nil {
 			if err = verifyRelease(zipPath, sig); err == nil {
@@ -297,22 +385,84 @@ func prepareUpdate(version string, urls []string, sig, dir, goos string) (*stage
 	if err != nil {
 		return nil, err
 	}
+	os.Remove(zipPath)
 	return &staged{version, root}, nil
 }
 
 // applyUpdate swaps the staged release in; called once the window has closed.
+// The new version is then started once (selfTestArg): if it does not run, or
+// says it is another version, the old one is put back. Either failure is
+// remembered (update-failed), so the version is offered as a download next
+// time instead of being installed and undone at every close.
 func applyUpdate(s *staged, target, dataDir, goos string) error {
+	var undo, done func() error
 	var err error
 	if goos != "darwin" {
-		err = applyExeUpdate(s.root, target, goos)
+		undo, err = applyExeUpdate(s.root, target, goos)
+		done = func() error { return nil } // the old exe is still running: cleanupAfterUpdate
 	} else {
-		err = applyMacUpdate(s.root, target, filepath.Join(dataDir, "update", "old"))
+		undo, done, err = applyMacUpdate(s.root, target)
+	}
+	if err == nil {
+		if err = runSelfTest(updatedExe(target, goos), s.version); err != nil {
+			if uerr := undo(); uerr != nil {
+				err = fmt.Errorf("%v; putting the old version back: %v", err, uerr)
+			}
+		} else {
+			done()
+		}
 	}
 	if err != nil {
 		os.WriteFile(filepath.Join(dataDir, "update-failed"), []byte(s.version), 0o644)
 		return err
 	}
 	return os.WriteFile(filepath.Join(dataDir, "updated-to"), []byte(s.version), 0o644)
+}
+
+// updatedExe is the executable inside what an update replaced.
+func updatedExe(target, goos string) string {
+	if goos == "darwin" {
+		return filepath.Join(target, "Contents", "MacOS", "swarm")
+	}
+	return target
+}
+
+// selfTestArg makes the app print its version and exit, touching nothing:
+// how the version being replaced checks the new one runs at all (a damaged
+// download, a binary macOS refuses to start, a release built with the wrong
+// version). Every future version must keep answering it, or its update is
+// undone.
+const selfTestArg = "--swarm-self-test"
+
+// selfTest answers selfTestArg; it reports whether it did, and then the
+// process must end without doing anything else.
+func selfTest(args []string, version string) bool {
+	if len(args) != 2 || args[1] != selfTestArg {
+		return false
+	}
+	os.Stdout.WriteString(version + "\n")
+	return true
+}
+
+// runSelfTest starts exe with selfTestArg and checks it says version. A
+// variable, so tests need no real executable.
+var runSelfTest = func(exe, version string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second) // a first start may be scanned
+	defer cancel()
+	out, err := exec.CommandContext(ctx, exe, selfTestArg).Output()
+	if err != nil {
+		return fmt.Errorf("the new version does not start: %v", err)
+	}
+	return checkSelfTest(out, version)
+}
+
+// checkSelfTest: the version is the last word the new binary prints.
+func checkSelfTest(out []byte, version string) error {
+	lines := strings.Fields(string(out))
+	if len(lines) == 0 || lines[len(lines)-1] != version {
+		return fmt.Errorf("the new version says %q, not %s", strings.TrimSpace(string(out)), version)
+	}
+	return nil
 }
 
 // applyFailed reports whether swapping this version in failed before (an

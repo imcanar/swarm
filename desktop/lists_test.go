@@ -74,3 +74,38 @@ func TestWriteBackup(t *testing.T) {
 		t.Errorf("backup = %s", text)
 	}
 }
+
+// A file reads the same whatever Windows saved it as.
+func TestDecodeText(t *testing.T) {
+	const want = "#EXTINF:-1,España – Fútbol €"
+	utf16le, utf16be := []byte{0xFF, 0xFE}, []byte{0xFE, 0xFF}
+	for _, r := range want {
+		utf16le = append(utf16le, byte(r), byte(r>>8))
+		utf16be = append(utf16be, byte(r>>8), byte(r))
+	}
+	for name, in := range map[string][]byte{
+		"utf-8":        []byte(want),
+		"utf-8 bom":    append([]byte{0xEF, 0xBB, 0xBF}, want...),
+		"utf-16le":     utf16le,
+		"utf-16be":     utf16be,
+		"windows-1252": []byte("#EXTINF:-1,Espa\xf1a \x96 F\xfatbol \x80"),
+	} {
+		if got := decodeText(in); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	if got := decodeText([]byte("caf\xe9")); got != "café" {
+		t.Errorf("latin-1: %q", got)
+	}
+}
+
+// The launcher hands the app a file's bytes and gets its text back.
+func TestListsReplyFile(t *testing.T) {
+	dir := t.TempDir()
+	if got := listsReply(dir, `{"file":"I0VYVE0zVQpF8w=="}`); got != `{"text":"#EXTM3U\nEó"}` {
+		t.Errorf("file: %s", got)
+	}
+	if got := listsReply(dir, `{"file":"not base64!"}`); got != `{"error":"unreadable"}` {
+		t.Errorf("bad file: %s", got)
+	}
+}

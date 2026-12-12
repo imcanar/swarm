@@ -13,6 +13,10 @@ shopt -s inherit_errexit # failures inside $(...) stop the script too
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat VERSION) # shared by every app
+# The build number counts the packaged builds (desktop/BUILD_NUMBER holds the
+# last one used): the app shows it next to the version, "1.0.0 (7)", as the
+# iPhone does. It goes up once per successful run of this script.
+BUILD=$(( $(cat desktop/BUILD_NUMBER) + 1 ))
 MPV_VERSION=v0.41.0
 MPV_MAC_SHA=5c96f9b21355fc0a11d2e2161ad65f33031070e9fb3f6bd9865fb459b94587e6
 MPV_WIN_SHA=4e197f729f5071c6772f35fffd96e0f36e3e8a044bd9479b136bb09b7c6a80ff
@@ -60,7 +64,7 @@ mac() {
 	fetch mpv-$MPV_VERSION-macos-14-arm.zip $MPV_MAC_SHA
 	stage
 	(cd "$BUILDDIR/desktop" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$BUILDDIR/swarm" .)
+		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$BUILDDIR/swarm" .)
 	local app=$OUT/Swarm.app
 	rm -rf "$app" && mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 	cp "$BUILDDIR/swarm" "$app/Contents/MacOS/swarm"
@@ -106,7 +110,7 @@ windows() {
 	rsvg-convert -w 256 -h 256 desktop/linux/swarm.svg -o "$png"
 	(cd "$BUILDDIR/desktop" && go run github.com/tc-hib/go-winres@v0.3.3 simply \
 		--icon "$png" --manifest gui --product-name Swarm --file-version "$VERSION" --product-version "$VERSION" >/dev/null && \
-		GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$VERSION" -o "$BUILDDIR/win/Swarm.exe" .)
+		GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$VERSION -X main.build=$BUILD" -o "$BUILDDIR/win/Swarm.exe" .)
 	echo "$BUILDDIR/win"
 }
 
@@ -120,7 +124,7 @@ linux() { # x64|arm64
 	local top=$BUILDDIR/linux-$arch dir=$BUILDDIR/linux-$arch/Swarm
 	mkdir -p "$dir"
 	(cd "$BUILDDIR/desktop" && GOOS=linux GOARCH=$goarch CGO_ENABLED=0 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION" -o "$dir/swarm" .)
+		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$dir/swarm" .)
 	cat > "$dir/THIRD-PARTY-NOTICES.txt" <<NOTICE
 Swarm plays video with mpv (https://mpv.io) installed from your distribution;
 it does not include mpv. mpv is licensed under the GNU General Public License
@@ -222,3 +226,6 @@ case "${1:-}" in
 	publish-linux) publish_linux ;;
 	*) echo "usage: $0 mac|windows|linux x64|arm64|release|publish|publish-linux" >&2; exit 2 ;;
 esac
+# Only now: a run that failed (set -e) has not used its number.
+echo "$BUILD" > desktop/BUILD_NUMBER
+echo "build $BUILD" >&2

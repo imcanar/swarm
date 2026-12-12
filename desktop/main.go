@@ -3,7 +3,6 @@
 package main
 
 import (
-	"canalpeer.com/core/changelog"
 	"context"
 	_ "embed"
 	"errors"
@@ -16,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"canalpeer.com/core/changelog"
 	"canalpeer.com/core/lists"
 	"canalpeer.com/core/mobile"
 )
@@ -24,7 +24,22 @@ import (
 // -ldflags "-X main.version=…" (scripts/package-desktop.sh).
 var version = "0.0.0"
 
+// build counts the packaged builds (desktop/BUILD_NUMBER), set with
+// -X main.build by scripts/package-desktop.sh; empty for go run and tests.
+var build = ""
+
+// displayVersion is the version as the viewer sees it: "1.0.0 (5)".
+func displayVersion() string {
+	if build == "" {
+		return version
+	}
+	return version + " (" + build + ")"
+}
+
 func main() {
+	if selfTest(os.Args, version) { // the version before this one checking it runs
+		return
+	}
 	runMain(func() { os.Exit(app()) })
 }
 
@@ -32,12 +47,9 @@ func app() int {
 	useLanguage(systemLanguage())
 	// Windows starts a new process per clicked link: hand it to the open window.
 	instance := instancePath()
-	handed, primary, err := claimInstance(instance)
+	handed, primary, err := joinInstance(instance, linkArg())
 	if err == nil && !primary {
-		if l := linkArg(); l != "" {
-			sendToPrimary(instance, l)
-		}
-		return 0
+		return 0 // the link, if any, went to the open window
 	}
 	data := dataDir()
 	bin, err := mpvBinary(data)
@@ -52,13 +64,15 @@ func app() int {
 	if exe, err := os.Executable(); err == nil {
 		ensureRegistered(exe, data)
 	}
-	logf, _ := os.OpenFile(filepath.Join(data, "swarm.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	log.SetOutput(logf)
+	if logf := openLog(data); logf != nil {
+		log.SetOutput(logf)
+	}
 
 	conf, script := filepath.Join(data, "input.conf"), filepath.Join(data, "controls.lua")
 	for path, b := range map[string][]byte{conf: inputConf, script: controlsLua} {
-		if err := os.WriteFile(path, b, 0o644); err != nil {
+		if err := os.WriteFile(path, b, 0o644); err != nil { // a full disk, say
 			log.Print(err)
+			alert(txtCannotPrepare + "\n\n" + err.Error())
 			return 1
 		}
 	}
@@ -82,8 +96,8 @@ func app() int {
 
 	// Silent self-update: download and stage now, swap in when the app ends.
 	target, canUpdate := selfUpdateTarget(runtime.GOOS)
-	if canUpdate && runtime.GOOS != "darwin" {
-		cleanupOldExe(target)
+	if canUpdate {
+		cleanupAfterUpdate(target, runtime.GOOS)
 	}
 	if runtime.GOOS == "windows" {
 		if exe, err := os.Executable(); err == nil {
@@ -122,17 +136,20 @@ func app() int {
 		case <-time.After(700 * time.Millisecond):
 		}
 	}
+	tvs := newTVFinder() // Send to TV: browses the LAN once the player first asks
+	// What's new opens by itself once per new version or build, as on the
+	// iPhone; the version line opens it again.
+	allNotes := changelog.Notes(version, uiLang, "desktop")
+	showNotes := len(allNotes) > 0 && (notes != nil || notesDue(data, displayVersion()))
 	play := func(link string, links <-chan string) ending {
-		return playOnce(bin, link, links, conf, script, data, version, up)
+		return playOnce(bin, link, links, conf, script, data, displayVersion(), up, tvs)
 	}
 	var launch launchFunc
 	if open := webViewOpener(data); open != nil {
 		view := func() launcherView {
 			text, url := up.banner()
-			v := launcherView{Version: version, Lang: uiLang, Banner: text}
-			if url == "" && up.staged() == nil { // the "Updated to" line, not a newer release
-				v.Notes = notes
-			}
+			v := launcherView{Version: version, Build: build, Lang: uiLang, Banner: text,
+				AllNotes: allNotes, ShowNotes: showNotes}
 			if url != "" {
 				v.BannerAction = "download"
 			}
@@ -181,6 +198,7 @@ func app() int {
 			})
 	}
 	runFlow(first, links, launch, play)
+	releaseInstance(instance) // a link opened from now on starts a new window
 	if s := up.staged(); s != nil {
 		if err := applyUpdate(s, target, data, runtime.GOOS); err != nil {
 			log.Print("update: ", err)
@@ -190,7 +208,7 @@ func app() int {
 }
 
 // playOnce runs one mpv window for link until it ends, and says how it ended.
-func playOnce(bin, link string, links <-chan string, conf, script, data, version string, up *appUpdate) ending {
+func playOnce(bin, link string, links <-chan string, conf, script, data, version string, up *appUpdate, tvs *tvFinder) ending {
 	ipc := ipcPath(bin)
 	defer os.Remove(ipc) // mpv killed leaves its socket behind
 	ctx, cancel := context.WithCancel(context.Background())
@@ -208,6 +226,7 @@ func playOnce(bin, link string, links <-chan string, conf, script, data, version
 		return mobile.Start(&mobile.Options{ContentID: id, CacheDir: data, DataDir: data, Vpn: p.vpn})
 	}, filepath.Join(data, "cuts.jsonl"))
 	p.version = version
+	p.tv = tvs
 	p.vpn, p.settingsDir = loadSettings(data).Vpn, data
 	p.setVpn = func(mode string) { mobile.SetVpn(mode, data) }
 	up.attach(p)
@@ -230,11 +249,41 @@ func playOnce(bin, link string, links <-chan string, conf, script, data, version
 		}
 	}
 	m.close()
-	cmd.Wait()
-	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == mpvBackCode {
+	// A connection that broke with mpv still alive would wait forever.
+	waited := make(chan struct{})
+	go func() { cmd.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(3 * time.Second):
+		cmd.Process.Kill()
+		<-waited
+	}
+	switch code := exitCode(cmd); code {
+	case mpvBackCode:
+		return endBack
+	case 0:
+		return endQuit
+	default:
+		// mpv crashed, or was killed above: the launcher, not the app gone.
+		log.Printf("mpv ended with %d", code)
 		return endBack
 	}
-	return endQuit
+}
+
+func exitCode(cmd *exec.Cmd) int {
+	if cmd.ProcessState == nil {
+		return -1
+	}
+	return cmd.ProcessState.ExitCode()
+}
+
+// notesDue says whether this version's notes are new to the viewer: the
+// version shown last differs. A fresh install has nothing new to read.
+func notesDue(dir, shown string) bool {
+	p := filepath.Join(dir, "notes-seen")
+	b, err := os.ReadFile(p)
+	os.WriteFile(p, []byte(shown), 0o644)
+	return err == nil && strings.TrimSpace(string(b)) != shown
 }
 
 func dataDir() string {

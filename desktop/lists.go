@@ -1,13 +1,17 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"canalpeer.com/core/lists"
 )
@@ -44,14 +48,28 @@ func groupOrder(chs []listChannel) ([]int, map[string]string) { return lists.Gro
 //	{"logos": [links]} -> {"logos": {link: data link or ""}, "pending": bool} (logo.go)
 //	{"backup": true}   -> {"file": name, "folder": its folder} or {"error": "..."}:
 //	                      every list saved in a file to take to another device
+//	{"file": base64}   -> {"text": "..."} or {"error": "tooBig" | "unreadable"}:
+//	                      a file the viewer opened, as text (decodeText)
 func listsReply(dir, request string) string {
 	var req struct {
 		Open   *int      `json:"open"`
 		Logos  *[]string `json:"logos"`
 		Backup *bool     `json:"backup"`
+		File   *string   `json:"file"`
 	}
 	json.Unmarshal([]byte(request), &req)
 	switch {
+	case req.File != nil:
+		reply := map[string]string{}
+		if b, err := base64.StdEncoding.DecodeString(*req.File); err != nil {
+			reply["error"] = "unreadable"
+		} else if len(b) > maxFileBytes {
+			reply["error"] = "tooBig"
+		} else {
+			reply["text"] = decodeText(b)
+		}
+		b, _ := json.Marshal(reply)
+		return string(b)
 	case req.Open != nil:
 		openList.Store(int64(*req.Open))
 		return `{"ok":true}`
@@ -129,4 +147,48 @@ func writeBackup(dir, folder string, now time.Time) (string, error) {
 		return path, err
 	}
 	return "", errors.New("too many backups today in " + folder)
+}
+
+// maxFileBytes is the biggest file the launcher reads: a backup of many
+// lists; a list itself is at most 8 MB (core/lists).
+const maxFileBytes = 64 << 20
+
+// decodeText is a file's text whatever Windows saved it as: UTF-8 (without
+// its byte-order mark), UTF-16 with its mark, or else Windows-1252, which old
+// M3U files use and which reads Latin-1 too, so accents survive (the
+// iPhone's readText).
+func decodeText(b []byte) string {
+	switch {
+	case len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF:
+		return strings.ToValidUTF8(string(b[3:]), "\uFFFD")
+	case len(b) >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF):
+		be := b[0] == 0xFE
+		u := make([]uint16, 0, len(b)/2)
+		for i := 2; i+1 < len(b); i += 2 {
+			if be {
+				u = append(u, uint16(b[i])<<8|uint16(b[i+1]))
+			} else {
+				u = append(u, uint16(b[i+1])<<8|uint16(b[i]))
+			}
+		}
+		return string(utf16.Decode(u))
+	case utf8.Valid(b):
+		return string(b)
+	}
+	var sb strings.Builder
+	sb.Grow(len(b) + len(b)/8)
+	for _, c := range b {
+		if c >= 0x80 && c < 0xA0 {
+			sb.WriteRune(cp1252[c-0x80])
+		} else {
+			sb.WriteRune(rune(c)) // Latin-1 is Unicode's first 256
+		}
+	}
+	return sb.String()
+}
+
+// cp1252 is what Windows-1252 puts at 0x80–0x9F, where Latin-1 has controls.
+var cp1252 = [32]rune{
+	'€', 0x81, '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', 0x8D, 'Ž', 0x8F,
+	0x90, '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', 0x9D, 'ž', 'Ÿ',
 }

@@ -13,6 +13,8 @@
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>LSUIElement</key><true/>
+	<key>NSLocalNetworkUsageDescription</key><string>Swarm looks for TVs with Swarm on your network to send them a channel.</string>
+	<key>NSBonjourServices</key><array><string>_canalpeer._tcp</string></array>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 )
@@ -48,4 +49,22 @@ func endApp() {
 	}
 	exitHooks.Unlock()
 	os.Exit(0)
+}
+
+// maxLog is how large swarm.log grows before the next start sets it aside
+// (as swarm.log.1, replacing the one before): it is appended to on every run.
+const maxLog = 4 << 20
+
+// openLog opens the app's log in dir for appending, setting a large one aside
+// first; nil when it cannot be written (logging then goes nowhere).
+func openLog(dir string) *os.File {
+	path := filepath.Join(dir, "swarm.log")
+	if info, err := os.Stat(path); err == nil && info.Size() > maxLog {
+		os.Rename(path, path+".1")
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil
+	}
+	return f
 }

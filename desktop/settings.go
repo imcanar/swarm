@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // settings is settings.json in the data dir: what the viewer chose.
@@ -36,20 +37,32 @@ func (s settings) statsOn() bool { return s.Stats == nil || *s.Stats }
 // saveSetting stores one choice the launcher made ("upload" or "stats"),
 // keeping the others, and says whether it was one it knows.
 func saveSetting(dir, key, value string) bool {
-	s := loadSettings(dir)
 	switch {
 	case key == "upload" && (value == "normal" || value == "limited" || value == "off"):
-		s.Upload = value
+		updateSettings(dir, func(s *settings) { s.Upload = value })
 	case key == "stats" && (value == "on" || value == "off"):
 		on := value == "on"
-		s.Stats = &on
+		updateSettings(dir, func(s *settings) { s.Stats = &on })
 	default:
 		return false
 	}
+	return true
+}
+
+// settingsMu keeps two changes from reading the file at once, the second
+// then writing over the first (the launcher, the player and the engine each
+// store theirs).
+var settingsMu sync.Mutex
+
+// updateSettings changes the stored settings with change, keeping the others.
+func updateSettings(dir string, change func(*settings)) {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	s := loadSettings(dir)
+	change(&s)
 	if err := saveSettings(dir, s); err != nil {
 		log.Print("settings: ", err)
 	}
-	return true
 }
 
 // loadSettings never fails: a missing or broken file is the defaults.
@@ -70,20 +83,12 @@ func loadSettings(dir string) settings {
 
 // saveVpn stores a new WARP mode, keeping the other settings.
 func saveVpn(dir, mode string) {
-	s := loadSettings(dir)
-	s.Vpn = mode
-	if err := saveSettings(dir, s); err != nil {
-		log.Print("settings: ", err)
-	}
+	updateSettings(dir, func(s *settings) { s.Vpn = mode })
 }
 
 // saveEngine stores whether the engine for other apps runs, keeping the other settings.
 func saveEngine(dir string, on bool) {
-	s := loadSettings(dir)
-	s.Engine = on
-	if err := saveSettings(dir, s); err != nil {
-		log.Print("settings: ", err)
-	}
+	updateSettings(dir, func(s *settings) { s.Engine = on })
 }
 
 // saveSettings replaces the file whole.

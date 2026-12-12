@@ -33,17 +33,26 @@ const (
 	logoPx       = 56
 	logoMaxBytes = 2 << 20
 	logoWorkers  = 4
+	// logoMaxPixels bounds a logo's size before it is decoded: a small file
+	// can declare a picture of gigapixels, and decoding it would take
+	// gigabytes. Channel lists are anyone's.
+	logoMaxPixels = 4096 * 4096
+	// logoRetry is how long a logo that failed for a reason that may pass (no
+	// network, a busy server) waits before it is asked again.
+	logoRetry = 5 * time.Minute
 )
 
 var logoClient = guideClient
 
 var logos = struct {
 	sync.Mutex
-	busy    map[string]bool // being downloaded
-	failed  map[string]bool // not a picture this app reads; not tried again this run
+	busy map[string]bool // being downloaded
+	// failed is when each logo that could not be had may be tried again: the
+	// zero time for one that is no picture this app reads (never this run).
+	failed  map[string]time.Time
 	queue   chan logoJob
 	changed int // grows with each logo stored: the player re-sends its panel
-}{busy: map[string]bool{}, failed: map[string]bool{}}
+}{busy: map[string]bool{}, failed: map[string]time.Time{}}
 
 type logoJob struct{ dir, link, path string }
 
@@ -60,7 +69,7 @@ func logoFile(dir, link string) string {
 	}
 	logos.Lock()
 	defer logos.Unlock()
-	if logos.busy[link] || logos.failed[link] {
+	if logos.busy[link] || failedNow(link, time.Now()) {
 		return ""
 	}
 	if logos.queue == nil {
@@ -89,8 +98,14 @@ func logoWorker() {
 		logos.Lock()
 		delete(logos.busy, j.link)
 		if err != nil {
-			logos.failed[j.link] = true
+			var again time.Time // never, for a logo that is no picture
+			var t transientError
+			if errors.As(err, &t) {
+				again = time.Now().Add(logoRetry)
+			}
+			logos.failed[j.link] = again
 		} else {
+			delete(logos.failed, j.link)
 			logos.changed++
 		}
 		logos.Unlock()
@@ -98,6 +113,17 @@ func logoWorker() {
 			log.Print("logo: ", err)
 		}
 	}
+}
+
+// transientError is a failure that may pass: the logo is asked again later.
+type transientError struct{ error }
+
+func (e transientError) Unwrap() error { return e.error }
+
+// failedNow tells whether link failed and may not be tried yet. Callers hold logos.
+func failedNow(link string, now time.Time) bool {
+	again, ok := logos.failed[link]
+	return ok && (again.IsZero() || now.Before(again))
 }
 
 // logoLink is where a logo is downloaded from (lists.LogoLink).
@@ -114,13 +140,21 @@ func storeLogo(link, path string) error {
 	c.Timeout = 20 * time.Second
 	resp, err := c.Do(req)
 	if err != nil {
-		return err
+		return transientError{err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %q", link, resp.Status)
+		err := fmt.Errorf("%s answered %q", link, resp.Status)
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout {
+			return transientError{err}
+		}
+		return err
 	}
-	img, _, err := image.Decode(io.LimitReader(resp.Body, logoMaxBytes))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, logoMaxBytes))
+	if err != nil {
+		return transientError{fmt.Errorf("%s: %v", link, err)}
+	}
+	img, err := decodeLogo(b)
 	if err != nil {
 		return fmt.Errorf("%s: %v", link, err)
 	}
@@ -136,6 +170,20 @@ func storeLogo(link, path string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// decodeLogo reads a picture, refusing one too big to hold in memory before
+// its pixels are read.
+func decodeLogo(b []byte) (image.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > logoMaxPixels {
+		return nil, fmt.Errorf("a picture of %d×%d", cfg.Width, cfg.Height)
+	}
+	img, _, err := image.Decode(bytes.NewReader(b))
+	return img, err
 }
 
 // fitBGRA scales img to fit a px × px square, centred on transparency, as
@@ -169,11 +217,12 @@ func fitBGRA(img image.Image, px int) []byte {
 	return out
 }
 
-// logoFailed tells whether link was tried this run and is not a picture.
+// logoFailed tells whether link was tried and could not be had: not a
+// picture this run, or not reachable for a while.
 func logoFailed(link string) bool {
 	logos.Lock()
 	defer logos.Unlock()
-	return logos.failed[link]
+	return failedNow(link, time.Now())
 }
 
 const logoAskMax = 300
