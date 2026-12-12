@@ -724,7 +724,7 @@ func TestMiniPlayerAndBack(t *testing.T) {
 	if r.ctl.count("quit") != 0 {
 		t.Fatal("Esc in the mini player quit")
 	}
-	for _, c := range [][]any{{"set", "ontop", "no"}, {"set", "geometry", "50%:50%"}, {"set", "window-scale", 0.8}, {"script-message", "canalpeer-mini", "no"}} {
+	for _, c := range [][]any{{"set", "ontop", "no"}, {"set", "geometry", playerGeometry}, {"set", "window-scale", 0.8}, {"script-message", "canalpeer-mini", "no"}} {
 		if !r.ctl.has(c...) {
 			t.Fatalf("no %v in %v", c, r.ctl.cmds)
 		}

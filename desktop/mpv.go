@@ -33,6 +33,10 @@ func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 		"--cache=yes", "--demuxer-max-bytes=64MiB", "--demuxer-readahead-secs=10",
 		"--osd-font-size=40", "--osd-bar=no", "--volume-max=100",
 		"--focus-on=all", // a new link brings the window to the front
+		// 60% of the screen's width, the height from the picture. Without it a
+		// channel still searching (no picture yet) opened in a small box where
+		// the channel panel and the messages hardly fit.
+		"--geometry=" + playerGeometry,
 		"--osc=no",
 	}
 	if runtime.GOOS == "linux" {

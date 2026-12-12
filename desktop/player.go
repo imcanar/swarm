@@ -41,7 +41,7 @@ var (
 // Texts newer than lang.go's list (useLanguage): each carries its Spanish and
 // picks it when shown, as uiLang is set once at start.
 var (
-	txtMiniOn   = l10n{"Mini player · press P to restore", "Minirreproductor · pulsa P para volver"}
+	txtMiniOn   = l10n{"Floating window · press P to restore", "Ventana flotante · pulsa P para volver"}
 	txtOnTV     = l10n{"Playing on %s · press T to bring it back", "Reproduciendo en %s · pulsa T para traerlo de vuelta"}
 	txtTVFailed = l10n{"%s did not answer.", "%s no ha respondido."}
 )
@@ -70,6 +70,8 @@ const (
 	// miniGeometry is the mini player: 30% of the screen's width, in the
 	// bottom right corner, clear of the taskbar or the Dock.
 	miniGeometry = "30%-32-72"
+	// playerGeometry is the window as it opens (mpv.go).
+	playerGeometry = "60%"
 	// miniAfterMs: macOS animates out of full screen, and a size set meanwhile is lost.
 	miniAfterMs = 1000
 	// osdFont is --osd-font-size (mpv.go); miniOsdFont, the mini player's.
@@ -764,7 +766,7 @@ func (p *player) leaveMini() {
 	}
 	geometry := m.geometry
 	if geometry == "" {
-		geometry = "50%:50%" // where mpv opens it
+		geometry = playerGeometry // as mpv opened it
 	}
 	p.m.command("set", "geometry", geometry)
 	if m.scale > 0 {
