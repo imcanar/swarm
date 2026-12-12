@@ -72,6 +72,8 @@ const (
 	miniGeometry = "30%-32-72"
 	// miniAfterMs: macOS animates out of full screen, and a size set meanwhile is lost.
 	miniAfterMs = 1000
+	// osdFont is --osd-font-size (mpv.go); miniOsdFont, the mini player's.
+	osdFont, miniOsdFont = 40, 24
 )
 
 // tvSender sends the channel playing to a TV on the network. nil hides the
@@ -733,6 +735,9 @@ func (p *player) shrink() {
 	}
 	p.m.command("set", "geometry", miniGeometry)
 	p.m.command("set", "ontop", "yes")
+	// The messages keep their size in points: in the small window a two-line
+	// one ran under the title bar.
+	p.m.command("set", "osd-font-size", miniOsdFont)
 	m.on = true
 	p.tellMini()
 	p.m.showText(txtMiniOn.String(), 2500)
@@ -753,6 +758,7 @@ func (p *player) leaveMini() {
 		return
 	}
 	m.on = false
+	p.m.command("set", "osd-font-size", osdFont)
 	if ontop, ok := m.ontop.(bool); ok {
 		p.m.command("set", "ontop", yesNo(ontop))
 	}
