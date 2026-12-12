@@ -41,7 +41,7 @@ var (
 // Texts newer than lang.go's list (useLanguage): each carries its Spanish and
 // picks it when shown, as uiLang is set once at start.
 var (
-	txtMiniOn   = l10n{"Mini player · press P to restore", "Minirreproductor · pulsa P para volver"}
+	txtMiniOn   = l10n{"Floating window · press P to restore", "Ventana flotante · pulsa P para volver"}
 	txtOnTV     = l10n{"Playing on %s · press T to bring it back", "Reproduciendo en %s · pulsa T para traerlo de vuelta"}
 	txtTVFailed = l10n{"%s did not answer.", "%s no ha respondido."}
 )

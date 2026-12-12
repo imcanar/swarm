@@ -9,7 +9,7 @@
   "iPhone: AirPlay. Send a channel to an Apple TV or a TV with AirPlay: the TV shows only the video and the phone becomes the remote.",
   "iPhone: tap the version, on the home screen or in Settings, to read these notes again.",
       "Windows, Mac and Linux: channel lists in the home window, and a channel panel in the player with each channel's logo and what it shows now.",
-      "Windows, Mac and Linux: mini player. Press P, or its button, and the channel goes on in a small window in a corner, on top of every other.",
+      "Windows, Mac and Linux: floating window. Press P, or its button, and the channel goes on small in a corner, on top of every other window.",
   "Windows, Mac and Linux: send to the TV. With a TV running Swarm on the same network, press T, or its button, and the channel plays there.",
   "Windows, Mac and Linux: click the version to read these notes again; they also open by themselves after each update.",
   "Updates come from Swarm's own releases on GitHub."
@@ -21,7 +21,7 @@
   "iPhone: AirPlay. Envía un canal a un Apple TV o a una tele con AirPlay: la tele muestra solo el vídeo y el móvil hace de mando.",
   "iPhone: toca la versión, en la pantalla de inicio o en Ajustes, para volver a leer estas notas.",
       "Windows, Mac y Linux: listas de canales en la ventana de inicio y un panel de canales en el reproductor, con el logo de cada canal y lo que emite ahora.",
-      "Windows, Mac y Linux: minirreproductor. Pulsa P, o su botón, y el canal sigue en una ventana pequeña en una esquina, encima de todas las demás.",
+      "Windows, Mac y Linux: ventana flotante. Pulsa P, o su botón, y el canal sigue en pequeño en una esquina, encima de todas las demás ventanas.",
   "Windows, Mac y Linux: enviar a la tele. Con una tele que tenga Swarm en la misma red, pulsa T, o su botón, y el canal se ve allí.",
   "Windows, Mac y Linux: pulsa la versión para volver a leer estas notas; también se abren solas tras cada actualización.",
   "Las actualizaciones llegan desde las propias releases de Swarm en GitHub."
