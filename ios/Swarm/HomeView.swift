@@ -323,12 +323,12 @@ struct SettingsView: View {
     }
 }
 
-/// What changed in this version, once after each update and never on a
-/// fresh install; nil for nothing to show.
+/// What changed in this version, once after each update (a new version or
+/// a new build of it) and never on a fresh install; nil for nothing to show.
 func notesToShow() -> Notes? {
     let seen = UserDefaults.standard.string(forKey: "notes_seen")
-    UserDefaults.standard.set(appVersion, forKey: "notes_seen")
-    guard let seen, seen != appVersion else { return nil }
+    UserDefaults.standard.set(appVersionLabel, forKey: "notes_seen") // "1.0.0 (5)"
+    guard let seen, seen != appVersionLabel else { return nil }
     let n = Notes.current()
     return n.items.isEmpty ? nil : n
 }
