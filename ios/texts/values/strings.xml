@@ -151,4 +151,6 @@
     <string name="guide_bad_gzip">the guide is a broken gzip file</string>
     <string name="guide_format">the guide is in %s, which the app does not read</string>
     <string name="no_notes">This version has no notes.</string>
+    <string name="whats_new_title">What\'s new</string>
+    <string name="got_it">Got it</string>
 </resources>

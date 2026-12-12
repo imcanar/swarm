@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct RootView: View {
     @StateObject private var app = AppModel()
     @State private var tab = Tab.lists
-    @State private var notes: String?
+    @State private var notes: Notes?
 
     enum Tab { case lists, watch, settings }
 
@@ -45,11 +45,7 @@ struct RootView: View {
         .onOpenURL { url in
             if let id = normalize(url.absoluteString) { app.playing = id }
         }
-        .alert(t("whats_new", appVersion), isPresented: Binding(get: { notes != nil }, set: { if !$0 { notes = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(notes ?? "")
-        }
+        .sheet(item: $notes) { WhatsNewSheet(notes: $0) }
         // Without lists yet, the tab to paste a link in comes first.
         .onAppear { if app.lists.isEmpty { tab = .watch } }
         .task { notes = notesToShow() }
@@ -329,26 +325,131 @@ struct SettingsView: View {
 
 /// What changed in this version, once after each update and never on a
 /// fresh install; nil for nothing to show.
-func notesToShow() -> String? {
+func notesToShow() -> Notes? {
     let seen = UserDefaults.standard.string(forKey: "notes_seen")
     UserDefaults.standard.set(appVersion, forKey: "notes_seen")
     guard let seen, seen != appVersion else { return nil }
-    return releaseNotes()
+    let n = Notes.current()
+    return n.items.isEmpty ? nil : n
 }
 
-/// This version's notes, from the core's changelog, as a list; nil if it has none.
-func releaseNotes() -> String? {
-    let lang = Bundle.main.preferredLocalizations.first == "es" ? "es" : "en"
-    let items = MobileNotes(appVersion, lang).split(separator: "\n")
-    return items.isEmpty ? nil : items.map { "• \($0)" }.joined(separator: "\n\n")
+/// A version's notes, each split into a short title and the rest.
+struct Notes: Identifiable {
+    struct Item: Identifiable {
+        let id: Int
+        let title: String?
+        let text: String
+        let icon: String
+    }
+
+    let id = UUID()
+    let items: [Item]
+
+    /// This version's notes, from the core's changelog.
+    static func current() -> Notes {
+        let lang = Bundle.main.preferredLocalizations.first == "es" ? "es" : "en"
+        let lines = MobileNotes(appVersion, lang).split(separator: "\n").map(String.init)
+        return Notes(items: lines.enumerated().map { item($1, $0) })
+    }
+
+    /// "iPhone: AirPlay. Send a channel…" shows as "AirPlay" over "Send a
+    /// channel…": the platform goes (these are this platform's notes), and a
+    /// short first sentence becomes the title.
+    static func item(_ line: String, _ i: Int) -> Item {
+        var s = line
+        for p in ["iPhone: ", "iOS: "] where s.hasPrefix(p) { s = String(s.dropFirst(p.count)) }
+        var title: String?
+        if let dot = s.range(of: ". "), s.distance(from: s.startIndex, to: dot.lowerBound) <= 40 {
+            title = String(s[..<dot.lowerBound])
+            s = String(s[dot.upperBound...])
+        }
+        title = title.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        s = s.prefix(1).uppercased() + s.dropFirst()
+        return Item(id: i, title: title, text: s, icon: icon((title ?? "") + " " + s))
+    }
+
+    /// A symbol for what a note is about, from its words.
+    private static func icon(_ s: String) -> String {
+        let l = s.lowercased()
+        let kinds: [([String], String)] = [
+            (["airplay"], "airplayvideo"),
+            (["imagen dentro", "picture in picture"], "pip"),
+            (["primera", "first"], "sparkles"),
+            (["lista", "list"], "list.bullet.rectangle"),
+            (["guía", "guide"], "calendar"),
+            (["versión", "version", "notas", "notes"], "info.circle"),
+            (["actualizaci", "update", "release"], "arrow.down.circle"),
+            (["vpn", "warp"], "lock.shield"),
+            (["tele", " tv", "chromecast"], "tv"),
+        ]
+        return kinds.first { $0.0.contains(where: l.contains) }?.1 ?? "checkmark.circle"
+    }
+}
+
+/// What's new, in Swarm's look: a title, the notes as rows, and one button.
+struct WhatsNewSheet: View {
+    let notes: Notes
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Image("Mark").resizable().frame(width: 52, height: 52).accessibilityHidden(true)
+                        .padding(.bottom, 6)
+                    Text(t("whats_new_title")).font(.outfit(.largeTitle, .bold)).foregroundStyle(Color.ink)
+                    Text("Swarm \(appVersionLabel)").font(.outfit(.subheadline)).foregroundStyle(Color.muted)
+                }
+                if notes.items.isEmpty {
+                    Text(t("no_notes")).font(.outfit(.body)).foregroundStyle(Color.muted)
+                }
+                ForEach(notes.items) { n in
+                    HStack(alignment: .top, spacing: 14) {
+                        Image(systemName: n.icon)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Color.accent)
+                            .frame(width: 40, height: 40)
+                            .background(Color.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let title = n.title {
+                                Text(title).font(.outfit(.body, .semibold)).foregroundStyle(Color.text)
+                            }
+                            Text(n.text).font(.outfit(.subheadline)).foregroundStyle(Color.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 32)
+            .padding(.bottom, 16)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) {
+            Button(t("got_it")) { dismiss() }
+                .buttonStyle(AccentButton())
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+                .background(Color.bg)
+        }
+        .background(Color.bg.ignoresSafeArea())
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
 }
 
 /// The version, which shows this version's notes again when tapped.
 struct VersionLine: View {
-    @State private var notes: String?
+    @State private var notes: Notes?
 
     var body: some View {
-        Button { notes = releaseNotes() ?? t("no_notes") } label: {
+        Button { notes = Notes.current() } label: {
             HStack(spacing: 4) {
                 Text(t("version", appVersionLabel))
                 Image(systemName: "info.circle").imageScale(.small)
@@ -357,11 +458,7 @@ struct VersionLine: View {
             .foregroundStyle(Color.muted)
         }
         .accessibilityHint(t("whats_new", appVersion))
-        .alert(t("whats_new", appVersion), isPresented: Binding(get: { notes != nil }, set: { if !$0 { notes = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(notes ?? "")
-        }
+        .sheet(item: $notes) { WhatsNewSheet(notes: $0) }
     }
 }
 
