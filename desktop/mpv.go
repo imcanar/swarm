@@ -32,6 +32,9 @@ func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 		"--network-timeout=300", "--stream-lavf-o=reconnect=1,reconnect_streamed=1",
 		"--cache=yes", "--demuxer-max-bytes=64MiB", "--demuxer-readahead-secs=10",
 		"--osd-font-size=40", "--osd-bar=no", "--volume-max=100",
+		// The messages start under the controls' top bar (controls.lua: its
+		// buttons reach 66 of the 720 OSD units), not on top of it.
+		"--osd-margin-y=84",
 		"--focus-on=all", // a new link brings the window to the front
 		// 60% of the screen's width, the height from the picture. Without it a
 		// channel still searching (no picture yet) opened in a small box where
