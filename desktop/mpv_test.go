@@ -187,7 +187,7 @@ func TestRealMpv(t *testing.T) {
 		t.Fatalf("idle-active %v %v", v, err)
 	}
 	// What the mini player and keepAwake set (player.go).
-	for _, set := range [][2]any{{"ontop", "yes"}, {"geometry", miniGeometry}, {"geometry", "50%:50%"},
+	for _, set := range [][2]any{{"ontop", "yes"}, {"geometry", miniGeometry}, {"geometry", playerGeometry},
 		{"window-scale", 1.001}, {"ontop", "no"}, {"stop-screensaver", "always"}, {"stop-screensaver", "yes"}} {
 		if err := m.command("set", set[0], set[1]); err != nil {
 			t.Errorf("set %v %v: %v", set[0], set[1], err)
