@@ -20,7 +20,7 @@ static NSString *const bridge =
 	@"window.cpLists = q => cpAsk('lists', q);"
 	@"window.cpSetting = kv => webkit.messageHandlers.cp.postMessage({fn: 'setting', arg: kv});";
 
-@interface CPLauncher : NSObject <WKScriptMessageHandler, NSWindowDelegate>
+@interface CPLauncher : NSObject <WKScriptMessageHandler, WKUIDelegate, NSWindowDelegate>
 @property(strong) NSWindow *window;
 @property(strong) WKWebView *web;
 @end
@@ -44,6 +44,19 @@ static NSString *text(id v) { return [v isKindOfClass:[NSString class]] ? v : @"
 	free(reply);
 }
 
+// A web view shows no file chooser by itself: without this, Open a file in
+// Import and Restore in Settings did nothing on a Mac (WebView2 has its own).
+- (void)webView:(WKWebView *)web runOpenPanelWithParameters:(WKOpenPanelParameters *)params
+	initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))done {
+	NSOpenPanel *panel = [NSOpenPanel openPanel];
+	panel.canChooseFiles = YES;
+	panel.canChooseDirectories = NO;
+	panel.allowsMultipleSelection = params.allowsMultipleSelection;
+	[panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+		done(r == NSModalResponseOK ? panel.URLs : nil);
+	}];
+}
+
 - (void)windowWillClose:(NSNotification *)n {
 	// Out of the Dock again: while a channel plays, the player is the app's only icon.
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
@@ -64,6 +77,7 @@ void cpShowLauncher(char *html) {
 			injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
 		NSRect frame = NSMakeRect(0, 0, 1040, 680); // launcherWidth, launcherHeight in launch.go
 		launcher.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
+		launcher.web.UIDelegate = launcher;
 		launcher.window = [[NSWindow alloc] initWithContentRect:frame
 			styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
 			backing:NSBackingStoreBuffered defer:NO];
