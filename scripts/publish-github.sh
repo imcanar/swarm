@@ -77,3 +77,4 @@ gh release upload "$tag" -R "$repo" --clobber "$tmp/$file"
 rm -r "$tmp"
 put "$file" "$platform $version" "$body"
 echo "https://github.com/$repo/releases/latest/download/$file -> $version"
+"$(dirname "$0")/release-downloads.sh" "$version" # the box of links above the asset list

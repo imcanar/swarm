@@ -82,6 +82,7 @@ publish() {
 	gh release upload "$tag" "dist/$f" -R "$repo"
 	echo "https://github.com/$repo/releases/download/$tag/$f"
 	echo "size $(stat -f %z "dist/$f") sha256 $(shasum -a 256 "dist/$f" | cut -d' ' -f1)"
+	scripts/release-downloads.sh # the latest release's box links this .ipa
 }
 
 case "${1:-}" in
