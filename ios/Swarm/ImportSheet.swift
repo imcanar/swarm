@@ -48,23 +48,22 @@ struct ImportSheet: View {
         .tint(.accent)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.m3uPlaylist, .json, .plainText, .text, .data]) { result in
             guard case let .success(url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            // A list is a few megabytes at most (the core takes 8 MB): bigger is something else.
-            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            guard size <= 8 << 20, let data = try? Data(contentsOf: url) else {
-                problem = t("file_unreadable")
-                return
-            }
-            let opened = readText(data)
-            if isBackup(opened) {
-                // A backup's lists come in at once, whole: names, groups, logos, guides.
-                Task { await restore(opened) }
-                return
-            }
             problem = nil
-            text = opened
-            link = ""
+            busy = true
+            Task {
+                // A list is a few megabytes at most (the core takes 8 MB): bigger is something else.
+                switch await readPicked(url, max: 8 << 20) {
+                case .unreadable: problem = t("file_unreadable"); busy = false
+                case .tooBig: problem = t("fetch_too_big"); busy = false
+                case let .text(opened, backup: true):
+                    // A backup's lists come in at once, whole: names, groups, logos, guides.
+                    await restore(opened)
+                case let .text(opened, backup: false):
+                    // Checked as it is, not shown in the text box: megabytes of
+                    // text there would make every redraw of this sheet crawl.
+                    await check(file: opened)
+                }
+            }
         }
         .onAppear { into = app.current.map { $0.isFav ? -1 : app.open } ?? -1 }
     }
@@ -173,21 +172,25 @@ struct ImportSheet: View {
 
     /// A link (in its field, or alone in the text) is downloaded; anything
     /// else is read as the list itself.
-    private func check() async {
+    /// A file's text (`file`) is checked instead of the link and the text box.
+    private func check(file: String? = nil) async {
         problem = nil
         busy = true
         defer { busy = false }
-        var src = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = file ?? self.text
+        var src = file == nil ? link.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         var r = FoundList(channels: [])
-        if src.isEmpty, isBackup(text) {
+        if src.isEmpty, file == nil, isBackupText(text) {
             // A backup holds several lists: they come back whole, as from Settings.
             await restore(text)
             return
         }
         if src.isEmpty {
             r = await app.parse(text)
-            let lone = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if r.channels.isEmpty, lone.hasPrefix("http"), !lone.contains(where: \.isWhitespace) { src = lone }
+            if r.channels.isEmpty, file == nil {
+                let lone = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if lone.hasPrefix("http"), !lone.contains(where: \.isWhitespace) { src = lone }
+            }
         }
         if !src.isEmpty {
             do {
@@ -210,15 +213,6 @@ struct ImportSheet: View {
         busy = false
         app.say(msg)
         dismiss()
-    }
-
-    /// A backup of the lists (Settings > export, here or in another app).
-    private func isBackup(_ text: String) -> Bool {
-        struct Head: Decodable { let kind: String? }
-        // Windows editors start a file with a byte-order mark.
-        let t = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["\u{FEFF}"]))
-        guard t.hasPrefix("{"), let h = try? JSONDecoder().decode(Head.self, from: Data(t.utf8)) else { return false }
-        return h.kind == "canalpeer-lists"
     }
 
     private func save(_ f: FoundList) async {
@@ -315,6 +309,33 @@ struct ListInfoView: View {
         let off = c.filter { app.live[$0.id]?.on == false }.count
         return t("info_live_counts", Int64(on), Int64(off), Int64(c.count - on - off))
     }
+}
+
+/// A backup of the lists (Settings > export, here or in another app).
+func isBackupText(_ text: String) -> Bool {
+    struct Head: Decodable { let kind: String? }
+    // Windows editors start a file with a byte-order mark.
+    let t = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["\u{FEFF}"]))
+    guard t.hasPrefix("{"), let h = try? JSONDecoder().decode(Head.self, from: Data(t.utf8)) else { return false }
+    return h.kind == "canalpeer-lists"
+}
+
+enum Picked { case text(String, backup: Bool), tooBig, unreadable }
+
+/// A picked file, read away from the main thread (a big one froze the
+/// screen): its text, and whether it is a backup of the lists. Past `max`
+/// bytes it is refused unread, as on Android.
+func readPicked(_ url: URL, max: Int) async -> Picked {
+    await Task.detached(priority: .userInitiated) { () -> Picked in
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let h = try? FileHandle(forReadingFrom: url) else { return .unreadable }
+        defer { try? h.close() }
+        guard let data = try? h.read(upToCount: max + 1) ?? Data() else { return .unreadable }
+        if data.count > max { return .tooBig }
+        let text = readText(data)
+        return .text(text, backup: isBackupText(text))
+    }.value
 }
 
 /// A file's text: UTF-8 (without its byte-order mark), or, when it is not, the

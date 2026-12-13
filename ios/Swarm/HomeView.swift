@@ -228,11 +228,15 @@ struct SettingsTab: View {
         .sheet(item: $exported) { ShareSheet(items: [$0.url]) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText, .data]) { result in
             guard case let .success(url) = result else { return }
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else { return backupNote = t("backup_bad") }
-            let text = readText(data) // UTF-16 or with a byte-order mark, as Windows saves it
-            Task { backupNote = await app.restoreBackup(text) }
+            Task {
+                // Read off the main thread, with a cap: picking a video by mistake
+                // would otherwise freeze the app, then have iOS close it.
+                switch await readPicked(url, max: 20 << 20) {
+                case .unreadable: backupNote = t("file_unreadable")
+                case .tooBig: backupNote = t("backup_bad")
+                case let .text(text, _): backupNote = await app.restoreBackup(text) // the core judges it
+                }
+            }
         }
     }
 
