@@ -35,6 +35,60 @@ func launchAsync(f *fakeWindow, links chan string) chan [2]any {
 	return res
 }
 
+// Only the launcher page, which carries the token, reaches the app through
+// call (the Windows bridge): another page in the web view gets nothing.
+func TestBridgeCallNeedsTheToken(t *testing.T) {
+	var got []string
+	h := launcherHandlers{
+		watch:     func(s string) string { got = append(got, "watch "+s); return "bad" },
+		download:  func() { got = append(got, "download") },
+		licenses:  func() {},
+		source:    func() {},
+		forget:    func(s string) { got = append(got, "forget "+s) },
+		setVpn:    func(string) {},
+		setEngine: func(string) string { return "" },
+		lists:     func(s string) string { got = append(got, "lists "+s); return "{}" },
+		setting:   func(string) {},
+	}
+	token := newBridgeToken()
+	if len(token) != 32 || token == newBridgeToken() {
+		t.Fatalf("token %q", token)
+	}
+	for _, bad := range []string{"", "nope", token[:31]} {
+		if _, err := h.call(token, bad, "forget", "x"); err == nil {
+			t.Fatalf("token %q taken", bad)
+		}
+	}
+	if _, err := h.call("", "", "forget", "x"); err == nil {
+		t.Fatal("no token taken")
+	}
+	if r, err := h.call(token, token, "watch", "x"); err != nil || r != "bad" {
+		t.Fatalf("watch: %q %v", r, err)
+	}
+	if r, err := h.call(token, token, "lists", "{}"); err != nil || r != "{}" {
+		t.Fatalf("lists: %q %v", r, err)
+	}
+	h.call(token, token, "download", "")
+	if _, err := h.call(token, token, "nothing", ""); err == nil {
+		t.Fatal("an unknown call was taken")
+	}
+	if strings.Join(got, ",") != "watch x,lists {},download" {
+		t.Fatalf("calls %v", got)
+	}
+	page := tokenBridge(launcherHTML(launcherView{Version: "1.1.0"}), "_cpCall", token)
+	head := page[strings.Index(page, "<head>"):strings.Index(page, "<meta")]
+	for _, want := range []string{`const t = "` + token + `"`, "b = window._cpCall", `window.cpWatch = a => b(t, "watch"`, "window.cpSetting", "document.currentScript.remove()"} {
+		if !strings.Contains(head, want) {
+			t.Errorf("the bridge lacks %q, before the page's own scripts:\n%s", want, head)
+		}
+	}
+	for _, fn := range bridgeCalls { // every call the page makes is bridged
+		if name := "cp" + strings.ToUpper(fn[:1]) + fn[1:]; !strings.Contains(page[strings.Index(page, "<meta"):], name) {
+			t.Errorf("the page never calls %s", name)
+		}
+	}
+}
+
 func TestLaunchWatchValidLink(t *testing.T) {
 	f := newFakeWindow()
 	res := launchAsync(f, nil)

@@ -20,9 +20,10 @@ static NSString *const bridge =
 	@"window.cpLists = q => cpAsk('lists', q);"
 	@"window.cpSetting = kv => webkit.messageHandlers.cp.postMessage({fn: 'setting', arg: kv});";
 
-@interface CPLauncher : NSObject <WKScriptMessageHandler, WKUIDelegate, NSWindowDelegate>
+@interface CPLauncher : NSObject <WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, NSWindowDelegate>
 @property(strong) NSWindow *window;
 @property(strong) WKWebView *web;
+@property BOOL loaded; // the launcher page went in: nothing else ever may
 @end
 
 @implementation CPLauncher
@@ -30,7 +31,21 @@ static NSString *const bridge =
 // page must not reach -UTF8String, which only strings answer.
 static NSString *text(id v) { return [v isKindOfClass:[NSString class]] ? v : @""; }
 
+// The web view shows the launcher page and nothing else: a file or link
+// dropped on it, a link or a form in it, would navigate it to a page the
+// bridge then serves. The first navigation is the page itself (loadHTMLString).
+- (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
+	decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+	if (!self.loaded && action.targetFrame.isMainFrame) {
+		self.loaded = YES;
+		decide(WKNavigationActionPolicyAllow);
+		return;
+	}
+	decide(WKNavigationActionPolicyCancel);
+}
+
 - (void)userContentController:(WKUserContentController *)ucc didReceiveScriptMessage:(WKScriptMessage *)msg {
+	if (!msg.frameInfo.isMainFrame) return; // the launcher has no frames
 	if (![msg.body isKindOfClass:[NSDictionary class]]) return;
 	NSDictionary *body = msg.body;
 	NSString *fn = text(body[@"fn"]);
@@ -78,6 +93,7 @@ void cpShowLauncher(char *html) {
 		NSRect frame = NSMakeRect(0, 0, 1040, 680); // launcherWidth, launcherHeight in launch.go
 		launcher.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
 		launcher.web.UIDelegate = launcher;
+		launcher.web.navigationDelegate = launcher;
 		launcher.window = [[NSWindow alloc] initWithContentRect:frame
 			styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
 			backing:NSBackingStoreBuffered defer:NO];

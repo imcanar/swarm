@@ -1,5 +1,15 @@
 package main
 
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
 // launcherHandlers are what the launcher page can ask of the app.
 // The launcher window opens landscape, for a computer screen (logical pixels);
 // Windows shrinks it to fit a smaller screen.
@@ -15,6 +25,64 @@ type launcherHandlers struct {
 	setEngine func(mode string) (note string)     // "on" or "off"; note says why it stayed off
 	lists     func(request string) (reply string) // channel lists, JSON in and out (listsReply)
 	setting   func(keyValue string)               // "upload=off", "stats=on": a choice in the settings panel
+}
+
+// The page's calls (cpWatch, cpLists…), by name, with what they pass.
+var bridgeCalls = []string{"watch", "download", "licenses", "source", "forget", "setVpn", "setEngine", "lists", "setting"}
+
+// call is the bridge's one door where the web view cannot tell which page
+// calls it (WebView2 offers no navigation policy through go-webview2): the
+// launcher page carries token, a secret made for it (newBridgeToken,
+// tokenBridge), and any other page (a link dropped on the window, say) gets
+// nothing.
+func (h launcherHandlers) call(want, token, fn, arg string) (string, error) {
+	if want == "" || subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
+		return "", errors.New("not the launcher")
+	}
+	switch fn {
+	case "watch":
+		return h.watch(arg), nil
+	case "download":
+		h.download()
+	case "licenses":
+		h.licenses()
+	case "source":
+		h.source()
+	case "forget":
+		h.forget(arg)
+	case "setVpn":
+		h.setVpn(arg)
+	case "setEngine":
+		return h.setEngine(arg), nil
+	case "lists":
+		return h.lists(arg), nil
+	case "setting":
+		h.setting(arg)
+	default:
+		return "", fmt.Errorf("no call %q", fn)
+	}
+	return "", nil
+}
+
+// newBridgeToken is a fresh secret for one launcher page.
+func newBridgeToken() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// tokenBridge puts into html, before any script of its own, the page's
+// calls as the launcher knows them (cpWatch…), each through bound (the
+// binding of call) with token. The script leaves the page once run.
+func tokenBridge(html, bound, token string) string {
+	var js strings.Builder
+	js.WriteString("<script>(() => { const t = " + strconv.Quote(token) + ", b = window." + bound + ";")
+	for _, fn := range bridgeCalls {
+		name := "cp" + strings.ToUpper(fn[:1]) + fn[1:]
+		js.WriteString(" window." + name + " = a => b(t, " + strconv.Quote(fn) + `, a === undefined ? "" : a);`)
+	}
+	js.WriteString(" document.currentScript.remove(); })();</script>")
+	return strings.Replace(html, "<head>", "<head>\n"+js.String(), 1)
 }
 
 // launcherWindow is an open launcher: close asks it to go away; closed is
