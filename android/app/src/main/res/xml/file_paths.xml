@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folders handed to other apps: the rest of the cache (the core's) stays private. -->
 <paths>
-    <cache-path name="cache" path="." />
+    <cache-path name="share" path="share/" />
+    <cache-path name="update" path="update/" />
 </paths>
