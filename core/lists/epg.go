@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"canalpeer.com/core/internal/atomicfile"
 	"canalpeer.com/core/route"
 )
 
@@ -289,14 +290,12 @@ func writeGuide(path string, g *guide) error {
 	if cerr := z.Close(); err == nil {
 		err = cerr
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
 	if err != nil {
+		f.Close()
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	return atomicfile.Commit(f, path)
 }
 
 // errLFS is a Git LFS pointer read in place of the file it stands for.

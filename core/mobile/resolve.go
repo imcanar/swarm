@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"canalpeer.com/core/ace"
+	"canalpeer.com/core/internal/atomicfile"
 )
 
 // builtInDescriptors is the site's archive as of the build: make snapshot
@@ -530,21 +531,6 @@ func (rc resolveChain) syncMirrors(ctx context.Context, allPath string) {
 // writeFile replaces path whole: a temporary file of its own (writers run at
 // once: sync, and resolves keeping what they found), renamed over it.
 func writeFile(path string, b []byte) error {
-	dir := filepath.Dir(path)
-	os.MkdirAll(dir, 0o700)
-	f, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
+	os.MkdirAll(filepath.Dir(path), 0o700)
+	return atomicfile.Write(path, filepath.Base(path)+".*.tmp", b)
 }
