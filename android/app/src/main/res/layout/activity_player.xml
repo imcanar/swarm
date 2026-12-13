@@ -28,14 +28,18 @@
         android:textColor="@color/text"
         android:textSize="@dimen/status_text" />
 
+    <!-- Under the controls' top row: at the bottom it lay over the volume and the channel's name. -->
     <TextView
         android:id="@+id/info"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="32dp"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="80dp"
+        android:layout_marginEnd="16dp"
         android:background="@drawable/status_bg"
         android:fontFamily="@font/outfit"
+        android:drawablePadding="8dp"
         android:padding="12dp"
         android:textColor="@color/muted"
         android:textSize="@dimen/info_text"

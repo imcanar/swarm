@@ -123,6 +123,11 @@ make android-test     # app unit tests
 make android-apk      # debug build: android/app/build/outputs/apk/debug/
 ```
 
+The build number (`android/BUILD_NUMBER`, the last one used) goes up with every
+`make android-apk` and `make android-release`, and shows next to the version:
+"1.0.0 (7)". The `versionCode` does not carry it: it stays the version alone,
+which is what the update check compares.
+
 ### Release
 
 Every platform ships together with one version: `make release`, which tests,

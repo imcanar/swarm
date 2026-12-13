@@ -243,9 +243,9 @@
     <string name="guide_zip_empty">the guide\'s zip file is empty</string>
     <string name="guide_bad_gzip">the guide is a broken gzip file</string>
     <string name="guide_format">the guide is in %s, which the app does not read</string>
-    <string name="no_notes" tools:ignore="UnusedResources">This version has no notes.</string>
+    <string name="no_notes">This version has no notes.</string>
     <string name="whats_new_title" tools:ignore="UnusedResources">What\'s new</string>
-    <string name="got_it" tools:ignore="UnusedResources">Got it</string>
+    <string name="got_it">Got it</string>
     <string name="backup_act">Backup of the lists…</string>
     <string name="reorder_touch">Hold a channel and drag it to its place. Back when done.</string>
     <string name="reorder_tv">OK on a channel picks it up; Up and Down move it; OK leaves it. Back when done.</string>

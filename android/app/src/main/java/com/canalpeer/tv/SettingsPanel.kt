@@ -20,6 +20,8 @@ data class SettingRow(
     val set: (Int) -> Unit,
 )
 
+private val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
+
 val vpnModes = listOf("auto", "on", "off")
 
 fun vpnModeIndex(mode: String): Int = vpnModes.indexOf(mode).coerceAtLeast(0)
@@ -65,6 +67,7 @@ class SettingsPanel(
 ) {
     private val panel: View = LayoutInflater.from(activity).inflate(R.layout.settings_panel, root, false)
     private val column: LinearLayout = panel.findViewById(R.id.settings_rows)
+    private val closeButton: View = panel.findViewById(R.id.settings_close)
     private var shown = emptyList<SettingRow>()
     private var options = emptyList<List<Button>>() // per row
     private var returnFocus: View? = null
@@ -73,6 +76,7 @@ class SettingsPanel(
 
     init {
         panel.isClickable = true // swallow taps on its empty areas
+        closeButton.setOnClickListener { close() }
         root.addView(panel)
     }
 
@@ -115,13 +119,17 @@ class SettingsPanel(
         }
     }
 
-    /** Up/Down between rows, Left/Right change the value now, Back closes. True when the key was used. */
+    /** Up/Down between rows (and the ✕ over them), Left/Right change the value now, Back closes. True when the key was used. */
     fun onKey(keyCode: Int): Boolean {
         if (!isOpen) return false
         val r = options.indexOfFirst { row -> row.any { it.isFocused } }.coerceAtLeast(0)
+        if (closeButton.isFocused && keyCode in ARROWS) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) options[0][shown[0].get()].requestFocus()
+            return true
+        }
         when (keyCode) {
             KeyEvent.KEYCODE_BACK -> close()
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (r == 0 && keyCode == KeyEvent.KEYCODE_DPAD_UP) closeButton.requestFocus() else {
                 val to = nextIndex(r, shown.size, if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
                 options[to][shown[to].get()].requestFocus()
             }
@@ -141,7 +149,7 @@ class SettingsPanel(
     }
 
     private fun build() {
-        while (column.childCount > 1) column.removeViewAt(1) // keep the title
+        while (column.childCount > 1) column.removeViewAt(1) // keep the title and its ✕
         shown = rows()
         val inflater = LayoutInflater.from(activity)
         options = shown.mapIndexed { r, row ->

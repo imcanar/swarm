@@ -194,12 +194,21 @@
                 android:layout_height="0dp"
                 android:layout_weight="1" />
 
+            <!-- Opens this version's notes again. -->
             <TextView
                 android:id="@+id/version"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
+                android:background="@drawable/version_bg"
+                android:drawableEnd="@drawable/ic_info_small"
+                android:drawablePadding="4dp"
+                android:focusable="true"
                 android:fontFamily="@font/outfit"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:textColor="@color/muted"
                 android:textSize="13sp" />
         </LinearLayout>

@@ -2,4 +2,9 @@
 <resources>
     <dimen name="status_text">17sp</dimen>
     <dimen name="info_text">13sp</dimen>
+    <!-- The player's top row: six buttons across 320dp. Wider screens, in values-w390dp. -->
+    <dimen name="control_top">48dp</dimen>
+    <dimen name="control_top_padding">12dp</dimen>
+    <dimen name="control_gap">0dp</dimen>
+    <dimen name="control_edge">8dp</dimen>
 </resources>

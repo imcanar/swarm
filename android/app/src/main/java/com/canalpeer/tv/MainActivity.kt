@@ -46,7 +46,10 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.wordmark).text = SpannableStringBuilder("swarm").apply {
             setSpan(StyleSpan(Typeface.BOLD), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        findViewById<TextView>(R.id.version).text = getString(R.string.version, BuildConfig.VERSION_NAME)
+        findViewById<TextView>(R.id.version).apply {
+            text = getString(R.string.version, versionLabel)
+            setOnClickListener { openNotes() }
+        }
         val gear = findViewById<View>(R.id.settings_button)
         settings = SettingsPanel(this, findViewById(android.R.id.content),
             { settingRows(onVpn = { Mobile.setVpn(it, historyDir()) }, onDecoding = {}) },

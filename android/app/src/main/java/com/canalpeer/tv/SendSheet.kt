@@ -59,6 +59,7 @@ class SendSheet(
 
     init {
         panel.isClickable = true // swallow taps on its empty areas
+        panel.findViewById<View>(R.id.send_close).setOnClickListener { close() }
         root.addView(panel)
     }
 
