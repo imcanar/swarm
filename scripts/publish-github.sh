@@ -45,14 +45,26 @@ case $platform in
 desktop)
 	file=desktop.json
 	# Installed apps only take an archive signed with the key whose public half
-	# they carry (updateKey). The same "sig" goes into canalpeer-web's desktop.json.
+	# they carry (updateKey). "sig2" signs each archive with its version and
+	# platform, and is what every app after 1.0.0 demands; "sig", over the
+	# archive alone, is all 1.0.0 knows, so it stays. Both go into
+	# canalpeer-web's desktop.json as well.
 	: "${CANALPEER_UPDATE_KEY:?the update signing key (made by core/cmd/sign gen)}"
 	export CANALPEER_UPDATE_KEY
 	sig() { (cd core && go run ./cmd/sign "../dist/Swarm-$version-$1"); }
-	sw=$(sig windows-x64.zip) sm=$(sig mac.zip) sx=$(sig linux-x64.tar.gz) sa=$(sig linux-arm64.tar.gz)
-	body=$(printf '{\n  "version": "%s",\n  "windows": "%s",\n  "windowsExe": "%s",\n  "mac": "%s",\n  "linuxX64": "%s",\n  "linuxArm64": "%s",\n  "sig": {"windows": "%s", "mac": "%s", "linuxX64": "%s", "linuxArm64": "%s"}\n}\n' "$version" \
+	sig2() { (cd core && go run ./cmd/sign "../dist/Swarm-$version-$1" "$version" "$2"); }
+	# One assignment per line: set -e only sees the last substitution of a line.
+	sw=$(sig windows-x64.zip)
+	sm=$(sig mac.zip)
+	sx=$(sig linux-x64.tar.gz)
+	sa=$(sig linux-arm64.tar.gz)
+	tw=$(sig2 windows-x64.zip windows)
+	tm=$(sig2 mac.zip mac)
+	tx=$(sig2 linux-x64.tar.gz linuxX64)
+	ta=$(sig2 linux-arm64.tar.gz linuxArm64)
+	body=$(printf '{\n  "version": "%s",\n  "windows": "%s",\n  "windowsExe": "%s",\n  "mac": "%s",\n  "linuxX64": "%s",\n  "linuxArm64": "%s",\n  "sig": {"windows": "%s", "mac": "%s", "linuxX64": "%s", "linuxArm64": "%s"},\n  "sig2": {"windows": "%s", "mac": "%s", "linuxX64": "%s", "linuxArm64": "%s"}\n}\n' "$version" \
 		"$dl/Swarm-$version-windows-x64.zip" "$dl/Swarm-$version-windows-x64.exe" "$dl/Swarm-$version-mac.zip" \
-		"$dl/Swarm-$version-linux-x64.tar.gz" "$dl/Swarm-$version-linux-arm64.tar.gz" "$sw" "$sm" "$sx" "$sa")
+		"$dl/Swarm-$version-linux-x64.tar.gz" "$dl/Swarm-$version-linux-arm64.tar.gz" "$sw" "$sm" "$sx" "$sa" "$tw" "$tm" "$tx" "$ta")
 	echo "$body" ;;
 android)
 	file=latest.json

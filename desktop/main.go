@@ -125,7 +125,7 @@ func app() int {
 		version: version, data: data, canUpdate: canUpdate, up: up,
 		check: checkForUpdate,
 		prepare: func(v string, urls []string, sig string) (*staged, error) {
-			return prepareUpdate(v, urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
+			return prepareUpdate(v, updatePlatform(runtime.GOOS, runtime.GOARCH), urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
 		},
 	}
 	updates.start()

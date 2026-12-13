@@ -405,10 +405,12 @@ func selfUpdateTarget(goos string) (string, bool) {
 	return target, true
 }
 
-// prepareUpdate downloads a release from the first source that serves it
-// with a good signature and stages it under dir. Whatever fails, nothing is
-// left in dir; once staged, only the staged files are.
-func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *staged, err error) {
+// prepareUpdate downloads a release of version for platform (updatePlatform)
+// from the first source that serves it with a good signature and stages it
+// under dir. Whatever fails, nothing is left in dir; once staged, only the
+// staged files are. The error is errUnverified when every source served a
+// file the signature is not of.
+func prepareUpdate(version, platform string, urls []string, sig, dir, goos string) (s *staged, err error) {
 	os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -420,14 +422,23 @@ func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *sta
 	}()
 	zipPath := filepath.Join(dir, "release") // a zip, or a tar.gz on Linux
 	err = errors.New("update: no download")
+	unverified := 0
 	for _, u := range urls {
 		if err = download(u, zipPath); err == nil {
-			if err = verifyRelease(zipPath, sig); err == nil {
+			if err = verifyRelease(zipPath, sig, version, platform); err == nil {
 				break
+			}
+			if errors.Is(err, errUnverified) {
+				unverified++
 			}
 		}
 	}
 	if err != nil {
+		// errUnverified only when every source served a wrong file: one that
+		// could not be reached may serve the right one next time.
+		if errors.Is(err, errUnverified) && unverified < len(urls) {
+			err = errors.New(err.Error())
+		}
 		return nil, err
 	}
 	root, err := stageUpdate(zipPath, filepath.Join(dir, "staged"), goos)

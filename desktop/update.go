@@ -6,14 +6,17 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	neturl "net/url"
 	"os"
 	"os/exec"
+	"path"
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,10 +24,14 @@ import (
 	"canalpeer.com/core/route"
 )
 
+// repoReleases is where every Swarm release is published
+// (scripts/publish-github.sh), and the only place a download by hand may lead.
+const repoReleases = repoURL + "/releases/"
+
 // Where the current desktop version is announced: Swarm's GitHub releases,
 // each with a desktop.json beside its downloads. A list, so a mirror can be added.
 var releaseURLs = []string{
-	"https://github.com/imcanar/swarm/releases/latest/download/desktop.json",
+	repoReleases + "latest/download/desktop.json",
 }
 
 var semver = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)$`)
@@ -100,19 +107,36 @@ func releaseURLOK(url string) bool {
 
 // manualDownload is what a viewer fetches by hand for version: on Windows the
 // installer-free exe ("windowsExe"), not the zip that self-updates take;
-// fallback otherwise.
-func manualDownload(bodies [][]byte, platform, version, fallback string) string {
-	if platform != "windows" {
-		return fallback
-	}
-	for _, b := range bodies {
-		var r struct{ Version, WindowsExe string }
-		if json.Unmarshal(b, &r) == nil && r.Version == version && r.WindowsExe != "" && releaseURLOK(r.WindowsExe) {
-			return r.WindowsExe
+// archive otherwise. Nothing checks what the viewer runs from there, so it
+// must be that version's own download in Swarm's releases (manualURLOK);
+// anything else gives the releases page instead.
+func manualDownload(bodies [][]byte, platform, version, archive string) string {
+	if platform == "windows" {
+		for _, b := range bodies {
+			var r struct{ Version, WindowsExe string }
+			if json.Unmarshal(b, &r) == nil && r.Version == version && manualURLOK(r.WindowsExe, version) {
+				return r.WindowsExe
+			}
 		}
 	}
-	return fallback
+	if manualURLOK(archive, version) {
+		return archive
+	}
+	return repoReleases + "latest"
 }
+
+// manualURLOK: a download of version in Swarm's GitHub releases, under its
+// own tag, written plainly: no escapes or dot segments a browser would
+// resolve to somewhere else.
+func manualURLOK(url, version string) bool {
+	u, err := neturl.Parse(url)
+	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || path.Clean(u.Path) != u.Path {
+		return false
+	}
+	return parseVersionOK(version) && u.String() == url && strings.HasPrefix(url, repoReleases+"download/v"+version+"/")
+}
+
+func parseVersionOK(v string) bool { _, ok := parseVersion(v); return ok }
 
 // updateKey is the public half of the key that signs releases (base64; made
 // by core/cmd/sign gen). While it is empty nothing can be verified, so the
@@ -120,33 +144,61 @@ func manualDownload(bodies [][]byte, platform, version, fallback string) string 
 // Swarm's own key (its private half never leaves the maintainer's machine).
 var updateKey = "vIFmP16cOfhmWvhLckSfvip7tUPoZqQzsGa+q3MkshM="
 
+// sigName is what desktop.json calls platform's download: its key in the
+// "sig" and "sig2" maps, and the name sig2 signs.
+func sigName(platform string) string {
+	return map[string]string{"windows": "windows", "darwin": "mac", "linux-x64": "linuxX64", "linux-arm64": "linuxArm64"}[platform]
+}
+
 // releaseSig is the signature a source gives for version's download on this
-// platform ("sig" in desktop.json, by the download's own name), "" if none does.
+// platform ("sig2" in desktop.json, by the download's name), "" if none does.
+// The older "sig", over the archive alone, stays in desktop.json for the
+// 1.0.0 installs that only know it, and is never taken here: it would let any
+// genuine archive pass for whatever version desktop.json announces.
 func releaseSig(bodies [][]byte, platform, version string) string {
-	name := map[string]string{"windows": "windows", "darwin": "mac", "linux-x64": "linuxX64", "linux-arm64": "linuxArm64"}[platform]
+	name := sigName(platform)
 	for _, b := range bodies {
 		var r struct {
 			Version string
-			Sig     map[string]string
+			Sig2    map[string]string `json:"sig2"`
 		}
-		if json.Unmarshal(b, &r) == nil && r.Version == version && r.Sig[name] != "" {
-			return r.Sig[name]
+		if json.Unmarshal(b, &r) == nil && r.Version == version && r.Sig2[name] != "" {
+			return r.Sig2[name]
 		}
 	}
 	return ""
 }
 
-// verifyRelease checks a downloaded release against its signature: ed25519
-// over the file's SHA-256, by updateKey. Whoever can write desktop.json can
-// point every install at any file; only this says the file is ours.
-func verifyRelease(path, sig string) error {
+// signedMessage is what a release's "sig2" signs (core/cmd/sign makes it the
+// same way): the archive's SHA-256 (32 bytes), the version as announced
+// ("1.2.3", ASCII), one zero byte, and the download's name in desktop.json
+// ("windows", "mac", "linuxX64" or "linuxArm64", ASCII). A genuine archive
+// then cannot be announced as another version, nor offered to another platform.
+func signedMessage(sum []byte, version, name string) []byte {
+	msg := append(append([]byte{}, sum...), version...)
+	return append(append(msg, 0), name...)
+}
+
+// errUnverified: a release was downloaded and its signature does not hold.
+// Unlike a failed download, trying again would end the same way.
+var errUnverified = errors.New("update: the download is not signed by Swarm")
+
+// verifyRelease checks a downloaded release of version for platform against
+// its signature: ed25519 by updateKey over signedMessage. Whoever can write
+// desktop.json can point every install at any file and call it any version;
+// only this says the file is ours, and that version for this platform.
+func verifyRelease(path, sig, version, platform string) error {
 	key, err := base64.StdEncoding.DecodeString(updateKey)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return errors.New("update: this build has no key to verify releases with")
 	}
+	name := sigName(platform)
+	if name == "" || !parseVersionOK(version) {
+		return fmt.Errorf("update: no release %q for %q", version, platform)
+	}
 	s, err := base64.StdEncoding.DecodeString(sig)
-	if err != nil {
-		return errors.New("update: malformed signature")
+	if err != nil || len(s) != ed25519.SignatureSize {
+		return fmt.Errorf("%w (malformed signature)", errUnverified)
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -157,8 +209,8 @@ func verifyRelease(path, sig string) error {
 	if _, err := io.Copy(h, f); err != nil {
 		return err
 	}
-	if !ed25519.Verify(key, h.Sum(nil), s) {
-		return errors.New("update: the download is not signed by Swarm")
+	if !ed25519.Verify(key, signedMessage(h.Sum(nil), version, name), s) {
+		return errUnverified
 	}
 	return nil
 }

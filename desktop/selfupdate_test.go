@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -338,14 +340,48 @@ func TestRunSelfTestRunsTheBinary(t *testing.T) {
 
 func TestPrepareUpdateLeavesNothingWhenItFails(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "next")
-	if _, err := prepareUpdate("1.2.3", []string{"http://127.0.0.1:1/x.zip"}, "", dir, "linux"); err == nil {
+	if _, err := prepareUpdate("1.2.3", "linux-x64", []string{"http://127.0.0.1:1/x.zip"}, "", dir, "linux"); err == nil {
 		t.Fatal("prepared from nowhere")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("left the download folder")
 	}
-	if _, err := prepareUpdate("1.2.3", nil, "", dir, "linux"); err == nil {
+	if _, err := prepareUpdate("1.2.3", "linux-x64", nil, "", dir, "linux"); err == nil {
 		t.Fatal("prepared without a source")
+	}
+}
+
+// A release is staged only with a signature of that very version for this
+// platform; a file that every source serves unsigned is errUnverified (the
+// same next time), while a source not reached leaves it open.
+func TestPrepareUpdateDemandsTheVersionsSignature(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	old := updateKey
+	t.Cleanup(func() { updateKey = old })
+	updateKey = base64.StdEncoding.EncodeToString(pub)
+	archive := writeTarGz(t, []tar.Header{
+		{Name: "Swarm/", Typeflag: tar.TypeDir, Mode: 0o755},
+		{Name: "Swarm/swarm", Typeflag: tar.TypeReg, Mode: 0o755},
+	}, "x")
+	body, _ := os.ReadFile(archive)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(body) }))
+	defer srv.Close()
+	sum := sha256.Sum256(body)
+	sigOf := func(version, name string) string {
+		return base64.StdEncoding.EncodeToString(ed25519.Sign(priv, signedMessage(sum[:], version, name)))
+	}
+	dir := filepath.Join(t.TempDir(), "next")
+	_, err := prepareUpdate("2.0.0", "linux-x64", []string{srv.URL, srv.URL}, sigOf("1.0.0", "linuxX64"), dir, "linux")
+	if !errors.Is(err, errUnverified) {
+		t.Fatalf("an old release as 2.0.0: %v", err)
+	}
+	_, err = prepareUpdate("2.0.0", "linux-x64", []string{"http://127.0.0.1:1/x", srv.URL}, sigOf("1.0.0", "linuxX64"), dir, "linux")
+	if err == nil || errors.Is(err, errUnverified) {
+		t.Fatalf("a source not reached: %v", err)
+	}
+	s, err := prepareUpdate("2.0.0", "linux-x64", []string{srv.URL}, sigOf("2.0.0", "linuxX64"), dir, "linux")
+	if err != nil || s.version != "2.0.0" || s.root != filepath.Join(dir, "staged", "Swarm") {
+		t.Fatalf("%+v %v", s, err)
 	}
 }
 
@@ -492,22 +528,52 @@ func TestVerifyRelease(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "release")
 	os.WriteFile(file, []byte("the release"), 0o600)
 	sum := sha256.Sum256([]byte("the release"))
-	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, sum[:]))
+	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, signedMessage(sum[:], "1.2.3", "mac")))
 
 	updateKey = ""
-	if verifyRelease(file, sig) == nil {
+	if verifyRelease(file, sig, "1.2.3", "darwin") == nil {
 		t.Fatal("a build without a key verified a release")
 	}
 	updateKey = base64.StdEncoding.EncodeToString(pub)
-	if err := verifyRelease(file, sig); err != nil {
+	if err := verifyRelease(file, sig, "1.2.3", "darwin"); err != nil {
 		t.Fatal(err)
 	}
-	if verifyRelease(file, "") == nil || verifyRelease(file, "not base64!") == nil {
-		t.Fatal("accepted a release without a signature")
+	for _, bad := range []string{"", "not base64!", "c2ln"} {
+		if err := verifyRelease(file, bad, "1.2.3", "darwin"); !errors.Is(err, errUnverified) {
+			t.Fatalf("signature %q: %v", bad, err)
+		}
+	}
+	// The archive is genuine, but announced as another version or for
+	// another platform: a replay of an old release as a new one.
+	if err := verifyRelease(file, sig, "99.0.0", "darwin"); !errors.Is(err, errUnverified) {
+		t.Fatalf("another version: %v", err)
+	}
+	if err := verifyRelease(file, sig, "1.2.3", "windows"); !errors.Is(err, errUnverified) {
+		t.Fatalf("another platform: %v", err)
+	}
+	// The old "sig", over the archive alone, is not enough any more.
+	v1 := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, sum[:]))
+	if verifyRelease(file, v1, "1.2.3", "darwin") == nil {
+		t.Fatal("accepted a signature bound to no version")
 	}
 	os.WriteFile(file, []byte("another file"), 0o600)
-	if verifyRelease(file, sig) == nil {
-		t.Fatal("accepted a file the signature is not of")
+	if err := verifyRelease(file, sig, "1.2.3", "darwin"); !errors.Is(err, errUnverified) {
+		t.Fatalf("accepted a file the signature is not of: %v", err)
+	}
+}
+
+// core/cmd/sign signed these (its main_test.go): the app checks the very
+// bytes that command signs.
+func TestVerifyReleaseSignedBySign(t *testing.T) {
+	old := updateKey
+	t.Cleanup(func() { updateKey = old })
+	priv := ed25519.NewKeyFromSeed([]byte(strings.Repeat("\x07", ed25519.SeedSize)))
+	updateKey = base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+	file := filepath.Join(t.TempDir(), "Swarm-1.2.3-mac.zip")
+	os.WriteFile(file, []byte("the release"), 0o600)
+	const sig2 = "NQsp5Zt+a67zQRM6HThVyDYn5KagWajfbZ2puHnn4+kRA5CR/Bxt2qFuNr+Wl6uM5MqDhc4xaMtMJTpJtqijCw=="
+	if err := verifyRelease(file, sig2, "1.2.3", "darwin"); err != nil {
+		t.Fatal(err)
 	}
 }
 

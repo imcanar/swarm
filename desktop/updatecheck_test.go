@@ -3,9 +3,32 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+// A version that failed (a forged 99.0.0 announcing an old archive, say) is
+// offered by hand from then on; a later version still installs itself.
+func TestFailedVersionDoesNotBlockALaterOne(t *testing.T) {
+	data := t.TempDir()
+	os.WriteFile(filepath.Join(data, "update-failed"), []byte("99.0.0"), 0o600)
+	announced := "99.0.0"
+	u := &updateCheck{version: "1.0.0", data: data, canUpdate: true, up: &appUpdate{},
+		check: func(string) (release, bool, bool) {
+			return release{announced, []string{"https://example.com/s.zip"}, "sig", "https://example.com/s.exe"}, true, true
+		},
+		prepare: func(v string, _ []string, _ string) (*staged, error) { return &staged{version: v}, nil },
+	}
+	if r := u.run(); r.State != "available" {
+		t.Fatalf("the failed version: %+v", r)
+	}
+	announced = "1.1.0"
+	if r := u.run(); r.State != "staged" || r.Version != "1.1.0" {
+		t.Fatalf("the next one: %+v", r)
+	}
+}
 
 // A check by hand says what it found, and only one runs at a time.
 func TestUpdateCheck(t *testing.T) {
