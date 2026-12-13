@@ -148,7 +148,7 @@ func BuildRequest(piece int64, chunk int) []byte {
 // FindTSSync returns the lead-in length: the first offset in [0,188) with 0x47 at
 // stride 188 for probe packets, or -1.
 func FindTSSync(buf []byte, probe int) int {
-	limit := min(TSPacket, len(buf)-probe*TSPacket)
+	limit := min(TSPacket-1, len(buf)-probe*TSPacket)
 	for o := 0; o <= limit; o++ {
 		ok := true
 		for k := 0; k < probe; k++ {

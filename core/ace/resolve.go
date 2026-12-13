@@ -179,10 +179,13 @@ func ParseDescriptor(plain []byte) (Descriptor, error) {
 
 // Check reports whether a live channel's descriptor can be played. Every
 // source of descriptors must pass it: the coordinator divides by ChunkLength,
-// and a chunk's index is 16 bits on the wire.
+// and sizes its maps and request loops by the chunks per piece.
+//
+// Real channels use 256 KiB to 1 MiB pieces of 16 KiB chunks (testdata/blobs):
+// the bounds leave a wide margin over that, and no more.
 func (d Descriptor) Check() error {
 	if d.PieceLength <= 0 || d.ChunkLength <= 0 || d.PieceLength%d.ChunkLength != 0 ||
-		d.PieceLength > 16<<20 || d.ChunkLength > MaxMessageLen/2 || d.PieceLength/d.ChunkLength > 1<<16 {
+		d.PieceLength > maxPieceLength || d.ChunkLength > MaxMessageLen/2 || d.PieceLength/d.ChunkLength > maxChunksPerPiece {
 		return fmt.Errorf("unusable descriptor: piece %d chunk %d", d.PieceLength, d.ChunkLength)
 	}
 	if len(d.Trackers) == 0 {
@@ -190,6 +193,11 @@ func (d Descriptor) Check() error {
 	}
 	return nil
 }
+
+const (
+	maxPieceLength    = 4 << 20
+	maxChunksPerPiece = 1024
+)
 
 // Resolver fetches transport blobs from the /gettorrent servers.
 type Resolver struct {

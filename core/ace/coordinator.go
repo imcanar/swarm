@@ -1,7 +1,9 @@
 package ace
 
 import (
+	"bytes"
 	"math"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -59,16 +61,19 @@ type assignment struct {
 // leaving gaps. Peers re-request missing chunks until complete; only a truly
 // stuck piece is skipped.
 type Coordinator struct {
-	out      func([]byte)
-	tune     Tuning
-	npp      int
-	now      func() time.Time
-	mu       sync.Mutex
-	reasm    *Reassembler
-	edge     int64 // highest piece any peer claims
-	trusted  int64 // the edge two peers agree on (see NoteEdge)
-	lone     bool  // trusted was last moved by a lone peer, unconfirmed
-	peerEdge map[string]int64
+	out     func([]byte)
+	tune    Tuning
+	npp     int
+	now     func() time.Time
+	mu      sync.Mutex
+	reasm   *Reassembler
+	edge    int64 // highest piece any peer claims
+	trusted int64 // the edge two peers agree on (see NoteEdge)
+	lone    bool  // trusted was last moved by a lone peer, unconfirmed
+	// peerEdge holds each session's claim, grouped by voter (the peer's IP):
+	// one host on several ports is one vote, and one of its sessions ending
+	// leaves the others' claims standing.
+	peerEdge map[string]map[string]int64
 	chunkLen int
 	synced   bool
 	written  int64
@@ -99,7 +104,7 @@ func NewCoordinator(out func([]byte), pieceLen, chunkLen, sigLen int, t Tuning) 
 		reasm:    NewReassembler(pieceLen, chunkLen, sigLen),
 		edge:     -1,
 		trusted:  -1,
-		peerEdge: map[string]int64{},
+		peerEdge: map[string]map[string]int64{},
 		chunkLen: chunkLen,
 		assigned: map[ChunkRef]assignment{},
 		solo:     map[int64]*soloist{},
@@ -117,7 +122,8 @@ func (c *Coordinator) StartAt(piece int64) {
 }
 
 // NoteEdge records the newest piece a peer advertises (HAVE, ext-handshake
-// max_piece). src identifies the peer.
+// max_piece). src identifies the peer session: "ip:port" for real peers, whose
+// IP is the voter (see voterOf).
 //
 // Two edges come out of it:
 //   - edge, the highest anyone claims, bounds what is requested. That is safe
@@ -134,19 +140,40 @@ func (c *Coordinator) StartAt(piece int64) {
 func (c *Coordinator) NoteEdge(src string, piece int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	prev, known := c.peerEdge[src]
-	if piece < 0 || piece > maxPiece || known && piece <= prev || !known && len(c.peerEdge) >= maxEdgeSources {
+	v := voterOf(src)
+	sessions := c.peerEdge[v]
+	prev, known := sessions[src]
+	if piece < 0 || piece > maxPiece || known && piece <= prev || sessions == nil && len(c.peerEdge) >= maxEdgeSources {
 		return
 	}
-	c.peerEdge[src] = piece
+	if sessions == nil {
+		sessions = map[string]int64{}
+		c.peerEdge[v] = sessions
+	}
+	sessions[src] = piece
 	c.updateEdges()
 }
 
-// Forget drops a peer that went away from the edge vote.
+// Forget drops a peer session that went away from the edge vote. Its voter
+// keeps voting while another of its sessions is alive.
 func (c *Coordinator) Forget(src string) {
 	c.mu.Lock()
-	delete(c.peerEdge, src)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	v := voterOf(src)
+	delete(c.peerEdge[v], src)
+	if len(c.peerEdge[v]) == 0 {
+		delete(c.peerEdge, v)
+	}
+}
+
+// voterOf is who casts src's vote on the edge: the IP of an "ip:port", or src
+// itself. Ports are free to open, so counting them would let one host outvote
+// the rest.
+func voterOf(src string) string {
+	if ap, err := netip.ParseAddrPort(src); err == nil {
+		return ap.Addr().Unmap().String()
+	}
+	return src
 }
 
 // maxLoneJump is how far a single unconfirmed peer may move the trusted edge
@@ -170,7 +197,11 @@ func addSat(a, b int64) int64 {
 
 func (c *Coordinator) updateEdges() {
 	first, second := int64(-1), int64(-1)
-	for _, v := range c.peerEdge {
+	for _, sessions := range c.peerEdge {
+		v := int64(-1)
+		for _, e := range sessions {
+			v = max(v, e)
+		}
 		if v > first {
 			first, second = v, first
 		} else if v > second {
@@ -203,7 +234,29 @@ func (c *Coordinator) updateEdges() {
 				c.seed.drop(p)
 			}
 			clear(c.solo)
+			c.synced = false
 		}
+	} else if c.trusted >= 0 && second > c.trusted+maxLoneJump {
+		// Two hosts agreeing on a jump of over a day of pieces lie together
+		// (a live edge moves a piece a second), and would pin playback on
+		// pieces nobody holds, as a lone liar would: their claims are set
+		// aside, and the highest one within reach moves the edge on,
+		// unconfirmed, as a lone peer's would.
+		// shortcut: liars stepping up within maxLoneJump still get through;
+		// the session replaces a swarm that stalls.
+		reach := c.trusted
+		for _, sessions := range c.peerEdge {
+			for _, e := range sessions {
+				if e <= c.trusted+maxLoneJump {
+					reach = max(reach, e)
+				}
+			}
+		}
+		if reach > c.trusted {
+			c.trusted, c.lone = reach, true
+		}
+		c.edge = max(c.edge, first)
+		return
 	}
 	if second > c.trusted && len(c.peerEdge) > 1 {
 		c.lone = false
@@ -253,6 +306,7 @@ func (c *Coordinator) sink(src string, p Piece) (ok, stored bool) {
 		// drifted too far behind live: jump forward (stay current, one glitch)
 		c.reasm.ResyncTo(max(0, c.trusted-int64(c.tune.BufferDepth)))
 		c.skipped++
+		c.synced = false // the next piece starts mid-packet
 	}
 	if front, _ := c.reasm.Front(); piece > addSat(front, 2*int64(c.tune.RequestAhead)) {
 		return true, false // far past anything requested: an honest peer does not send it
@@ -301,16 +355,16 @@ func (c *Coordinator) sink(src string, p Piece) (ok, stored bool) {
 	if done != nil {
 		delete(c.solo, piece)
 	}
-	before, _ := c.reasm.Front()
 	pieces := c.reasm.Drain(c.tune.SkipAfter)
-	after, _ := c.reasm.Front()
-	if after-before > int64(len(pieces)) {
-		c.skipped++
-	}
 	if len(pieces) > 0 {
-		c.played = after
+		c.played, _ = c.reasm.Front()
 	}
 	for _, p := range pieces {
+		if p == nil { // a skipped gap: the piece after it starts mid-packet
+			c.skipped++
+			c.synced = false
+			continue
+		}
 		if !c.synced {
 			o := FindTSSync(p, 8)
 			if o < 0 {
@@ -318,6 +372,13 @@ func (c *Coordinator) sink(src string, p Piece) (ok, stored bool) {
 			}
 			p = p[o:]
 			c.synced = true
+			// After a gap, finish the packet it cut short: the stream stays
+			// on the 188-byte grid for players that do not hunt for sync.
+			if rem := c.written % TSPacket; rem != 0 {
+				pad := bytes.Repeat([]byte{0xff}, int(TSPacket-rem))
+				c.out(pad)
+				c.written += int64(len(pad))
+			}
 		}
 		c.out(p)
 		c.written += int64(len(p))
