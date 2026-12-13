@@ -167,16 +167,18 @@ func exeName(goos string) string {
 
 // applyExeUpdate copies the staged files over the install of the running exe,
 // whatever it is called (the Windows download keeps its versioned name): the
-// staged executable lands on exe itself. The exe that is still running can be
-// renamed but not overwritten, so it moves aside first, as exe.old; undo puts
-// it back (the other files copied stay: they belong to either version).
+// staged executable lands on exe itself. It is first copied whole beside it,
+// as exe.new, and flushed to disk: the app killed (or the power cut) mid-copy
+// leaves the installed exe as it was, and only a stray exe.new behind
+// (cleanupAfterUpdate). The exe that is still running can be renamed but not
+// overwritten, so it moves aside as exe.old, and exe.new takes its name: two
+// renames in one folder. undo puts the old one back (the other files copied
+// stay: they belong to either version).
 func applyExeUpdate(staged, exe, goos string) (undo func() error, err error) {
 	install := filepath.Dir(exe)
-	os.Remove(exe + ".old")
-	if err := os.Rename(exe, exe+".old"); err != nil {
-		return nil, err
-	}
-	undo = func() error { return os.Rename(exe+".old", exe) }
+	next, old := exe+".new", exe+".old"
+	os.Remove(next)
+	found := false
 	err = filepath.Walk(staged, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -187,15 +189,60 @@ func applyExeUpdate(staged, exe, goos string) (undo func() error, err error) {
 			return os.MkdirAll(dst, 0o755)
 		}
 		if rel == exeName(goos) {
-			dst = exe
+			found = true
+			return copySynced(p, next, info.Mode())
 		}
 		return copyFile(p, dst, info.Mode())
 	})
+	if err == nil && !found {
+		err = errors.New("update is missing the app")
+	}
 	if err != nil {
-		undo() // keep a working install
+		os.Remove(next)
 		return nil, err
 	}
-	return undo, nil
+	os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		os.Remove(next)
+		return nil, err
+	}
+	if err := os.Rename(next, exe); err != nil {
+		os.Rename(old, exe) // keep a working install
+		os.Remove(next)
+		return nil, err
+	}
+	syncDir(install)
+	return func() error { return os.Rename(old, exe) }, nil
+}
+
+// copySynced copies src to dst and waits until it is on disk.
+func copySynced(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode.Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// syncDir makes the renames in dir last through a power cut, where the
+// system allows it (not Windows, which needs no such call): best effort.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
 }
 
 // Beside the installed bundle while it is swapped: the new one on its way in,
@@ -205,10 +252,12 @@ const macNext, macOld = ".Swarm-update.app", ".Swarm-old.app"
 
 // cleanupAfterUpdate removes what an earlier update left beside the install:
 // the old exe (Windows, Linux; a running exe cannot be deleted, so it waits
-// for the next start) or the old and half-moved bundles (macOS).
+// for the next start) and a new one cut short, or the old and half-moved
+// bundles (macOS).
 func cleanupAfterUpdate(target, goos string) {
 	if goos != "darwin" {
 		os.Remove(target + ".old")
+		os.Remove(target + ".new")
 		return
 	}
 	dir := filepath.Dir(target)

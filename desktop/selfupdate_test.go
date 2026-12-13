@@ -105,6 +105,50 @@ func TestApplyWindowsUpdateKeepsTheRunningExeAside(t *testing.T) {
 	}
 }
 
+// The new exe is written beside the installed one and only then renamed onto
+// it: an update cut short leaves the installed exe whole, and its stray
+// .new goes at the next start.
+func TestApplyExeUpdateNeverLeavesAHalfWrittenExe(t *testing.T) {
+	install, staged := t.TempDir(), t.TempDir()
+	exe := filepath.Join(install, "swarm")
+	os.WriteFile(exe, []byte("old"), 0o755)
+	os.WriteFile(exe+".new", []byte("half"), 0o755) // an earlier update killed mid-copy
+	os.WriteFile(filepath.Join(staged, "README"), []byte("notes"), 0o644)
+	if _, err := applyExeUpdate(staged, exe, "linux"); err == nil {
+		t.Fatal("applied an update without the app")
+	}
+	if read(t, exe) != "old" {
+		t.Fatal("the installed exe was touched")
+	}
+	for _, left := range []string{".new", ".old"} {
+		if _, err := os.Stat(exe + left); !os.IsNotExist(err) {
+			t.Fatalf("%s left behind", left)
+		}
+	}
+	os.WriteFile(filepath.Join(staged, "swarm"), []byte("new"), 0o755)
+	undo, err := applyExeUpdate(staged, exe, "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(t, exe) != "new" || read(t, exe+".old") != "old" {
+		t.Fatal("not swapped")
+	}
+	if _, err := os.Stat(exe + ".new"); !os.IsNotExist(err) {
+		t.Fatal(".new left behind")
+	}
+	if info, _ := os.Stat(exe); info.Mode().Perm()&0o100 == 0 {
+		t.Fatal("lost its executable bit")
+	}
+	if err := undo(); err != nil || read(t, exe) != "old" {
+		t.Fatalf("undo: %v", err)
+	}
+	os.WriteFile(exe+".new", []byte("half"), 0o755)
+	cleanupAfterUpdate(exe, "linux")
+	if _, err := os.Stat(exe + ".new"); !os.IsNotExist(err) {
+		t.Fatal("stray .new kept")
+	}
+}
+
 func TestApplyMacUpdateSwapsTheBundle(t *testing.T) {
 	dir := t.TempDir()
 	installed := filepath.Join(dir, "Applications", "Swarm.app")
