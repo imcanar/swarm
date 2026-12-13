@@ -130,8 +130,15 @@ func (e *engine) getstream(w http.ResponseWriter, req *http.Request) {
 	}
 	// A page in the device's browser could otherwise make us join any swarm.
 	// Native players send neither header; "none" is the user typing the URL.
-	if req.Header.Get("Origin") != "" || req.Header.Get("Sec-Fetch-Site") != "" && req.Header.Get("Sec-Fetch-Site") != "none" {
+	site := req.Header.Get("Sec-Fetch-Site")
+	if req.Header.Get("Origin") != "" || site != "" && site != "none" || site == "" && browserLike(req) {
 		http.Error(w, "browser requests are refused", http.StatusForbidden)
+		return
+	}
+	// Swarm's own downloads (a list's logo or guide link) never play here,
+	// should one get past the lists' refusal of local addresses.
+	if strings.HasPrefix(req.Header.Get("User-Agent"), "Swarm") {
+		http.Error(w, "Swarm's own requests are refused", http.StatusForbidden)
 		return
 	}
 	if req.Method == http.MethodHead {
@@ -184,6 +191,17 @@ func (e *engine) getstream(w http.ResponseWriter, req *http.Request) {
 		},
 	}
 	p.ServeHTTP(w, req)
+}
+
+// browserLike, for a request without Sec-Fetch-*, is one from a browser too
+// old to send it: every
+// browser's User-Agent begins "Mozilla/", and a page's requests carry its
+// Referer. Native players send neither (ExoPlayer, VLC, libmpv and ffmpeg
+// name themselves, AVPlayer is AppleCoreMedia).
+// shortcut: a player told to pose as a browser (an M3U's
+// #EXTVLCOPT:http-user-agent or http-referrer) is refused too.
+func browserLike(req *http.Request) bool {
+	return req.Header.Get("Referer") != "" || strings.HasPrefix(req.Header.Get("User-Agent"), "Mozilla/")
 }
 
 // join counts a client and returns the session for id, starting it (and

@@ -23,8 +23,9 @@ const (
 	fetchKeep    = 10 * time.Minute // how long a finished download waits to be asked for
 )
 
-// listClient follows the app's route, WARP included when the viewer chose it.
-var listClient = route.HTTPClient(30 * time.Second)
+// listClient follows the app's route, WARP included when the viewer chose it,
+// and never connects to this device or its LAN (route.PublicHTTPClient).
+var listClient = route.PublicHTTPClient(30 * time.Second)
 
 type fetchResult struct {
 	ready    bool
@@ -138,6 +139,9 @@ func fetchOne(link string) (string, error) {
 	}
 	req.Header.Set("User-Agent", "Swarm")
 	resp, err := listClient.Do(req)
+	if errors.Is(err, route.ErrLocal) {
+		return "", errors.New("That link points at this device or its network, which a list may not.")
+	}
 	if err != nil {
 		return "", errors.New("The link could not be opened. Check it, or try with the VPN on.")
 	}

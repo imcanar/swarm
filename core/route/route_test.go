@@ -502,6 +502,39 @@ func TestHTTPClientFollowsRoute(t *testing.T) {
 	}
 }
 
+// A link from a list must not reach this device, by address or by a name
+// that resolves to it, direct or through the tunnel.
+func TestPublicHTTPClientRefusesLocal(t *testing.T) {
+	f, dir := setup(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	c := PublicHTTPClient(5 * time.Second)
+	for _, mode := range []string{"off", "on"} {
+		Configure(mode, dir)
+		for _, u := range []string{srv.URL, "http://localhost:" + port} {
+			if mode == "on" && u != srv.URL {
+				continue // names resolve on Cloudflare's side
+			}
+			resp, err := c.Get(u)
+			if err == nil {
+				resp.Body.Close()
+			}
+			if !errors.Is(err, ErrLocal) {
+				t.Errorf("%s: %s: %v, want ErrLocal", mode, u, err)
+			}
+		}
+	}
+	if len(f.dialed()) != 0 {
+		t.Fatalf("dialed %v through the tunnel", f.dialed())
+	}
+	if resp, err := HTTPClient(5 * time.Second).Get(srv.URL); err != nil {
+		t.Fatalf("HTTPClient refused a local address: %v", err)
+	} else {
+		resp.Body.Close()
+	}
+}
+
 // socksConnect runs a SOCKS5 CONNECT to host:port through ProxyAddr and
 // returns the reply code (-1 when there is no reply).
 func socksConnect(t *testing.T, host string, port uint16) (net.Conn, int) {

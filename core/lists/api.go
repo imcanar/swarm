@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"canalpeer.com/core/route"
 )
 
 // What the apps use besides Reply. The rest of the package keeps its own
@@ -40,7 +42,10 @@ func LogoLink(link string) string { return logoLink(link) }
 func UserAgent() string { return userAgent() }
 
 // HTTPClient follows the app's route, for downloads as big as a guide.
-var HTTPClient *http.Client = guideClient
+// shortcut: unlike the package's own clients it still reaches local
+// addresses, which the desktop's tests serve logos from; links from a list
+// belong on route.PublicHTTPClient.
+var HTTPClient *http.Client = route.HTTPClient(4 * time.Minute)
 
 // GroupOrder is the order a list's channels are shown in, and each group's
 // name by its key (GroupKey).

@@ -12,6 +12,7 @@ import (
 )
 
 func TestListsReplyFetch(t *testing.T) {
+	serveLocally(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/missing" {
 			http.NotFound(w, r)

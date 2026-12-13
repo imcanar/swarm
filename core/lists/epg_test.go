@@ -91,6 +91,7 @@ func TestNameKey(t *testing.T) {
 // The launcher asks; the first answer is pending, then the guide arrives and
 // is stored, so the next start reads it from disk.
 func TestGuideReply(t *testing.T) {
+	serveLocally(t)
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++

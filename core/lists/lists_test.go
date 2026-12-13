@@ -9,8 +9,40 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"canalpeer.com/core/route"
 )
+
+// serveLocally lets the package's clients reach the test servers, on
+// loopback, for one test: they refuse local addresses otherwise.
+func serveLocally(t *testing.T) {
+	was := [3]*http.Client{listClient, logoClient, guideClient}
+	listClient, logoClient, guideClient = route.HTTPClient(30*time.Second), route.HTTPClient(20*time.Second), route.HTTPClient(time.Minute)
+	t.Cleanup(func() { listClient, logoClient, guideClient = was[0], was[1], was[2] })
+}
+
+// A list's links must not reach this device: the engine at 127.0.0.1:6878
+// would join any swarm a logo or guide link names.
+func TestListLinksNeverReachTheDevice(t *testing.T) {
+	var hit atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit.Store(true) }))
+	defer srv.Close()
+	if _, err := FetchLogo(srv.URL + "/a.png"); err == nil {
+		t.Error("logo fetched from loopback")
+	}
+	if _, err := fetchGuide(srv.URL+"/g.xml", time.Now()); err == nil {
+		t.Error("guide fetched from loopback")
+	}
+	if _, err := fetchOne(srv.URL + "/l.m3u"); err == nil || !strings.Contains(err.Error(), "this device") {
+		t.Errorf("list from loopback: %v", err)
+	}
+	if hit.Load() {
+		t.Fatal("the local server was reached")
+	}
+}
 
 const (
 	idA = "f16d68fa5ff64f3894a45062ca28e4e66f142c6a"
@@ -287,6 +319,7 @@ func TestRawLinkIPFS(t *testing.T) {
 }
 
 func TestFetchTextTriesGateways(t *testing.T) {
+	serveLocally(t)
 	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "slow down", http.StatusTooManyRequests)
 	}))
@@ -311,6 +344,7 @@ func TestFetchTextTriesGateways(t *testing.T) {
 }
 
 func TestFetchLogo(t *testing.T) {
+	serveLocally(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/page.png" {
 			w.Write([]byte("<!DOCTYPE html><html>"))

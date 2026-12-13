@@ -40,7 +40,9 @@ const (
 	guideMaxProgs   = 400_000
 )
 
-var guideClient = route.HTTPClient(4 * time.Minute)
+// guideClient, like the list and logo clients, never connects to this device
+// or its LAN: the link comes from the list (route.PublicHTTPClient).
+var guideClient = route.PublicHTTPClient(4 * time.Minute)
 
 // programme is one show: Unix seconds, and its title.
 type programme struct {

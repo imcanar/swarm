@@ -89,11 +89,14 @@ func dialablePeer(ap netip.AddrPort) bool {
 	if ap.Port() == 0 || a.IsUnspecified() {
 		return false
 	}
-	if allowLocalPeers && (a.IsLoopback() || a.IsPrivate()) {
-		return true
-	}
-	// IsGlobalUnicast excludes loopback, link-local, multicast and broadcast;
-	// 0.0.0.0/8 means "this host" on some stacks.
+	return PublicAddr(a) || allowLocalPeers && (a.IsLoopback() || a.IsPrivate())
+}
+
+// PublicAddr reports whether a is on the internet: not this device, its LAN,
+// link-local, multicast or broadcast. 0.0.0.0/8 means "this host" on some
+// stacks.
+func PublicAddr(a netip.Addr) bool {
+	a = a.Unmap()
 	return a.IsGlobalUnicast() && !a.IsPrivate() && !(a.Is4() && a.As4()[0] == 0)
 }
 
