@@ -8,6 +8,7 @@
       "Your lists and settings are saved in a way that survives a power cut, like a Fire TV switched off at the plug.",
       "Android and Fire TV: reordering channels with the search open no longer moves the wrong ones; importing a big file no longer freezes the screen, and turning the phone during an import no longer loses it.",
       "Android and Fire TV: an update that finished downloading while you were in another app opens its installer when you come back, without downloading again.",
+      "iPhone: opening a big list or backup file no longer freezes the screen, and a file too big to be a list says so.",
       "Windows, Mac and Linux: an update can no longer leave Swarm unable to start if the computer turns off halfway, and each update is signed for its exact version.",
       "Windows, Mac and Linux: sending a channel to the TV no longer freezes the player, and on Windows and Linux the player window closes with Swarm even if Swarm stops unexpectedly.",
       "Windows, Mac and Linux: on Linux, Swarm works with the older mpv some distributions ship, and tells you when yours is too old."
@@ -18,6 +19,7 @@
       "Tus listas y ajustes se guardan de forma que aguantan un apagón, como una Fire TV que se apaga desde el enchufe.",
       "Android y Fire TV: reordenar canales con la búsqueda abierta ya no mueve los que no son; importar un archivo grande ya no congela la pantalla, y girar el móvil durante una importación ya no la pierde.",
       "Android y Fire TV: una actualización que termina de descargarse mientras estás en otra app abre su instalador al volver, sin descargarla otra vez.",
+      "iPhone: abrir un archivo grande de una lista o de una copia de las listas ya no congela la pantalla, y un archivo demasiado grande para ser una lista lo dice.",
       "Windows, Mac y Linux: una actualización ya no puede dejar Swarm sin arrancar si el ordenador se apaga a mitad, y cada actualización va firmada para su versión exacta.",
       "Windows, Mac y Linux: enviar un canal a la tele ya no congela el reproductor, y en Windows y Linux la ventana del reproductor se cierra con Swarm aunque Swarm se cierre de golpe.",
       "Windows, Mac y Linux: en Linux, Swarm funciona con el mpv más antiguo que traen algunas distribuciones, y avisa si el tuyo es demasiado viejo."
