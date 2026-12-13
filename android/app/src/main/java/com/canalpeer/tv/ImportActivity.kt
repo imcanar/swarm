@@ -16,6 +16,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+import kotlin.concurrent.thread
 
 /**
  * Reads a list file's text whatever it was saved as: UTF-8 (with or without a
@@ -49,6 +50,9 @@ class ImportActivity : Activity() {
     private var fetch: Lists.Fetch? = null
     private var busy = false
     private var fileText: String? = null // a file opened: too big for the field, kept here
+    private var fileBackup = false // whether it is a backup, found with it off the main thread
+    // Its callbacks come late: a screen closed meanwhile shows nothing.
+    private val gone get() = isFinishing || isDestroyed
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,14 +71,15 @@ class ImportActivity : Activity() {
         go.setOnClickListener { if (found == null) check() else save() }
         again.setOnClickListener { showFound(null) }
         link.setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_GO).also { if (it) check() } }
-        // At most 560dp wide, as a sheet: full width below that.
+        // At most 560dp wide, as a sheet: full width below that. On every new width: a
+        // rotation keeps this screen (configChanges), so a Check or Save under way lands here.
         val form = findViewById<View>(R.id.import_form)
         val max = (560 * resources.displayMetrics.density).toInt()
-        form.post {
-            if (form.width > max) {
-                val side = (form.width - max) / 2
-                form.setPadding(side, form.paddingTop, side, form.paddingBottom)
-            }
+        val edge = form.paddingLeft
+        form.addOnLayoutChangeListener { v, l, _, r, _, oldL, _, oldR, _ ->
+            if (r - l == oldR - oldL) return@addOnLayoutChangeListener
+            val side = if (v.width > max) (v.width - max) / 2 else edge
+            if (side != v.paddingLeft) v.post { v.setPadding(side, v.paddingTop, side, v.paddingBottom) }
         }
         renderInto()
         if (!touchDevice(packageManager)) link.requestFocus()
@@ -121,30 +126,56 @@ class ImportActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQ_FILE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        val bytes = try {
-            contentResolver.openInputStream(uri)?.use { s ->
-                val b = s.readNBytesCompat(MAX_FILE + 1)
-                if (b.size > MAX_FILE) return showError(Msg(R.string.fetch_too_big))
-                b
+        if (busy) return
+        showError(null)
+        working(true)
+        // Up to 20 MB read, decoded and looked at: seconds on an old Fire TV, off the main thread.
+        thread(name = "import-file") {
+            var read: String? = null
+            var backup = false
+            val err = try {
+                val b = contentResolver.openInputStream(uri)?.use { it.readNBytesCompat(MAX_FILE + 1) }
+                when {
+                    b == null -> Msg(R.string.file_unreadable)
+                    b.size > MAX_FILE -> Msg(R.string.fetch_too_big)
+                    else -> {
+                        val t = readText(b)
+                        read = t
+                        backup = isBackup(t)
+                        null
+                    }
+                }
+            } catch (e: OutOfMemoryError) {
+                Msg(R.string.fetch_too_big)
+            } catch (e: Exception) {
+                Msg(R.string.file_unreadable)
             }
-        } catch (e: Exception) {
-            null
-        } ?: return showError(Msg(R.string.file_unreadable))
-        fileText = readText(bytes)
-        check()
+            val got = read
+            val gotBackup = backup
+            runOnUiThread {
+                if (gone) return@runOnUiThread
+                working(false)
+                if (got == null) return@runOnUiThread showError(err)
+                fileText = got
+                fileBackup = gotBackup
+                check()
+            }
+        }
     }
 
     private fun check() {
         if (busy) return
         hideKeyboard()
         showError(null)
-        val pasted = fileText ?: text.text.toString()
+        val file = fileText
+        val pasted = file ?: text.text.toString()
         fileText = null
         val l = link.text.toString().trim()
         when {
-            pasted.isNotBlank() && isBackup(pasted) -> {
+            pasted.isNotBlank() && (if (file != null) fileBackup else isBackup(pasted)) -> {
                 working(true)
                 Lists.restoreBackup(pasted) { m ->
+                    if (gone) return@restoreBackup Lists.say(m)
                     working(false)
                     if (m.res == R.string.backup_done) {
                         Lists.say(m)
@@ -157,14 +188,20 @@ class ImportActivity : Activity() {
             pasted.isNotBlank() -> {
                 working(true)
                 Lists.parse(pasted) { f ->
+                    if (gone) return@parse
                     working(false)
-                    if (f.channels.isEmpty()) showError(Msg(R.string.no_channels_text)) else showFound(f)
+                    when {
+                        f == null -> showError(Msg(R.string.fetch_too_big))
+                        f.channels.isEmpty() -> showError(Msg(R.string.no_channels_text))
+                        else -> showFound(f)
+                    }
                 }
             }
             l.isNotEmpty() -> {
                 if (!isWebLink(l)) return showError(Msg(R.string.fetch_bad_link))
                 working(true)
                 fetch = Lists.fetch(l) { f, err ->
+                    if (gone) return@fetch
                     working(false)
                     when {
                         f == null -> showError(err ?: Msg(R.string.fetch_failed))
@@ -181,6 +218,7 @@ class ImportActivity : Activity() {
         val f = found ?: return
         working(true)
         Lists.keep(f, into) { m ->
+            if (gone) return@keep Lists.say(m) // saved all the same: say so
             working(false)
             if (m.res == R.string.lists_not_saved || m.res == R.string.lists_full) return@keep showError(m)
             Lists.say(m)

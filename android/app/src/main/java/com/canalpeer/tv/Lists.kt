@@ -226,12 +226,19 @@ object Lists {
 
     // Importing.
 
-    /** The channels in a pasted text: an M3U, or links and ids one per line. */
-    fun parse(text: String, then: (FoundList) -> Unit) {
-        val body = JSONObject().put("parse", text).toString()
+    /**
+     * The channels in a pasted text: an M3U, or links and ids one per line. Null if
+     * it is too big to read here. All of it off the main thread: a file is up to 20 MB.
+     */
+    fun parse(text: String, then: (FoundList?) -> Unit) {
         reads.execute {
-            val r = reply(Mobile.lists(dir, body))
-            main.post { then(FoundList(channelsFrom(r?.optJSONArray("channels")), epg = r?.optString("epg")?.ifEmpty { null })) }
+            val f = try {
+                val r = reply(Mobile.lists(dir, JSONObject().put("parse", text).toString()))
+                FoundList(channelsFrom(r?.optJSONArray("channels")), epg = r?.optString("epg")?.ifEmpty { null })
+            } catch (e: OutOfMemoryError) {
+                null
+            }
+            main.post { then(f) }
         }
     }
 
@@ -334,9 +341,14 @@ object Lists {
     fun restoreBackup(text: String, then: (Msg) -> Unit) {
         changes++ // a save still answering must not undo this
         val opened = current?.name
-        val body = JSONObject().put("restore", text).toString()
         writes.execute {
-            val r = reply(Mobile.lists(dir, body))
+            // Built here, not on the main thread: a backup file is up to 20 MB.
+            val r = try {
+                reply(Mobile.lists(dir, JSONObject().put("restore", text).toString()))
+            } catch (e: OutOfMemoryError) {
+                main.post { then(Msg(R.string.fetch_too_big)) }
+                return@execute
+            }
             main.post {
                 val stored = r?.optJSONArray("lists")
                 if (stored == null) {

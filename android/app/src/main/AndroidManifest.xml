@@ -41,8 +41,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Kept across a rotation or a keyboard plugged in: a Check or Save under way
+             answers this screen, and what it found is not lost (and saved twice). -->
         <activity
             android:name=".ImportActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
