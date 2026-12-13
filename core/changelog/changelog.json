@@ -1,7 +1,7 @@
 [
   {
     "version": "1.0.0",
-    "date": "",
+    "date": "2026-12-13",
     "en": [
       "First version of Swarm. It plays AceStream channels peer to peer on iPhone, Android, Fire TV, Windows, Mac and Linux: each device joins the swarm itself, with no server in between. Swarm starts from CanalPeer 1.9.0, free software under the GPL.",
       "iPhone: channel lists. Add lists from a link or a file (M3U or JSON), browse them by group, search them, and change channel from the player with a swipe or the channel panel.",

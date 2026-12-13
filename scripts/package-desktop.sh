@@ -4,12 +4,14 @@
 #   package-desktop.sh linux x64|arm64 -> dist/Swarm-<v>-linux-<arch>.tar.gz (plays with the system's mpv)
 #   package-desktop.sh release  -> dist/Swarm-<v>-windows-x64.exe (the download), -windows-x64.zip
 #                                  (for 1.0.x self-updaters), -mac.zip and both -linux tarballs, privacy-checked
-#   package-desktop.sh publish  -> release, then upload them to the canalpeer bucket and GitHub
+#   package-desktop.sh publish  -> release, then upload them to GitHub (and to the canalpeer
+#                                  bucket too when CANALPEER_R2_ENV names its credentials)
 #   package-desktop.sh publish-linux -> only the Linux tarballs, into the release VERSION already has
 # Builds from a neutral directory with -trimpath: nothing from this machine
 # (paths carry the owner's name) may end up in what we ship.
 set -euo pipefail
-shopt -s inherit_errexit # failures inside $(...) stop the script too
+# Failures inside $(...) stop the script too (bash 4.4+; macOS's bash 3.2 lacks it).
+shopt -s inherit_errexit 2>/dev/null || true
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat VERSION) # shared by every app
@@ -174,12 +176,18 @@ release() {
 	echo "$exe"; echo "$win"; echo "$mac_zip"
 }
 
-# ship builds the given names into dist/ with build, then puts them on R2 and
-# in the GitHub release of VERSION. A name already on R2 stops it before building.
+# ship builds the given names into dist/ with build, then puts them in the
+# GitHub release of VERSION and, with CANALPEER_R2_ENV set, on R2 as well
+# (Swarm publishes on GitHub only). A name already on R2 stops it before building.
 ship() { # build-function names...
 	local build=$1; shift
-	set -a; source "${CANALPEER_R2_ENV:?the env file with the bucket credentials}"; set +a
 	set -a; source "${CANALPEER_SECRETS:?the folder with update-key.env}/update-key.env"; set +a # signs the archives (publish-github.sh)
+	if [ -z "${CANALPEER_R2_ENV:-}" ]; then
+		$build
+		scripts/publish-github.sh desktop "$VERSION" "${@/#/dist/}"
+		return
+	fi
+	set -a; source "$CANALPEER_R2_ENV"; set +a
 	: "${CANALPEER_R2_ENDPOINT:?the bucket S3 endpoint}"
 	# Downloads are cached as immutable for a year: a published name is never reused.
 	for f in "$@"; do

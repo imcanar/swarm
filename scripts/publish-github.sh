@@ -23,10 +23,12 @@ if [ "$(gh repo view "$repo" --json visibility -q .visibility)" != PUBLIC ]; the
 fi
 
 # Installs up to 1.6 ask canalpeer/canalpeer's main for the version file, so
-# it follows, pointing at the files here.
+# it follows, pointing at the files here, when gh holds that account. Swarm's
+# own releases skip it: they must not offer themselves to CanalPeer's installs.
 # shortcut: kept for those installs; delete `old` and `put` once they are gone.
 old=canalpeer/canalpeer
 put() {
+	gh auth token --user canalpeer >/dev/null 2>&1 || { echo "skipped $old/$1: no canalpeer account in gh" >&2; return; }
 	local sha
 	sha=$(GH_TOKEN=$(gh auth token --user canalpeer) gh api "repos/$old/contents/$1" -q .sha 2>/dev/null || true)
 	GH_TOKEN=$(gh auth token --user canalpeer) gh api -X PUT "repos/$old/contents/$1" -f message="$2" \
