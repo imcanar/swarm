@@ -22,19 +22,9 @@ if [ "$(gh repo view "$repo" --json visibility -q .visibility)" != PUBLIC ]; the
 	exit 1
 fi
 
-# Installs up to 1.6 ask canalpeer/canalpeer's main for the version file, so
-# it follows, pointing at the files here, when gh holds that account. Swarm's
-# own releases skip it: they must not offer themselves to CanalPeer's installs.
-# shortcut: kept for those installs; delete `old` and `put` once they are gone.
-old=canalpeer/canalpeer
-put() {
-	gh auth token --user canalpeer >/dev/null 2>&1 || { echo "skipped $old/$1: no canalpeer account in gh" >&2; return; }
-	local sha
-	sha=$(GH_TOKEN=$(gh auth token --user canalpeer) gh api "repos/$old/contents/$1" -q .sha 2>/dev/null || true)
-	GH_TOKEN=$(gh auth token --user canalpeer) gh api -X PUT "repos/$old/contents/$1" -f message="$2" \
-		-f content="$(printf '%s' "$3" | base64)" ${sha:+-f sha="$sha"} \
-		-f "committer[name]=canalpeer" -f "committer[email]=canalpeer@users.noreply.github.com" >/dev/null
-}
+# CanalPeer's installs read their version file from canalpeer/canalpeer; Swarm must
+# never write there (it would offer Swarm to them), whatever accounts gh holds.
+put() { :; }
 
 if assets=$(gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' 2>/dev/null); then
 	for f in "$@"; do
@@ -66,7 +56,7 @@ desktop)
 	echo "$body" ;;
 android)
 	file=latest.json
-	body=$(printf '{\n  "version": "%s",\n  "url": "%s"\n}\n' "$version" "$dl/Swarm-$version-android.apk") ;;
+	body=$(printf '{\n  "version": "%s",\n  "url": "%s"\n}\n' "$version" "$dl/Swarm-android.apk") ;;
 *) echo "unknown platform $platform" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
