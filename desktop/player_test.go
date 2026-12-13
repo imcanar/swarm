@@ -21,6 +21,8 @@ type fakeCtl struct {
 	texts []string
 	props map[string]any
 	ev    chan mpvEvent
+	// getErr is what get answers for properties this mpv has not.
+	getErr map[string]error
 }
 
 func newFakeCtl() *fakeCtl {
@@ -36,6 +38,9 @@ func (f *fakeCtl) command(args ...any) error {
 func (f *fakeCtl) get(p string) (any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.getErr[p]; err != nil {
+		return nil, err
+	}
 	return f.props[p], nil
 }
 func (f *fakeCtl) observe(string) error    { return nil }
@@ -414,6 +419,34 @@ func TestMovieErrorResumesWhereItWas(t *testing.T) {
 	r.ctl.mu.Unlock()
 	if last[0] != "loadfile" || len(last) != 5 || last[4] != "start=600.000" || len(r.sess.jumps) != 0 {
 		t.Fatalf("reload %v, jumps %v", last, r.sess.jumps)
+	}
+}
+
+// An mpv before 0.38 (a distribution's) takes loadfile's options third.
+func TestMovieResumesOnAnOldMpv(t *testing.T) {
+	r := newRig(t)
+	r.setProp("mpv-version", "mpv 0.37.0")
+	r.sess.movie()
+	r.playing()
+	r.setProp("time-pos", 600.0)
+	r.event(mpvEvent{Name: "end-file", Reason: "error"})
+	if !r.ctl.has("loadfile", r.sess.URL(), "replace", "start=600.000") {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+}
+
+// Without mpv's clipboard (before 0.40) the desktop's is read instead, off
+// the player's loop.
+func TestPasteWithoutMpvClipboard(t *testing.T) {
+	r := newRig(t)
+	r.ctl.mu.Lock()
+	r.ctl.getErr = map[string]error{"clipboard/text": errors.New("property not found")}
+	r.ctl.mu.Unlock()
+	r.p.clipboard = func() string { return "acestream://0000000000000000000000000000000000000002" }
+	r.key("paste")
+	r.tick()
+	if r.p.id != "0000000000000000000000000000000000000002" {
+		t.Fatalf("id %q", r.p.id)
 	}
 }
 

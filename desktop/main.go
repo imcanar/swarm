@@ -61,6 +61,17 @@ func app() int {
 		alert(err.Error())
 		return 1
 	}
+	// nil: every option of mpvArgs is there (the bundled mpv). Linux plays
+	// with the distribution's, of any age.
+	var mpvOptions map[string]bool
+	if runtime.GOOS == "linux" {
+		info := probeMpv(bin)
+		if info.versionOK && mpvOlder(info.version, minMpv) {
+			alert(fmt.Sprintf(txtOldMpv.String(), mpvVersionString(minMpv), mpvVersionString(info.version)))
+			return 1
+		}
+		mpvOptions = info.options
+	}
 	if exe, err := os.Executable(); err == nil {
 		ensureRegistered(exe, data)
 	}
@@ -142,7 +153,7 @@ func app() int {
 	allNotes := changelog.Notes(version, uiLang, "desktop")
 	showNotes := len(allNotes) > 0 && (notes != nil || notesDue(data, displayVersion()))
 	play := func(link string, links <-chan string) ending {
-		return playOnce(bin, link, links, conf, script, data, displayVersion(), up, tvs)
+		return playOnce(bin, mpvOptions, link, links, conf, script, data, displayVersion(), up, tvs)
 	}
 	var launch launchFunc
 	if open := webViewOpener(data); open != nil {
@@ -208,12 +219,12 @@ func app() int {
 }
 
 // playOnce runs one mpv window for link until it ends, and says how it ended.
-func playOnce(bin, link string, links <-chan string, conf, script, data, version string, up *appUpdate, tvs *tvFinder) ending {
+func playOnce(bin string, mpvOptions map[string]bool, link string, links <-chan string, conf, script, data, version string, up *appUpdate, tvs *tvFinder) ending {
 	ipc := ipcPath(bin)
 	defer os.Remove(ipc) // mpv killed leaves its socket behind
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // mpv must not outlive its viewing
-	m, cmd, err := startMpv(ctx, bin, mpvArgs(ipc, conf, script), ipc)
+	m, cmd, err := startMpv(ctx, bin, compatArgs(mpvArgs(ipc, conf, script), mpvOptions), ipc)
 	if err != nil {
 		log.Print("mpv: ", err)
 		alert(txtCannotStart + "\n\n" + err.Error())

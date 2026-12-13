@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -179,6 +180,9 @@ type player struct {
 	ended chan struct{} // closed when run returns: nothing is applied any more
 	// async runs slow work off run's goroutine; go f(), unless a test says otherwise.
 	async func(f func())
+	// clipboard reads it where mpv cannot (systemClipboard on Linux); nil elsewhere.
+	clipboard  func() string
+	mpvVersion string // mpv's own, once asked (loadfileIndex)
 
 	s              session
 	st             *mobile.Status
@@ -220,6 +224,9 @@ func newPlayer(m mpvCtl, start func(string) (session, error), logPath string) *p
 		done: make(chan func(), 8), ended: make(chan struct{}), async: func(f func()) { go f() },
 		now: func() int64 { return time.Now().UnixMilli() }}
 	p.cuts = newCutTracker(func() int64 { return p.now() })
+	if runtime.GOOS == "linux" {
+		p.clipboard = systemClipboard
+	}
 	return p
 }
 
@@ -475,11 +482,28 @@ func (p *player) recover() {
 		// A movie is a file: reload it where it broke, not from the start.
 		pos, _ := p.m.get("time-pos")
 		at, _ := pos.(float64)
-		p.load("replace", -1, fmt.Sprintf("start=%.3f", at))
+		start := fmt.Sprintf("start=%.3f", at)
+		if !p.loadfileIndex() {
+			p.load("replace", start)
+			return
+		}
+		p.load("replace", -1, start)
 		return
 	}
 	p.cuts.onError()
 	p.reopen(0)
+}
+
+// loadfileIndex says whether mpv's loadfile wants an index before its options
+// (mpvcompat.go), asked of mpv once.
+func (p *player) loadfileIndex() bool {
+	if p.mpvVersion == "" {
+		v, _ := p.m.get("mpv-version")
+		if p.mpvVersion, _ = v.(string); p.mpvVersion == "" {
+			p.mpvVersion = "unknown"
+		}
+	}
+	return loadfileIndex(p.mpvVersion)
 }
 
 // movieOver says whether a movie that reached its end really did: one that
@@ -667,10 +691,16 @@ func (p *player) key(k string) {
 		p.m.showText(fmt.Sprintf(txtInfo, st.Peers, p.cuts.count(), (st.QueuedMs/1000)+int64(secs), p.version)+
 			fmt.Sprintf(txtUpload, float64(st.UpBps)*8/1e6)+via(st), 4000)
 	case "paste":
-		if v, _ := p.m.get("clipboard/text"); v != nil {
+		if v, err := p.m.get("clipboard/text"); err == nil && v != nil {
 			if s, ok := v.(string); ok {
 				p.switchTo(s)
 			}
+		} else if err != nil && p.clipboard != nil { // an mpv before 0.40 (Linux): the desktop's own
+			later(p, p.clipboard, func(s string) {
+				if s != "" {
+					p.switchTo(s)
+				}
+			})
 		}
 	case "update":
 		if p.update != nil {

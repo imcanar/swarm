@@ -13,6 +13,17 @@ local PANEL = "1F1917" -- BGR of #17191f
 local OUTLINE = "\\bord1.5\\3c&H15110F&\\shad0"
 
 local overlay = mp.create_osd_overlay("ass-events")
+
+-- The mouse-pos property is mpv 0.37's. An older mpv (a distribution's, on
+-- Linux) has mp.get_mouse_pos instead, in the same OSD pixels, and no hover:
+-- the pointer counts as over the window.
+local HAS_MOUSE_POS = mp.get_property_native("mouse-pos") ~= nil
+local function mouse_pos()
+    local pos = mp.get_property_native("mouse-pos")
+    if pos or not mp.get_mouse_pos then return pos end
+    local x, y = mp.get_mouse_pos()
+    if x then return {x = x, y = y, hover = true} end
+end
 local visible, paused, hide_timer = false, false, nil
 local buttons = {} -- {x1, y1, x2, y2, action}, rebuilt on every draw
 local bar = nil -- {x1, y1, x2, y2} of the progress bar, movies only
@@ -702,7 +713,7 @@ local function chan_enter()
 end
 
 local function over_panel()
-    local pos = mp.get_property_native("mouse-pos")
+    local pos = mouse_pos()
     return pos and chan_x2 and pos.x <= chan_x2
 end
 
@@ -766,7 +777,7 @@ end
 -- A click on a button acts; elsewhere it shows the controls, and a double click
 -- toggles full screen (kept here, so two quick clicks on +5 are not a double click).
 mp.add_forced_key_binding("MBTN_LEFT", "canalpeer-click", function()
-    local pos = mp.get_property_native("mouse-pos")
+    local pos = mouse_pos()
     local action = visible and pos and hit(pos.x, pos.y)
     local now = mp.get_time()
     local row, vrow, crow, trow = nil, nil, nil, nil
@@ -907,7 +918,7 @@ mp.register_script_message("canalpeer-panel", function()
     show()
 end)
 
-mp.observe_property("mouse-pos", "native", function(_, pos)
+local function moved(pos)
     if pos and pos.hover then
         for _, rw in ipairs(chan_open and chan_rows or {}) do -- the pointer selects
             if pos.x >= rw[1] and pos.x <= rw[3] and pos.y >= rw[2] and pos.y <= rw[4] then
@@ -916,7 +927,20 @@ mp.observe_property("mouse-pos", "native", function(_, pos)
         end
         show()
     end
-end)
+end
+if HAS_MOUSE_POS then
+    mp.observe_property("mouse-pos", "native", function(_, pos) moved(pos) end)
+elseif mp.get_mouse_pos then
+    -- Nothing to observe before mpv 0.37: the pointer is looked at instead.
+    local last = mouse_pos() or {}
+    mp.add_periodic_timer(0.1, function()
+        local pos = mouse_pos()
+        if pos and (pos.x ~= last.x or pos.y ~= last.y) then
+            last = pos
+            moved(pos)
+        end
+    end)
+end
 mp.observe_property("pause", "bool", function(_, v)
     paused = v
     if v then show() elseif visible then show() end
