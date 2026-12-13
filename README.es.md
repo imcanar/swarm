@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/imcanar/swarm/releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/⬇%20descargar-última%20versión-F2B33D?style=flat-square&labelColor=17191F"></a>
+  <a href="#-descargas"><img alt="Fire TV: código de Downloader 9900840" src="https://img.shields.io/badge/📺%20Fire%20TV-código%20Downloader%209900840-F2B33D?style=flat-square&labelColor=17191F"></a>
   <img alt="Plataformas" src="https://img.shields.io/badge/plataformas-iPhone%20·%20Fire%20TV%20·%20Android%20·%20Windows%20·%20Mac%20·%20Linux-F2B33D?style=flat-square&labelColor=17191F">
   <img alt="De igual a igual" src="https://img.shields.io/badge/P2P-sin%20servidor-A3A9B3?style=flat-square&labelColor=17191F">
   <img alt="Sin cuenta" src="https://img.shields.io/badge/cuenta-ninguna-A3A9B3?style=flat-square&labelColor=17191F">
@@ -41,12 +42,20 @@ AceStream.
 
 ## ⬇ Descargas
 
+<table align="center"><tr><td align="center">
+<h3>📺 Fire TV · Android TV</h3>
+En la app <b>Downloader</b>, escribe el código<br>
+<h1><code>9900840</code></h1>
+y pulsa <b>Install</b>. Siempre descarga la última versión.<br>
+<sub>O abre <a href="https://aftv.news/9900840">aftv.news/9900840</a> en cualquier navegador.</sub>
+</td></tr></table>
+
 Todas las plataformas salen a la vez y con la misma versión, en la página de
 [**Releases**](https://github.com/imcanar/swarm/releases/latest).
 
 | | Plataforma | Archivo | Cómo instalarlo |
 |:-:|---|---|---|
-| 📺 | **Fire TV · Android TV** | `Swarm-android.apk` | Instálalo aparte, por ejemplo con la app Downloader o con `adb install`. |
+| 📺 | **Fire TV · Android TV** | `Swarm-android.apk` | En la app Downloader, escribe **9900840**. O con `adb install`. |
 | 🤖 | **Móvil Android** | `Swarm-android.apk` | Abre el APK y permite instalar desde esa fuente. |
 | 📱 | **iPhone · iPad** | `Swarm-<versión>-ios.ipa` | Fírmalo e instálalo con Sideloadly, AltStore o SideStore. |
 | 🪟 | **Windows** | `Swarm-<versión>-windows-x64.exe` | Ábrelo. Lleva su propio reproductor. |
