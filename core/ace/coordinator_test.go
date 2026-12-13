@@ -351,6 +351,8 @@ func TestDescriptorCheck(t *testing.T) {
 	for name, d := range map[string]Descriptor{
 		"no chunk length": {Trackers: ok.Trackers, PieceLength: 1 << 20},
 		"tiny chunks":     {Trackers: ok.Trackers, PieceLength: 16 << 20, ChunkLength: 1},
+		"many chunks":     {Trackers: ok.Trackers, PieceLength: 4 << 20, ChunkLength: 2048},
+		"huge pieces":     {Trackers: ok.Trackers, PieceLength: 8 << 20, ChunkLength: 1 << 19},
 		"no trackers":     {PieceLength: 1 << 20, ChunkLength: 1 << 14},
 	} {
 		if d.Check() == nil {
@@ -517,5 +519,72 @@ func TestTakeRefusesUnaskedChunks(t *testing.T) {
 	}
 	if !c.Take("b", chunk) || !c.reasm.Has(pi, 0) {
 		t.Fatal("the previous peer's late reply was not taken")
+	}
+}
+
+// One host is one vote, however many ports it answers on: two sessions of a
+// liar must not make the second-highest claim theirs. One of its sessions
+// ending leaves the other's claim standing.
+func TestCoordinatorOneHostIsOneVoter(t *testing.T) {
+	c, _, _ := testCoordinator(t, DefaultTuning())
+	c.NoteEdge("5.6.7.8:8621", 1000)
+	c.NoteEdge("9.9.9.9:1", 1<<39)
+	c.NoteEdge("9.9.9.9:2", 1<<39)
+	if c.trusted != 1000 {
+		t.Fatalf("trusted %d after one host's two ports lied, want 1000", c.trusted)
+	}
+	c.Forget("9.9.9.9:1")
+	if len(c.peerEdge["9.9.9.9"]) != 1 {
+		t.Fatal("one session ending dropped its host's other session")
+	}
+	c.Forget("9.9.9.9:2")
+	if _, ok := c.peerEdge["9.9.9.9"]; ok {
+		t.Fatal("a host with no sessions left still votes")
+	}
+}
+
+// Two hosts lying together cannot throw the trusted edge a day ahead either,
+// and the honest peers keep moving it on.
+func TestCoordinatorTwoLiarsCannotThrowEdgeFarAhead(t *testing.T) {
+	c, _, _ := testCoordinator(t, DefaultTuning())
+	c.NoteEdge("a", 1000)
+	c.NoteEdge("b", 1000)
+	c.NoteEdge("liar1", 1<<39)
+	c.NoteEdge("liar2", 1<<39)
+	if c.trusted != 1000 {
+		t.Fatalf("trusted %d, want 1000", c.trusted)
+	}
+	c.NoteEdge("a", 1010)
+	if c.trusted != 1010 {
+		t.Fatalf("trusted %d, want the honest 1010", c.trusted)
+	}
+}
+
+// A skipped gap leaves the stream mid-packet: the piece after it is synced
+// again, and the packet cut short is filled out, so every packet written still
+// starts on the 188-byte grid.
+func TestCoordinatorRealignsAfterGap(t *testing.T) {
+	const chunkLen, sigLen = 4 * TSPacket, 10
+	payload := npp*chunkLen - sigLen // not a whole number of packets
+	tune := Tuning{BufferDepth: 0, RequestAhead: 64, SkipAfter: 2, MaxLag: 1000}
+	var out bytes.Buffer
+	c := NewCoordinator(func(p []byte) { out.Write(p) }, npp*chunkLen, chunkLen, sigLen, tune)
+	stream := tsPackets(40*payload/TSPacket + 1)
+	c.StartAt(0)
+	c.NoteEdge("peer", 40)
+	for pi := int64(0); pi < 39; pi++ {
+		if pi == 5 {
+			continue // never arrives
+		}
+		piece := append(append([]byte(nil), stream[int(pi)*payload:int(pi+1)*payload]...), make([]byte, sigLen)...)
+		for ci := 0; ci < npp; ci++ {
+			c.Sink(pi, ci, piece[ci*chunkLen:(ci+1)*chunkLen])
+		}
+	}
+	if c.Stats().Skips != 1 {
+		t.Fatalf("stats %+v, want one skip", c.Stats())
+	}
+	if n, bad := ValidateTS(out.Bytes(), 0); n < 30*payload/TSPacket || bad != 0 {
+		t.Fatalf("%d packets, %d off the grid", n, bad)
 	}
 }

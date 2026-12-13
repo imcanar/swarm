@@ -9,8 +9,57 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"canalpeer.com/core/route"
 )
+
+// serveLocally lets the package's clients reach the test servers, on
+// loopback, for one test: they refuse local addresses otherwise.
+func serveLocally(t *testing.T) {
+	was := [3]*http.Client{listClient, logoClient, guideClient}
+	listClient, logoClient, guideClient = route.HTTPClient(30*time.Second), route.HTTPClient(20*time.Second), route.HTTPClient(time.Minute)
+	t.Cleanup(func() { listClient, logoClient, guideClient = was[0], was[1], was[2] })
+}
+
+// The apps set the version while downloads may run (go test -race).
+func TestSetVersionWhileDownloading(t *testing.T) {
+	t.Cleanup(func() { setVersion.Store(nil) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			userAgent()
+		}
+	}()
+	SetVersion("9.9.9")
+	<-done
+	if ua := userAgent(); !strings.HasPrefix(ua, "Swarm/9.9.9 ") {
+		t.Fatalf("User-Agent %q", ua)
+	}
+}
+
+// A list's links must not reach this device: the engine at 127.0.0.1:6878
+// would join any swarm a logo or guide link names.
+func TestListLinksNeverReachTheDevice(t *testing.T) {
+	var hit atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hit.Store(true) }))
+	defer srv.Close()
+	if _, err := FetchLogo(srv.URL + "/a.png"); err == nil {
+		t.Error("logo fetched from loopback")
+	}
+	if _, err := fetchGuide(srv.URL+"/g.xml", time.Now()); err == nil {
+		t.Error("guide fetched from loopback")
+	}
+	if _, err := fetchOne(srv.URL + "/l.m3u"); err == nil || !strings.Contains(err.Error(), "this device") {
+		t.Errorf("list from loopback: %v", err)
+	}
+	if hit.Load() {
+		t.Fatal("the local server was reached")
+	}
+}
 
 const (
 	idA = "f16d68fa5ff64f3894a45062ca28e4e66f142c6a"
@@ -42,6 +91,14 @@ func TestParseChannelsM3U(t *testing.T) {
 
 // A backup of the lists pasted or opened as a list: its channels, with their
 // names, groups and logos, not channels named "id" after the key.
+// A line too long to be a channel is skipped; the channels after it stay.
+func TestParseChannelsSkipsOverlongLine(t *testing.T) {
+	text := "#EXTM3U\nacestream://" + idA + " Uno\n#EXTINF:-1," + strings.Repeat("x", maxLineBytes) + "\nacestream://" + idB + " Dos\n"
+	if got := parseChannels(text); len(got) != 2 || got[1].ID != idB || got[1].Name != "Dos" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestParseChannelsJSON(t *testing.T) {
 	text := `{"kind": "canalpeer-lists", "version": 1, "saved": 1, "lists": [
  {"name": "Uno", "channels": [
@@ -287,6 +344,7 @@ func TestRawLinkIPFS(t *testing.T) {
 }
 
 func TestFetchTextTriesGateways(t *testing.T) {
+	serveLocally(t)
 	busy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "slow down", http.StatusTooManyRequests)
 	}))
@@ -311,6 +369,7 @@ func TestFetchTextTriesGateways(t *testing.T) {
 }
 
 func TestFetchLogo(t *testing.T) {
+	serveLocally(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/page.png" {
 			w.Write([]byte("<!DOCTYPE html><html>"))

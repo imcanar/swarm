@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -31,20 +32,10 @@ const (
 var TrackerTimeout = 5 * time.Second
 
 // Announce performs a BEP15 connect + announce against one udp:// tracker and
-// returns the compact IPv4 peer list.
+// returns the compact IPv4 peer list, without the peers no tracker should
+// send us (see dialablePeer).
 func Announce(ctx context.Context, d Dialer, trackerURL string, infohash, peerID [20]byte, port uint16, numWant int) ([]netip.AddrPort, error) {
-	u, err := url.Parse(trackerURL)
-	if err != nil {
-		return nil, err
-	}
-	if u.Scheme != "udp" {
-		return nil, fmt.Errorf("not a udp tracker: %s", trackerURL)
-	}
-	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "2710")
-	}
-	conn, err := d.DialContext(ctx, "udp", host)
+	conn, host, connID, err := trackerConnect(ctx, d, trackerURL, 3)
 	if err != nil {
 		return nil, err
 	}
@@ -53,20 +44,7 @@ func Announce(ctx context.Context, d Dialer, trackerURL string, infohash, peerID
 	defer stop()
 
 	txn := randUint32()
-	req := binary.BigEndian.AppendUint64(nil, bep15ProtocolID)
-	req = binary.BigEndian.AppendUint32(req, actionConnect)
-	req = binary.BigEndian.AppendUint32(req, txn)
-	resp, err := udpRoundTrip(ctx, conn, req, txn, 3)
-	if err != nil {
-		return nil, fmt.Errorf("connect %s: %w", host, err)
-	}
-	if len(resp) < 16 {
-		return nil, fmt.Errorf("connect %s: short response", host)
-	}
-	connID := binary.BigEndian.Uint64(resp[8:16])
-
-	txn = randUint32()
-	req = binary.BigEndian.AppendUint64(nil, connID)
+	req := binary.BigEndian.AppendUint64(nil, connID)
 	req = binary.BigEndian.AppendUint32(req, actionAnnounce)
 	req = binary.BigEndian.AppendUint32(req, txn)
 	req = append(req, infohash[:]...)
@@ -79,25 +57,47 @@ func Announce(ctx context.Context, d Dialer, trackerURL string, infohash, peerID
 	req = binary.BigEndian.AppendUint32(req, randUint32())
 	req = binary.BigEndian.AppendUint32(req, uint32(int32(numWant)))
 	req = binary.BigEndian.AppendUint16(req, port)
-	resp, err = udpRoundTrip(ctx, conn, req, txn, 3)
+	resp, err := udpRoundTrip(ctx, conn, req, txn, 3)
 	if err != nil {
 		return nil, fmt.Errorf("announce %s: %w", host, err)
 	}
-	if len(resp) < 20 {
+	// action(4) txn(4) interval(4) leechers(4) seeders(4), then 6 bytes per peer
+	if len(resp) < 20 || binary.BigEndian.Uint32(resp[0:4]) != actionAnnounce {
 		return nil, fmt.Errorf("announce %s: short response", host)
 	}
-	// action(4) txn(4) interval(4) leechers(4) seeders(4), then 6 bytes per peer
 	body := resp[20:]
 	peers := make([]netip.AddrPort, 0, len(body)/6)
 	for i := 0; i+6 <= len(body); i += 6 {
-		addr := netip.AddrFrom4([4]byte(body[i : i+4]))
-		port := binary.BigEndian.Uint16(body[i+4 : i+6])
-		if port == 0 || addr.IsUnspecified() {
-			continue
+		ap := netip.AddrPortFrom(netip.AddrFrom4([4]byte(body[i:i+4])), binary.BigEndian.Uint16(body[i+4:i+6]))
+		if dialablePeer(ap) {
+			peers = append(peers, ap)
 		}
-		peers = append(peers, netip.AddrPortFrom(addr, port))
 	}
 	return peers, nil
+}
+
+// allowLocalPeers lets trackers hand out loopback and LAN peers: tests serve
+// their fake peers on loopback.
+var allowLocalPeers = false
+
+// dialablePeer reports whether a peer a tracker sent may be dialled. The list
+// comes from the network: a loopback, private, link-local, multicast or
+// broadcast address would have the swarm probe the device's own services and
+// the LAN. Peers the app supplies (SwarmConfig.ExtraPeers) are not filtered.
+func dialablePeer(ap netip.AddrPort) bool {
+	a := ap.Addr()
+	if ap.Port() == 0 || a.IsUnspecified() {
+		return false
+	}
+	return PublicAddr(a) || allowLocalPeers && (a.IsLoopback() || a.IsPrivate())
+}
+
+// PublicAddr reports whether a is on the internet: not this device, its LAN,
+// link-local, multicast or broadcast. 0.0.0.0/8 means "this host" on some
+// stacks.
+func PublicAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !(a.Is4() && a.As4()[0] == 0)
 }
 
 // Scrape asks one udp:// tracker (BEP15 scrape) how many peers each infohash
@@ -106,7 +106,7 @@ func Scrape(ctx context.Context, d Dialer, trackerURL string, infohashes [][20]b
 	if len(infohashes) == 0 || len(infohashes) > 70 { // 70 fill one datagram
 		return nil, fmt.Errorf("scrape: %d infohashes", len(infohashes))
 	}
-	conn, host, connID, err := trackerConnect(ctx, d, trackerURL)
+	conn, host, connID, err := trackerConnect(ctx, d, trackerURL, 2)
 	if err != nil {
 		return nil, err
 	}
@@ -131,13 +131,16 @@ func Scrape(ctx context.Context, d Dialer, trackerURL string, infohashes [][20]b
 	n := make([]int, len(infohashes))
 	for i := range n {
 		b := resp[8+12*i:]
-		n[i] = int(binary.BigEndian.Uint32(b[0:4])) + int(binary.BigEndian.Uint32(b[8:12]))
+		// Summed in 64 bits: two uint32 overflow an int on 32-bit ARM.
+		sum := int64(binary.BigEndian.Uint32(b[0:4])) + int64(binary.BigEndian.Uint32(b[8:12]))
+		n[i] = int(min(sum, math.MaxInt32))
 	}
 	return n, nil
 }
 
-// trackerConnect dials a udp:// tracker and gets a connection id (BEP15).
-func trackerConnect(ctx context.Context, d Dialer, trackerURL string) (net.Conn, string, uint64, error) {
+// trackerConnect dials a udp:// tracker and gets a connection id (BEP15),
+// sending the request up to retries times.
+func trackerConnect(ctx context.Context, d Dialer, trackerURL string, retries int) (net.Conn, string, uint64, error) {
 	u, err := url.Parse(trackerURL)
 	if err != nil {
 		return nil, "", 0, err
@@ -159,8 +162,8 @@ func trackerConnect(ctx context.Context, d Dialer, trackerURL string) (net.Conn,
 	req := binary.BigEndian.AppendUint64(nil, bep15ProtocolID)
 	req = binary.BigEndian.AppendUint32(req, actionConnect)
 	req = binary.BigEndian.AppendUint32(req, txn)
-	resp, err := udpRoundTrip(ctx, conn, req, txn, 2)
-	if err == nil && len(resp) < 16 {
+	resp, err := udpRoundTrip(ctx, conn, req, txn, retries)
+	if err == nil && (len(resp) < 16 || binary.BigEndian.Uint32(resp[0:4]) != actionConnect) {
 		err = errors.New("short response")
 	}
 	if err != nil {

@@ -117,8 +117,11 @@ func (s *Session) runMovie(ctx context.Context, raw []byte, warp ace.Dialer) {
 		size = max(size, f.Length)
 	}
 	root, id := filepath.Join(cacheDir, "vod"), mi.HashInfoBytes().HexString()
-	defer useMovie(root, id)() // until Stop: another movie's start must not delete it
-	dir, capacity, err := prepareCache(root, id, size, freeBytes, time.Now())
+	// Until Stop: another movie's start must not delete it, nor another
+	// session of this one write in it.
+	folder, release := claimMovie(root, id)
+	defer release()
+	dir, capacity, err := prepareCache(root, folder, size, freeBytes, time.Now())
 	if errors.Is(err, errNoSpace) {
 		fail("no_space", err)
 		return

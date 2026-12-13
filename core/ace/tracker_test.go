@@ -24,6 +24,8 @@ type fakeTracker struct {
 	// strayFirst sends a reply with the wrong txn before the real one.
 	strayFirst bool
 	errorMsg   string
+	// wrongAction answers an announce with a scrape-shaped reply.
+	wrongAction bool
 }
 
 func startFakeTracker(t *testing.T, peers ...netip.AddrPort) *fakeTracker {
@@ -90,7 +92,11 @@ func (f *fakeTracker) serve() {
 			copy(f.infohash[:], req[16:36])
 			f.mu.Unlock()
 			f.announces.Add(1)
-			resp := binary.BigEndian.AppendUint32(nil, actionAnnounce)
+			action := uint32(actionAnnounce)
+			if f.wrongAction {
+				action = actionScrape
+			}
+			resp := binary.BigEndian.AppendUint32(nil, action)
 			resp = binary.BigEndian.AppendUint32(resp, txn)
 			resp = binary.BigEndian.AppendUint32(resp, 60)
 			resp = binary.BigEndian.AppendUint32(resp, 0)
@@ -158,6 +164,34 @@ func TestAnnounceSkipsUnusablePeers(t *testing.T) {
 	got, err := Announce(context.Background(), &net.Dialer{}, ft.url(), testIH, [20]byte{}, 1, 50)
 	if err != nil || len(got) != 1 || got[0].String() != "9.9.9.9:1" {
 		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// allowLoopbackPeers lets the fake tracker hand out the fake peers, which
+// listen on loopback, for one test.
+func allowLoopbackPeers(t *testing.T) {
+	allowLocalPeers = true
+	t.Cleanup(func() { allowLocalPeers = false })
+}
+
+// A tracker's list must not point the swarm at the device or its LAN.
+func TestAnnounceSkipsLocalPeers(t *testing.T) {
+	var local []netip.AddrPort
+	for _, a := range []string{"127.0.0.1:6878", "10.0.0.1:1", "192.168.1.1:80", "172.16.0.1:1", "169.254.1.1:1", "224.0.0.1:1", "255.255.255.255:1", "0.1.2.3:1"} {
+		local = append(local, netip.MustParseAddrPort(a))
+	}
+	ft := startFakeTracker(t, append(local, netip.MustParseAddrPort("9.9.9.9:1"))...)
+	got, err := Announce(context.Background(), &net.Dialer{}, ft.url(), testIH, [20]byte{}, 1, 50)
+	if err != nil || len(got) != 1 || got[0].String() != "9.9.9.9:1" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// A reply carrying another action is not an announce reply.
+func TestAnnounceChecksTheReplyAction(t *testing.T) {
+	ft := startFakeTrackerWith(t, func(f *fakeTracker) { f.wrongAction = true }, netip.MustParseAddrPort("1.2.3.4:8621"))
+	if got, err := Announce(context.Background(), &net.Dialer{}, ft.url(), testIH, [20]byte{}, 1, 50); err == nil {
+		t.Fatalf("took %v from a reply that is not an announce", got)
 	}
 }
 

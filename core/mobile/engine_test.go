@@ -522,6 +522,8 @@ func TestEngineRefusesBrowserRequests(t *testing.T) {
 		{"Origin", "https://example.com"},
 		{"Sec-Fetch-Site", "cross-site"},
 		{"Sec-Fetch-Site", "same-origin"},
+		{"User-Agent", "Swarm/1.0.0 (+https://github.com/imcanar/swarm)"},
+		{"User-Agent", "Swarm"},
 	} {
 		for _, method := range []string{"GET", "HEAD"} {
 			req, _ := http.NewRequest(method, url+"?id="+testID, nil)
@@ -552,6 +554,22 @@ func TestEngineRefusesBrowserRequests(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("Sec-Fetch-Site none: status %d", resp.StatusCode)
+	}
+	// Players, under their own names or posing as a browser (as IPTV lists
+	// and apps tell them to), with a Referer.
+	for _, ua := range []string{"ExoPlayerLib/2.18.7", "AndroidXMedia3/1.4.1", "VLC/3.0.20 LibVLC/3.0.20", "libmpv", "Lavf/60.16.100",
+		"AppleCoreMedia/1.0.0.21A329 (iPhone; U; CPU OS 17_0 like Mac OS X; en_us)", "Kodi/21.0", "Mozilla/5.0 (Linux; Android 9)"} {
+		req, _ := http.NewRequest("HEAD", url+"?id="+testID, nil)
+		req.Header.Set("User-Agent", ua)
+		req.Header.Set("Referer", "http://example.com/")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d", ua, resp.StatusCode)
+		}
 	}
 }
 

@@ -90,6 +90,24 @@ func TestShareUnknownPathIs404(t *testing.T) {
 	}
 }
 
+// A web page that rebinds its DNS name to this address gets nothing.
+func TestShareRefusesForeignHost(t *testing.T) {
+	_, url := sharedSession(t)
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Host = "evil.example"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	if s := lanServer(http.NewServeMux()); s.ReadHeaderTimeout == 0 || s.IdleTimeout == 0 || s.ReadTimeout != 0 || s.WriteTimeout != 0 {
+		t.Fatalf("LAN server timeouts %+v", s)
+	}
+}
+
 func TestShareOnceThenStopShareCloses(t *testing.T) {
 	s, url := sharedSession(t)
 	again, err := s.Share("127.0.0.1")

@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"canalpeer.com/core/ace"
@@ -464,6 +465,50 @@ func HTTPClient(timeout time.Duration) *http.Client {
 			DialContext:       Dialer().DialContext,
 		},
 	}
+}
+
+// NoLocalHTTPClient is HTTPClient for links that come from content (a list,
+// its logos and guide): it refuses to connect to this device, so a hostile
+// list cannot drive the local engine (127.0.0.1:6878). The check is on the
+// address dialled, after DNS, so a name pointing there is refused too. The
+// LAN stays reachable: people serve their lists from a NAS or a PC.
+func NoLocalHTTPClient(timeout time.Duration) *http.Client {
+	c := HTTPClient(timeout)
+	c.Transport.(*http.Transport).DialContext = noLocalDial
+	return c
+}
+
+// ErrLocal is what NoLocalHTTPClient's dials to this device fail with.
+var ErrLocal = errors.New("refused: an address on this device")
+
+// localAddr is this device (loopback, unspecified, 0.0.0.0/8, which some
+// stacks take as this host) or not routed past the link (link-local,
+// multicast). Private LAN addresses are not.
+func localAddr(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsLoopback() || a.IsUnspecified() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
+		a.IsInterfaceLocalMulticast() || a.IsMulticast() || a.Is4() && a.As4()[0] == 0
+}
+
+// noLocalDirect is direct, checking each address it connects to.
+var noLocalDirect = &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+	if ap, err := netip.ParseAddrPort(address); err != nil || localAddr(ap.Addr()) {
+		return ErrLocal
+	}
+	return nil
+}}
+
+func noLocalDial(ctx context.Context, network, address string) (net.Conn, error) {
+	d := Current(ctx)
+	if d == ace.Dialer(direct) {
+		return noLocalDirect.DialContext(ctx, network, address)
+	}
+	// Through WARP a name resolves and connects on Cloudflare's side, never
+	// to this device; an address given outright is still checked.
+	if ap, err := netip.ParseAddrPort(address); err == nil && localAddr(ap.Addr()) {
+		return nil, ErrLocal
+	}
+	return d.DialContext(ctx, network, address)
 }
 
 // reregistered: the one re-registration a process may make was spent (only

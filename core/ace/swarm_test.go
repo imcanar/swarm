@@ -18,6 +18,7 @@ func TestSwarmEndToEnd(t *testing.T) {
 	dead, _ := net.Listen("tcp", "127.0.0.1:0")
 	deadAddr := netip.MustParseAddrPort(dead.Addr().String())
 	dead.Close()
+	allowLoopbackPeers(t)
 	ft := startFakeTracker(t, a.addr(), b.addr(), wrong.addr(), deadAddr)
 
 	var out collector
@@ -97,6 +98,7 @@ func TestSwarmRedialsWhenPoolRunsDry(t *testing.T) {
 func TestSwarmDoesNotWaitForSilentTracker(t *testing.T) {
 	src := newLiveSource(testPieceLen, testChunkLen, 600)
 	p := startFakePeer(t, src, fakePeerOpts{infohash: testIH})
+	allowLoopbackPeers(t)
 	ft := startFakeTracker(t, p.addr())
 	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -117,6 +119,39 @@ func TestSwarmDoesNotWaitForSilentTracker(t *testing.T) {
 	})
 	runSwarm(t, sw)
 	out.waitFor(t, 5*testPieceLen, TrackerTimeout/2)
+}
+
+// A session that outlives retryPeer is not dialled a second time beside it:
+// the duplicate's end would drop the live session's edge vote.
+func TestSwarmDoesNotRedialLivePeer(t *testing.T) {
+	old := retryPeer
+	retryPeer = 10 * time.Millisecond
+	t.Cleanup(func() { retryPeer = old })
+	allowLoopbackPeers(t)
+	src := newLiveSource(testPieceLen, testChunkLen, 600)
+	p := startFakePeer(t, src, fakePeerOpts{infohash: testIH})
+	ft := startFakeTracker(t, p.addr())
+	var out collector
+	sw := NewSwarm(SwarmConfig{
+		Desc:       Descriptor{InfoHash: testIH, Trackers: []string{ft.url()}, PieceLength: testPieceLen, ChunkLength: testChunkLen},
+		Dialer:     &net.Dialer{},
+		Out:        out.write,
+		Tuning:     fastTuning(),
+		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond},
+		Reannounce: 30 * time.Millisecond,
+		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	runSwarm(t, sw)
+	out.waitFor(t, 5*testPieceLen, 10*time.Second)
+	for ft.announces.Load() < 5 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	p.connectionsMu.Lock()
+	n := len(p.conns)
+	p.connectionsMu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d connections to one live peer", n)
+	}
 }
 
 // runSwarm runs sw until the test ends, and waits for Run to return: its

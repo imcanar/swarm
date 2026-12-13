@@ -13,7 +13,17 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"canalpeer.com/core/route"
 )
+
+// serveLocally lets the logo client reach the test servers, on loopback, for
+// one test: it refuses this device otherwise (route.NoLocalHTTPClient).
+func serveLocally(t *testing.T) {
+	was := logoClient
+	logoClient = route.HTTPClient(20 * time.Second)
+	t.Cleanup(func() { logoClient = was })
+}
 
 // A wide red logo fits the square in its middle, the rest transparent.
 func TestFitBGRA(t *testing.T) {
@@ -37,6 +47,7 @@ func TestFitBGRA(t *testing.T) {
 }
 
 func TestLogoFileDownloadsOnce(t *testing.T) {
+	serveLocally(t)
 	var buf bytes.Buffer
 	png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 10, 10)))
 	var hits atomic.Int32
@@ -85,6 +96,7 @@ func TestLogoLink(t *testing.T) {
 }
 
 func TestLogosReply(t *testing.T) {
+	serveLocally(t)
 	img := image.NewNRGBA(image.Rect(0, 0, 8, 8))
 	for i := range img.Pix {
 		img.Pix[i] = 200

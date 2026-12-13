@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +93,7 @@ func TestNameKey(t *testing.T) {
 // The launcher asks; the first answer is pending, then the guide arrives and
 // is stored, so the next start reads it from disk.
 func TestGuideReply(t *testing.T) {
+	serveLocally(t)
 	hits := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits++
@@ -160,12 +163,20 @@ func TestReadZippedGuide(t *testing.T) {
 	w.Write([]byte(`<tv><channel id="a"><display-name>Canal A</display-name></channel>` +
 		`<programme channel="a" start="20261209110000 +0000" stop="20261209130000 +0000"><title>Noticias</title></programme></tv>`))
 	z.Close()
-	g, err := readXMLTV(&buf, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if on := g.at("a", "", now.Unix()); on == nil || on.Title != "Noticias" {
-		t.Fatalf("on now %+v", on)
+	zipped := buf.Bytes()
+	// Spooled to a temporary file, or held in memory where there is none.
+	for _, tmp := range []string{t.TempDir(), filepath.Join(t.TempDir(), "missing")} {
+		t.Setenv("TMPDIR", tmp)
+		g, err := readXMLTV(bytes.NewReader(zipped), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if on := g.at("a", "", now.Unix()); on == nil || on.Title != "Noticias" {
+			t.Fatalf("on now %+v", on)
+		}
+		if es, _ := os.ReadDir(tmp); len(es) != 0 {
+			t.Fatalf("%d temporary files left", len(es))
+		}
 	}
 }
 

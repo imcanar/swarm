@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -27,10 +28,28 @@ var moviesInUse = struct {
 
 // useMovie marks root/id in use until release is called.
 func useMovie(root, id string) (release func()) {
-	dir := filepath.Join(root, id)
 	moviesInUse.Lock()
+	defer moviesInUse.Unlock()
+	return useMovieLocked(root, id)
+}
+
+// claimMovie picks the folder under root a session of movie id plays from,
+// and marks it in use until release: id, or, while another session plays
+// from that (the engine's and the app player's may run at once), id.2,
+// id.3... Two sessions in one folder would delete each other's pieces.
+func claimMovie(root, id string) (folder string, release func()) {
+	moviesInUse.Lock()
+	defer moviesInUse.Unlock()
+	folder = id
+	for n := 2; moviesInUse.n[filepath.Join(root, folder)] > 0; n++ {
+		folder = id + "." + strconv.Itoa(n)
+	}
+	return folder, useMovieLocked(root, folder)
+}
+
+func useMovieLocked(root, id string) (release func()) {
+	dir := filepath.Join(root, id)
 	moviesInUse.n[dir]++
-	moviesInUse.Unlock()
 	var once sync.Once
 	return func() {
 		once.Do(func() {

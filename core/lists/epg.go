@@ -19,9 +19,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
+	"canalpeer.com/core/internal/atomicfile"
 	"canalpeer.com/core/route"
 )
 
@@ -40,7 +42,9 @@ const (
 	guideMaxProgs   = 400_000
 )
 
-var guideClient = route.HTTPClient(4 * time.Minute)
+// guideClient, like the list and logo clients, never connects to this
+// device: the link comes from the list (route.NoLocalHTTPClient).
+var guideClient = route.NoLocalHTTPClient(4 * time.Minute)
 
 // programme is one show: Unix seconds, and its title.
 type programme struct {
@@ -287,14 +291,12 @@ func writeGuide(path string, g *guide) error {
 	if cerr := z.Close(); err == nil {
 		err = cerr
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
 	if err != nil {
+		f.Close()
 		os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, path)
+	return atomicfile.Commit(f, path)
 }
 
 // errLFS is a Git LFS pointer read in place of the file it stands for.
@@ -336,10 +338,22 @@ func fetchGuide(link string, now time.Time) (*guide, error) {
 
 // userAgent names the app to the sites it downloads from; some (Wikimedia's)
 // refuse a request that does not say who makes it.
-func userAgent() string { return "Swarm/" + Version + " (+https://github.com/imcanar/swarm)" }
+func userAgent() string {
+	v := Version
+	if p := setVersion.Load(); p != nil {
+		v = *p
+	}
+	return "Swarm/" + v + " (+https://github.com/imcanar/swarm)"
+}
 
-// Version is the app's, for the User-Agent of what the lists download.
+// Version is the app's, for the User-Agent of what the lists download. It is
+// read unguarded: set it before any download starts, or call SetVersion.
 var Version = "0.0.0"
+
+var setVersion atomic.Pointer[string]
+
+// SetVersion sets the version the downloads name, safely while they run.
+func SetVersion(v string) { setVersion.Store(&v) }
 
 // notGuide says what a file that is not an XMLTV guide is, from its first
 // bytes, for the viewer to tell the list's author.
@@ -378,11 +392,12 @@ func notGuide(head []byte) error {
 // readZippedGuide reads the guide inside a zip file: the first entry named
 // .xml (or .xml.gz), else the biggest.
 func readZippedGuide(r io.Reader, now time.Time) (*guide, error) {
-	b, err := io.ReadAll(io.LimitReader(r, guideMaxBytes))
+	ra, size, done, err := spoolZip(r)
 	if err != nil {
-		return nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+		return nil, err
 	}
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	defer done()
+	zr, err := zip.NewReader(ra, size)
 	if err != nil {
 		return nil, errors.New("the guide is not a valid zip file")
 	}
@@ -406,6 +421,32 @@ func readZippedGuide(r io.Reader, now time.Time) (*guide, error) {
 	}
 	defer rc.Close()
 	return readXMLTV(io.LimitReader(rc, guideMaxBytes), now)
+}
+
+// zipMaxMemory bounds a zipped guide held in memory, where no temporary file
+// can be had (Go's temporary directory may not exist on Android).
+const zipMaxMemory = 50 << 20
+
+// spoolZip holds a zip, which is read from its end, in a temporary file, up
+// to guideMaxBytes; done removes it.
+func spoolZip(r io.Reader) (ra io.ReaderAt, size int64, done func(), err error) {
+	r = io.LimitReader(r, guideMaxBytes)
+	if f, ferr := os.CreateTemp("", "guide-*.zip"); ferr == nil {
+		done = func() { f.Close(); os.Remove(f.Name()) }
+		if size, err = io.Copy(f, r); err != nil {
+			done()
+			return nil, 0, nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+		}
+		return f, size, done, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r, zipMaxMemory+1))
+	if err != nil {
+		return nil, 0, nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+	}
+	if len(b) > zipMaxMemory {
+		return nil, 0, nil, errors.New("the guide's zip file is too big")
+	}
+	return bytes.NewReader(b), int64(len(b)), func() {}, nil
 }
 
 // isHTML tells a web page from its first bytes.

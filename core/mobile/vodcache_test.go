@@ -96,3 +96,23 @@ func TestPrepareCacheSparesMoviesPlaying(t *testing.T) {
 		t.Fatal("released movies kept")
 	}
 }
+
+// Two sessions of one movie (the engine's and the app player's) never share a
+// folder: each would delete the other's pieces.
+func TestClaimMovieGivesConcurrentSessionsTheirOwnFolder(t *testing.T) {
+	root := t.TempDir()
+	a, releaseA := claimMovie(root, "m")
+	b, releaseB := claimMovie(root, "m")
+	c, releaseC := claimMovie(root, "m")
+	if a != "m" || b != "m.2" || c != "m.3" {
+		t.Fatalf("folders %q %q %q", a, b, c)
+	}
+	releaseA()
+	if d, releaseD := claimMovie(root, "m"); d != "m" {
+		t.Fatalf("folder %q once the first session ended, want m", d)
+	} else {
+		releaseD()
+	}
+	releaseB()
+	releaseC()
+}

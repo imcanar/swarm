@@ -2,12 +2,13 @@ package mobile
 
 import (
 	"encoding/json"
-	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"canalpeer.com/core/internal/atomicfile"
 )
 
 // historyEntry is one channel this device played.
@@ -84,21 +85,7 @@ func writeHistory(dir string, h []historyEntry) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "history-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(b)
-	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, historyFile)); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	return nil
+	return atomicfile.Write(filepath.Join(dir, historyFile), "history-*.tmp", b)
 }
 
 // History returns the channels this device played, newest first, as a JSON

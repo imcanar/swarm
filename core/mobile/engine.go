@@ -130,8 +130,16 @@ func (e *engine) getstream(w http.ResponseWriter, req *http.Request) {
 	}
 	// A page in the device's browser could otherwise make us join any swarm.
 	// Native players send neither header; "none" is the user typing the URL.
+	// A Referer or a "Mozilla/" agent is no sign of a browser: IPTV players
+	// send them, told by the list (#EXTVLCOPT:http-user-agent) or by default.
 	if req.Header.Get("Origin") != "" || req.Header.Get("Sec-Fetch-Site") != "" && req.Header.Get("Sec-Fetch-Site") != "none" {
 		http.Error(w, "browser requests are refused", http.StatusForbidden)
+		return
+	}
+	// Swarm's own downloads (a list's logo or guide link) never play here,
+	// should one get past the lists' refusal of local addresses.
+	if strings.HasPrefix(req.Header.Get("User-Agent"), "Swarm") {
+		http.Error(w, "Swarm's own requests are refused", http.StatusForbidden)
 		return
 	}
 	if req.Method == http.MethodHead {

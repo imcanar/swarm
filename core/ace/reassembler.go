@@ -153,7 +153,8 @@ func (r *Reassembler) Drop(piece int64) { delete(r.pieces, piece) }
 //
 // With skipAfter > 0, when the next piece is missing but at least skipAfter
 // later pieces are ready, it jumps over the gap: a live stream must keep
-// flowing, so a missing piece becomes a brief glitch instead of a freeze.
+// flowing, so a missing piece becomes a brief glitch instead of a freeze. A nil
+// entry marks each gap jumped: the piece after it starts mid-packet.
 func (r *Reassembler) Drain(skipAfter int) [][]byte {
 	if !r.started {
 		return nil
@@ -183,6 +184,7 @@ func (r *Reassembler) Drain(skipAfter int) [][]byte {
 					}
 				}
 				r.next = lowest
+				out = append(out, nil)
 				continue
 			}
 		}

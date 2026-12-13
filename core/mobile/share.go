@@ -64,7 +64,7 @@ func (s *Session) Share(ip string) (string, error) {
 		sent()
 		serveLive(w, req, open, sent)
 	})
-	sh.srv = &http.Server{Handler: mux}
+	sh.srv = lanServer(mux) // a page could rebind its DNS name to this address
 	go sh.srv.Serve(ln)
 	sh.url = "http://" + ln.Addr().String() + "/live.ts"
 	return sh.url, nil

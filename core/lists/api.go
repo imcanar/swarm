@@ -39,7 +39,9 @@ func LogoLink(link string) string { return logoLink(link) }
 // UserAgent is what the app calls itself when it downloads.
 func UserAgent() string { return userAgent() }
 
-// HTTPClient follows the app's route, for downloads as big as a guide.
+// HTTPClient follows the app's route, for downloads as big as a guide, and
+// like the package's own never connects to this device: it is for links
+// that come from a list (route.NoLocalHTTPClient).
 var HTTPClient *http.Client = guideClient
 
 // GroupOrder is the order a list's channels are shown in, and each group's

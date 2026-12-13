@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/curve25519"
+
+	"canalpeer.com/core/internal/atomicfile"
 )
 
 // APIURL is Cloudflare's client registration endpoint.
@@ -130,21 +132,7 @@ func SaveAccount(dir string, a Account) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, "warp-*.tmp") // 0600
-	if err != nil {
-		return err
-	}
-	_, werr := f.Write(b)
-	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	if err := os.Rename(f.Name(), filepath.Join(dir, accountFile)); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	return nil
+	return atomicfile.Write(filepath.Join(dir, accountFile), "warp-*.tmp", b) // 0600
 }
 
 // Endpoints lists where to try the tunnel, in order: the last working one,

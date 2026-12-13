@@ -140,4 +140,9 @@ func TestFindTSSync(t *testing.T) {
 	if o := FindTSSync(make([]byte, 4000), 8); o != -1 {
 		t.Errorf("no sync: %d", o)
 	}
+	// Sync only at 188 is the next packet, not a lead-in: out of [0,188).
+	late := append(make([]byte, TSPacket), ts...)
+	if o := FindTSSync(late, 8); o != -1 {
+		t.Errorf("lead-in of a whole packet: %d", o)
+	}
 }
