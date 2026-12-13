@@ -12,6 +12,10 @@
       "Windows, Mac and Linux: floating window. Press P, or its button, and the channel goes on small in a corner, on top of every other window.",
   "Windows, Mac and Linux: send to the TV. With a TV running Swarm on the same network, press T, or its button, and the channel plays there.",
   "Windows, Mac and Linux: click the version to read these notes again; they also open by themselves after each update.",
+  "Android and Fire TV: channel lists. Add lists from a link, a file or pasted text (M3U, or a Swarm backup), browse them by group, search them, keep favourites, and see each channel's logo and what it shows now.",
+  "Android and Fire TV: a channel panel in the player. Change channel with a swipe on a phone, or with Up and Down on the remote.",
+  "Android: picture in picture. Leave the app while a channel plays and it goes on in a floating window; headset and media buttons work too.",
+  "Android and Fire TV: tap the version to read these notes again.",
   "Updates come from Swarm's own releases on GitHub."
     ],
     "es": [
@@ -24,6 +28,10 @@
       "Windows, Mac y Linux: ventana flotante. Pulsa P, o su botón, y el canal sigue en pequeño en una esquina, encima de todas las demás ventanas.",
   "Windows, Mac y Linux: enviar a la tele. Con una tele que tenga Swarm en la misma red, pulsa T, o su botón, y el canal se ve allí.",
   "Windows, Mac y Linux: pulsa la versión para volver a leer estas notas; también se abren solas tras cada actualización.",
+  "Android y Fire TV: listas de canales. Añade listas desde un enlace, un archivo o texto pegado (M3U, o una copia de seguridad de Swarm), recórrelas por grupos, busca en ellas, guarda favoritos y ve el logo de cada canal y lo que emite.",
+  "Android y Fire TV: panel de canales en el reproductor. Cambia de canal deslizando en el móvil, o con Arriba y Abajo en el mando.",
+  "Android: imagen dentro de imagen. Sal de la app mientras ves un canal y seguirá en una ventana flotante; también funcionan los botones de los auriculares y los multimedia.",
+  "Android y Fire TV: pulsa la versión para volver a leer estas notas.",
   "Las actualizaciones llegan desde las propias releases de Swarm en GitHub."
     ]
   }
