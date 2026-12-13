@@ -46,8 +46,8 @@ Todas las plataformas salen a la vez y con la misma versión, en la página de
 
 | | Plataforma | Archivo | Cómo instalarlo |
 |:-:|---|---|---|
-| 📺 | **Fire TV · Android TV** | `Swarm-<versión>-android.apk` | Instálalo aparte, por ejemplo con la app Downloader o con `adb install`. |
-| 🤖 | **Móvil Android** | `Swarm-<versión>-android.apk` | Abre el APK y permite instalar desde esa fuente. |
+| 📺 | **Fire TV · Android TV** | `Swarm-android.apk` | Instálalo aparte, por ejemplo con la app Downloader o con `adb install`. |
+| 🤖 | **Móvil Android** | `Swarm-android.apk` | Abre el APK y permite instalar desde esa fuente. |
 | 📱 | **iPhone · iPad** | `Swarm-<versión>-ios.ipa` | Fírmalo e instálalo con Sideloadly, AltStore o SideStore. |
 | 🪟 | **Windows** | `Swarm-<versión>-windows-x64.exe` | Ábrelo. Lleva su propio reproductor. |
 | 🍎 | **Mac** (Apple silicon) | `Swarm-<versión>-mac.zip` | Descomprímelo y mueve `Swarm.app` a Aplicaciones. |
