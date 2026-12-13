@@ -22,7 +22,7 @@ snapshot:
 android-aar: snapshot
 	rm -rf $(BUILDDIR)-android && mkdir -p $(BUILDDIR)-android android/app/libs
 	rsync -a core/ $(BUILDDIR)-android/core/
-	cd $(BUILDDIR)-android/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
+	cd $(BUILDDIR)-android/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
 
 android-test:
 	cd android && ./gradlew testDebugUnitTest

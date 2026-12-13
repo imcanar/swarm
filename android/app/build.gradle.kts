@@ -22,7 +22,9 @@ android {
         versionCode = vMajor * 10_000 + vMinor * 100 + vPatch
         versionName = appVersion
         buildConfigField("int", "BUILD_NUMBER", "$appBuild")
-        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
+        // ARM only: every phone and Fire TV. x86_64 (emulators on Intel, a few Chromebooks)
+        // added a third copy of the core, a third of the APK.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     buildFeatures { buildConfig = true }
