@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/imcanar/swarm/releases/latest"><img alt="Download" src="https://img.shields.io/badge/⬇%20download-latest%20release-F2B33D?style=flat-square&labelColor=17191F"></a>
+  <a href="#-download"><img alt="Fire TV: Downloader code 9900840" src="https://img.shields.io/badge/📺%20Fire%20TV-Downloader%20code%209900840-F2B33D?style=flat-square&labelColor=17191F"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-iPhone%20·%20Fire%20TV%20·%20Android%20·%20Windows%20·%20Mac%20·%20Linux-F2B33D?style=flat-square&labelColor=17191F">
   <img alt="Peer to peer" src="https://img.shields.io/badge/peer--to--peer-no%20server-A3A9B3?style=flat-square&labelColor=17191F">
   <img alt="No account" src="https://img.shields.io/badge/account-none-A3A9B3?style=flat-square&labelColor=17191F">
@@ -40,12 +41,20 @@ between and no AceStream engine to install.
 
 ## ⬇ Download
 
+<table align="center"><tr><td align="center">
+<h3>📺 Fire TV · Android TV</h3>
+In the <b>Downloader</b> app, type the code<br>
+<h1><code>9900840</code></h1>
+and press <b>Install</b>. It always gets the latest version.<br>
+<sub>Or open <a href="https://aftv.news/9900840">aftv.news/9900840</a> on any browser.</sub>
+</td></tr></table>
+
 Every platform ships together, with one version, on the
 [**Releases**](https://github.com/imcanar/swarm/releases/latest) page.
 
 | | Platform | File | How to install |
 |:-:|---|---|---|
-| 📺 | **Fire TV · Android TV** | `Swarm-android.apk` | Sideload it, for example with the Downloader app or `adb install`. |
+| 📺 | **Fire TV · Android TV** | `Swarm-android.apk` | In the Downloader app, type **9900840**. Or `adb install`. |
 | 🤖 | **Android phone** | `Swarm-android.apk` | Open the APK and allow installing from that source. |
 | 📱 | **iPhone · iPad** | `Swarm-<version>-ios.ipa` | Sign and install it with Sideloadly, AltStore or SideStore. |
 | 🪟 | **Windows** | `Swarm-<version>-windows-x64.exe` | Run it. It carries its own player. |
