@@ -378,6 +378,7 @@ object Lists {
     private var guideBusy = false
     private var liveBusy = false
     private var asking = false
+    private var chain = 0 // bumped by every (re)start: an answer from an older one does not schedule again
 
     /**
      * Keeps the guide and the signal of [list] fresh until [unwatch]: every few
@@ -388,6 +389,7 @@ object Lists {
         watched = list
         guideAt = 0
         liveAt = 0
+        chain++
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -395,6 +397,7 @@ object Lists {
     fun unwatch(list: () -> ChannelList?) {
         if (watched !== list) return
         watched = null
+        chain++
         main.removeCallbacks(tick)
     }
 
@@ -402,6 +405,7 @@ object Lists {
     private fun poke() {
         if (watched == null) return
         guideAt = 0
+        chain++
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -422,6 +426,7 @@ object Lists {
                 JSONObject().put("guide", JSONObject().put("url", epg).put("channels", channelsJson(l.channels))).toString() else null
             val ids = l?.channels?.map { it.id }?.take(2000) ?: emptyList() // all the core asks about (statusMaxAsk)
             val liveBody = if (askLive && ids.isNotEmpty()) JSONObject().put("status", JSONArray(ids)).toString() else null
+            val mine = chain
             reads.execute {
                 val g = guideBody?.let { reply(Mobile.lists(dir, it)) }
                 val s = liveBody?.let { reply(Mobile.lists(dir, it)) }
@@ -431,7 +436,9 @@ object Lists {
                     if (askGuide) guideBusy = applyGuide(l, g)
                     if (askLive && liveBody != null) liveBusy = applyLive(ids, s)
                     changed()
-                    main.postDelayed(this, if (guideBusy || liveBusy) 2000 else 5000)
+                    // Restarted while this was out: the new start is already waiting to ask (above);
+                    // scheduling here too would run two ticks from then on.
+                    if (mine == chain) main.postDelayed(this, if (guideBusy || liveBusy) 2000 else 5000)
                 }
             }
         }
