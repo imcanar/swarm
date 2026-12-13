@@ -227,12 +227,13 @@ func playOnce(bin string, mpvOptions map[string]bool, link string, links <-chan 
 	defer os.Remove(ipc) // mpv killed leaves its socket behind
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // mpv must not outlive its viewing
-	m, cmd, err := startMpv(ctx, bin, compatArgs(mpvArgs(ipc, conf, script), mpvOptions), ipc)
+	m, cmd, child, err := startMpv(ctx, bin, compatArgs(mpvArgs(ipc, conf, script), mpvOptions), ipc)
 	if err != nil {
 		log.Print("mpv: ", err)
 		alert(txtCannotStart + "\n\n" + err.Error())
 		return endQuit
 	}
+	defer child() // after the Wait below: mpv has ended
 	release := killOnExit(func() { cmd.Process.Kill() })
 	defer release()
 	var p *player

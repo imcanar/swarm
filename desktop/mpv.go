@@ -91,20 +91,23 @@ func dialMpv(ipcPath string) (*mpv, error) {
 	return m, nil
 }
 
-// startMpv launches mpv and connects to it; the IPC socket appears shortly after start.
-func startMpv(ctx context.Context, bin string, args []string, ipcPath string) (*mpv, *exec.Cmd, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
-	if err := cmd.Start(); err != nil {
-		return nil, nil, err
+// startMpv launches mpv and connects to it; the IPC socket appears shortly
+// after start. mpv dies with the app however the app ends (startChild);
+// release, once cmd has been waited for, lets go of what ensures it.
+func startMpv(ctx context.Context, bin string, args []string, ipcPath string) (m *mpv, cmd *exec.Cmd, release func(), err error) {
+	cmd = exec.CommandContext(ctx, bin, args...)
+	if release, err = startChild(cmd); err != nil {
+		return nil, nil, nil, err
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 		m, err := dialMpv(ipcPath)
 		if err == nil {
-			return m, cmd, nil
+			return m, cmd, release, nil
 		}
 		if time.Now().After(deadline) {
 			cmd.Process.Kill()
-			return nil, nil, fmt.Errorf("mpv IPC: %w", err)
+			release()
+			return nil, nil, nil, fmt.Errorf("mpv IPC: %w", err)
 		}
 	}
 }
