@@ -642,7 +642,8 @@ local function draw()
         if audio_menu then
             local y, size = top + 56 * s, 24 * s
             for n, t in ipairs(tracks) do
-                local text = (t.selected and "● " or "    ") .. track_name(t, n)
+                -- A track's language and title come from the stream: never ASS tags.
+                local text = (t.selected and "● " or "    ") .. esc(track_name(t, n))
                 ass:new_event()
                 ass:append(string.format("{\\an6\\pos(%d,%d)\\fs%d\\b1%s\\1c&H%s&}%s", w - 48 * s, y, size, OUTLINE, INK, text))
                 rows[#rows + 1] = {w - 420 * s, y - 18 * s, w - 40 * s, y + 18 * s, t.id}
