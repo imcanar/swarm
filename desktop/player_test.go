@@ -125,6 +125,7 @@ func newRig(t *testing.T) *rig {
 	r.p.settingsDir, r.p.vpn = r.dir, "auto"
 	r.p.setVpn = func(m string) { r.vpns = append(r.vpns, m) }
 	r.p.stopSession = func(_ string, s session) { s.Stop() } // counted at once
+	r.p.async = func(f func()) { f() }                       // answered at once, applied at the next tick
 	go func() { r.p.run(context.Background()); close(r.done) }()
 	r.p.play(link)
 	return r
@@ -833,6 +834,57 @@ func TestSeveralTVsAskWhich(t *testing.T) {
 	r.key("tv Kitchen") // gone since: nothing
 	if len(tv.sent) != 1 {
 		t.Fatalf("sent %v", tv.sent)
+	}
+}
+
+// slowTV answers a send only once released, as a TV that takes its time.
+type slowTV struct {
+	release chan struct{}
+	mu      sync.Mutex
+	sent    int
+}
+
+func (f *slowTV) TVs() []string { return []string{"Living room"} }
+func (f *slowTV) Send(name, id string) error {
+	f.mu.Lock()
+	f.sent++
+	f.mu.Unlock()
+	<-f.release
+	return nil
+}
+func (f *slowTV) Stop(string) error { return nil }
+
+// A TV taking its time must not stop the player: ticks, keys and the window
+// keep being answered, a second send meanwhile is dropped, and the answer is
+// applied on the player's loop once it comes.
+func TestSlowTVDoesNotBlockThePlayer(t *testing.T) {
+	r := newRig(t)
+	tv := &slowTV{release: make(chan struct{})}
+	r.p.tv = tv
+	r.p.async = func(f func()) { go f() }
+	r.playing()
+	r.key("tv")
+	ticked := make(chan struct{})
+	go func() { r.key("tv"); r.tick(); close(ticked) }()
+	select {
+	case <-ticked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the player waited on the TV")
+	}
+	if r.sess.stopped != 0 {
+		t.Fatal("stopped before the TV took the channel")
+	}
+	close(tv.release)
+	want := fmt.Sprintf(txtOnTV.String(), "Living room")
+	for deadline := time.Now().Add(2 * time.Second); r.ctl.lastText() != want; r.tick() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never applied: %q", r.ctl.lastText())
+		}
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if tv.sent != 1 || r.sess.stopped != 1 {
+		t.Fatalf("sent %d, stopped %d", tv.sent, r.sess.stopped)
 	}
 }
 
