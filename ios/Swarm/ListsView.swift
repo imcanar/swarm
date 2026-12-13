@@ -87,7 +87,7 @@ struct ListsView: View {
             if l.channels.isEmpty {
                 VStack(spacing: 12) {
                     Text(t("list_empty")).font(.outfit(.body)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-                    Button(t("import")) { importing = true }.buttonStyle(AccentButton()).frame(maxWidth: 260)
+                    Button(t("import_act")) { importing = true }.buttonStyle(AccentButton()).frame(maxWidth: 260)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 40)
                 .listRowBackground(Color.bg).listRowSeparator(.hidden)
@@ -201,7 +201,7 @@ struct ListsView: View {
             Image(systemName: "list.bullet.rectangle").font(.system(size: 52)).foregroundStyle(Color.accent)
             Text(t("lists_none_title")).font(.outfit(.title3, .semibold)).foregroundStyle(Color.ink)
             Text(t("lists_none")).font(.outfit(.body)).foregroundStyle(Color.muted).multilineTextAlignment(.center)
-            Button(t("import")) { importing = true }.buttonStyle(AccentButton())
+            Button(t("import_act")) { importing = true }.buttonStyle(AccentButton())
             Button(t("new_list")) { text = ""; ask = .newList }
                 .font(.outfit(.body, .semibold)).foregroundStyle(Color.accent).frame(minHeight: 44)
         }
@@ -234,7 +234,7 @@ struct ListsView: View {
 
     private var menu: some View {
         Menu {
-            Button { importing = true } label: { Label(t("import"), systemImage: "square.and.arrow.down") }
+            Button { importing = true } label: { Label(t("import_act"), systemImage: "square.and.arrow.down") }
             Button { text = ""; ask = .newList } label: { Label(t("new_list"), systemImage: "plus") }
             if let l = app.current {
                 Divider()

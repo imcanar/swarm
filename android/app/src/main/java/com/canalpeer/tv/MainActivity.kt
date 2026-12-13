@@ -1,7 +1,6 @@
 package com.canalpeer.tv
 
 import android.app.Activity
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -24,11 +23,17 @@ import android.widget.TextView
 import android.widget.Toast
 import mobile.Mobile
 
-/** Launcher screen, as the iPhone's: type or paste an id when there is no link to click. */
+/**
+ * Launcher screen, as the iPhone's: the Channels tab (the viewer's lists) and the
+ * Watch tab (type or paste an id when there is no link to click).
+ */
 class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var error: TextView
     private lateinit var settings: SettingsPanel
+    private lateinit var channels: ChannelsPage
+    private var onLists = false
+    private var started = false
     private val onEngine = { settings.refresh() } // the setting went back to Off behind the panel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +52,8 @@ class MainActivity : Activity() {
             { settingRows(onVpn = { Mobile.setVpn(it, historyDir()) }, onDecoding = {}) },
             { if (Mobile.vpnInUse()) getString(R.string.vpn_in_use) else null })
         gear.setOnClickListener { settings.open(returnTo = gear) }
+        channels = ChannelsPage(this, findViewById(R.id.lists_page), ::play) { from -> settings.open(returnTo = from) }
+        setUpTabs()
         findViewById<Button>(R.id.watch).setOnClickListener { watch() }
         findViewById<Button>(R.id.paste).setOnClickListener { paste() }
         input.setOnEditorActionListener { _, action, _ ->
@@ -60,9 +67,12 @@ class MainActivity : Activity() {
         // The form is at most 420dp wide, as on the iPhone; full width below that.
         val form = findViewById<View>(R.id.form)
         val max = (420 * resources.displayMetrics.density).toInt()
-        form.post { if (form.width > max) form.layoutParams = form.layoutParams.apply { width = max } }
+        // On every layout: the Watch tab may be hidden (no width yet) when the activity starts.
+        form.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            if (v.width > max) v.post { v.layoutParams = v.layoutParams.apply { width = max } }
+        }
         // On a TV the remote starts in the field; on a phone that would pop the keyboard up.
-        if (!touchDevice(packageManager)) input.requestFocus()
+        if (!touchDevice(packageManager) && !onLists) input.requestFocus()
         Updater.check(this) { release ->
             val banner = findViewById<TextView>(R.id.banner)
             val offerText = getString(R.string.update_banner, release.name)
@@ -94,6 +104,70 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         (settings.isOpen && event.action == KeyEvent.ACTION_DOWN && settings.onKey(event.keyCode)) ||
             super.dispatchKeyEvent(event)
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (onLists && channels.onBack()) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        channels.onResult(requestCode, resultCode == RESULT_OK, data)
+    }
+
+    // The tabs: a bar at the bottom on a phone, a rail on the left on a TV, where
+    // the screen is wide and the remote reaches the side first.
+    private fun setUpTabs() {
+        val tabs = findViewById<LinearLayout>(R.id.tabs)
+        if (!touchDevice(packageManager)) {
+            val shell = findViewById<LinearLayout>(R.id.shell)
+            val pages = findViewById<View>(R.id.pages)
+            shell.orientation = LinearLayout.HORIZONTAL
+            shell.removeView(tabs)
+            shell.addView(tabs, 0)
+            tabs.orientation = LinearLayout.VERTICAL
+            tabs.gravity = android.view.Gravity.CENTER_VERTICAL
+            val dp = resources.displayMetrics.density
+            tabs.layoutParams = LinearLayout.LayoutParams((104 * dp).toInt(), LinearLayout.LayoutParams.MATCH_PARENT)
+            pages.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            for (id in listOf(R.id.tab_lists, R.id.tab_watch)) {
+                tabs.findViewById<View>(id).layoutParams =
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (88 * dp).toInt()).apply { topMargin = (8 * dp).toInt() }
+            }
+        }
+        fun tab(id: Int, icon: Int, label: Int, lists: Boolean) = findViewById<View>(id).apply {
+            findViewById<ImageView>(R.id.tab_icon).setImageResource(icon)
+            findViewById<TextView>(R.id.tab_label).setText(label)
+            contentDescription = getString(label)
+            setOnClickListener { showTab(lists) }
+        }
+        tab(R.id.tab_lists, R.drawable.ic_tab_lists, R.string.lists_tab, true)
+        tab(R.id.tab_watch, R.drawable.ic_tab_watch, R.string.watch_tab, false)
+        // Where the viewer was; the first time, Channels if there are lists to show.
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        showTab(prefs.getString("tab", null)?.let { it == "lists" } ?: Lists.lists.isNotEmpty(), focus = false)
+    }
+
+    private fun showTab(lists: Boolean, focus: Boolean = true) {
+        onLists = lists
+        getSharedPreferences("settings", MODE_PRIVATE).edit().putString("tab", if (lists) "lists" else "watch").apply()
+        findViewById<View>(R.id.lists_page).visibility = if (lists) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.watch_page).visibility = if (lists) View.GONE else View.VISIBLE
+        for ((id, on) in listOf(R.id.tab_lists to lists, R.id.tab_watch to !lists)) {
+            val t = findViewById<View>(id)
+            val color = getColor(if (on) R.color.accent else R.color.muted)
+            t.findViewById<ImageView>(R.id.tab_icon).setColorFilter(color)
+            t.findViewById<TextView>(R.id.tab_label).setTextColor(color)
+            t.isSelected = on
+        }
+        if (started) channels.show(lists)
+        if (!focus || touchDevice(packageManager)) return
+        // On a TV the remote moves into the page it opened.
+        findViewById<View>(R.id.pages).post { if (lists) channels.focusFirst() else input.requestFocus() }
+    }
 
     // A TV remote cannot paste into the field. The link goes in and the focus moves
     // to Watch, so the next OK plays it.
@@ -130,6 +204,8 @@ class MainActivity : Activity() {
         // Back after a reboot or after the system ended it: the service does not restart itself.
         if (engineOn) EngineService.start(this)
         EngineService.observe(onEngine)
+        started = true
+        channels.show(onLists)
     }
 
     // Typing a link with a remote is a chore and many TVs open none from a
@@ -151,6 +227,8 @@ class MainActivity : Activity() {
         super.onStop()
         TvReceiver.stop()
         EngineService.unobserve(onEngine)
+        started = false
+        channels.show(false)
     }
 
     override fun onResume() {
@@ -179,7 +257,7 @@ class MainActivity : Activity() {
             row.findViewById<View>(R.id.recent_play).apply {
                 setTag(R.id.recent_play, e.id)
                 setOnClickListener { play(e.id) }
-                setOnLongClickListener { copyLink(e.id); true }
+                setOnLongClickListener { recentOptions(e); true }
             }
             row.findViewById<View>(R.id.recent_remove).setOnClickListener {
                 Mobile.forget(historyDir(), e.id)
@@ -196,11 +274,14 @@ class MainActivity : Activity() {
         }
     }
 
-    // The whole link, to paste elsewhere (another device, a chat).
-    private fun copyLink(id: String) {
-        getSystemService(ClipboardManager::class.java)
-            .setPrimaryClip(ClipData.newPlainText("Swarm", "acestream://$id"))
-        Toast.makeText(this, R.string.recent_copied, Toast.LENGTH_SHORT).show()
+    // A channel played here: into one of the lists, or its link to paste elsewhere.
+    private fun recentOptions(e: RecentEntry) {
+        val targets = Lists.lists.withIndex().filter { !it.value.fav }
+        val labels = targets.map { getString(R.string.save_to, it.value.name) } + getString(R.string.copy_link)
+        dialog().setTitle(e.name.ifEmpty { getString(R.string.recent_unnamed, shortId(e.id)) })
+            .setItems(labels.toTypedArray()) { _, i ->
+                if (i == targets.size) copyLink(e.id) else Lists.add(ListChannel(e.id, e.name), targets[i].index)
+            }.show()
     }
 
     private fun agoText(a: Ago): String = when (a) {

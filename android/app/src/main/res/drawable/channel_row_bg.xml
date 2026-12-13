@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A channel: nothing at rest, the accent ring where the remote is, a shade while pressed;
+     "activated" marks the one being moved while reordering on a TV. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <shape><corners android:radius="10dp" /><solid android:color="@color/line" /><stroke android:width="3dp" android:color="@color/ink" /></shape>
+    </item>
+    <item android:state_focused="true">
+        <shape><corners android:radius="10dp" /><solid android:color="@color/panel" /><stroke android:width="3dp" android:color="@color/accent" /></shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape><corners android:radius="10dp" /><solid android:color="@color/panel" /></shape>
+    </item>
+    <item><color android:color="@android:color/transparent" /></item>
+</selector>
