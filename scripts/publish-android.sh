@@ -1,31 +1,24 @@
 #!/usr/bin/env bash
 # Builds a signed Android release from the current tree as dist/Swarm-<VERSION>-android.apk
-# and uploads it to the R2 bucket "canalpeer", served at https://dl.canalpeer.com/.
-# Installed copies learn about it once canalpeer-web's web/public/app/latest.json
-# points at it.
+# and adds it to this version's GitHub release, with the latest.json installed
+# copies ask for (scripts/publish-github.sh). Swarm publishes nowhere else.
 #
-# Bump VERSION (shared by every app) first (major.minor.patch): the name is the version, and downloads
-# are cached as immutable, so a name is never reused.
+# VERSION is shared by every app (major.minor.patch) and a release file is never
+# replaced: an APK already in the release stops here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a
-# The maintainer's own: the folder with release.env (the APK signing key's
-# passwords), the env file with the bucket credentials, and its S3 endpoint.
-: "${CANALPEER_SECRETS:?} ${CANALPEER_R2_ENV:?} ${CANALPEER_R2_ENDPOINT:?}"
+# The maintainer's own folder, outside the repo, with release.env: the APK signing
+# key's path and password (CANALPEER_KEYSTORE, CANALPEER_KEYSTORE_PASSWORD).
+# Losing that key means installed copies can no longer be updated.
+: "${CANALPEER_SECRETS:?the folder with release.env}"
 source "$CANALPEER_SECRETS/release.env"
-source "$CANALPEER_R2_ENV"
 set +a
+: "${CANALPEER_KEYSTORE:?release.env must set it} ${CANALPEER_KEYSTORE_PASSWORD:?release.env must set it}"
 version=$(cat VERSION)
 # The same pattern as the desktop zips: Swarm-<version>-<platform>.<ext>.
 apk="Swarm-$version-android.apk"
 make android-release
 mkdir -p dist
 cp android/app/build/outputs/apk/release/app-release.apk "dist/$apk"
-AWS_ACCESS_KEY_ID=$ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY=$SECRET_ACCESS_KEY \
-  aws s3 cp "dist/$apk" "s3://canalpeer/$apk" \
-  --endpoint-url "$CANALPEER_R2_ENDPOINT" --region auto \
-  --content-type application/vnd.android.package-archive \
-  --content-disposition "attachment; filename=$apk" \
-  --cache-control "public, max-age=31536000, immutable" --only-show-errors
-echo "https://dl.canalpeer.com/$apk"
 scripts/publish-github.sh android "$version" "dist/$apk"

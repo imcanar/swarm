@@ -130,10 +130,11 @@ builds, uploads and announces each platform in turn. The site's announcement
 and its deployment come after it and are not in this repository.
 
 The scripts take what is the publisher's own from the environment:
-`CANALPEER_SECRETS` (the folder with `release.env` and `update-key.env`),
-`CANALPEER_R2_ENV` and `CANALPEER_R2_ENDPOINT` (the download bucket's
-credentials and S3 endpoint) and `CANALPEER_PRIVATE` (words no build may
-contain).
+`CANALPEER_SECRETS` (the folder with `release.env`, the APK signing key's path
+and password, and `update-key.env`) and `CANALPEER_PRIVATE` (words no build may
+contain). Releases go to this repository's GitHub releases only;
+`package-desktop.sh` can also copy the desktop files to an R2 bucket when
+`CANALPEER_R2_ENV` and `CANALPEER_R2_ENDPOINT` are set, which Swarm leaves unset.
 
 The signing key lives outside the repo; losing it means installed copies can no
 longer be updated.
@@ -146,9 +147,8 @@ the `"sig"` block, which the site's `desktop.json` must carry as well. A build
 with an empty `updateKey` never updates itself: it only tells the viewer a new
 version exists. Losing that key means the same as losing the APK's.
 
-Swarm has no key of its own yet, so `updateKey` is empty: CanalPeer's would
-reject Swarm's releases. Make one before the first desktop release that
-should update itself.
+Swarm's own key made the `updateKey` that 1.0.0 shipped with; it lives in the
+maintainer's secrets folder, never in the repo.
 
 ### Privacy
 
