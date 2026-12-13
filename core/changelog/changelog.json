@@ -1,5 +1,29 @@
 [
   {
+    "version": "1.0.1",
+    "date": "2026-12-13",
+    "en": [
+      "Steadier channels: a peer can no longer freeze a channel by lying about where the broadcast is, the same peer is no longer connected twice, and the picture recovers cleanly after a gap.",
+      "Safer lists: a channel list can no longer use a logo or guide link to reach the device itself, and one very long line no longer cuts an import short. Lists kept on your home network still work.",
+      "Your lists and settings are saved in a way that survives a power cut, like a Fire TV switched off at the plug.",
+      "Android and Fire TV: reordering channels with the search open no longer moves the wrong ones; importing a big file no longer freezes the screen, and turning the phone during an import no longer loses it.",
+      "Android and Fire TV: an update that finished downloading while you were in another app opens its installer when you come back, without downloading again.",
+      "Windows, Mac and Linux: an update can no longer leave Swarm unable to start if the computer turns off halfway, and each update is signed for its exact version.",
+      "Windows, Mac and Linux: sending a channel to the TV no longer freezes the player, and on Windows and Linux the player window closes with Swarm even if Swarm stops unexpectedly.",
+      "Windows, Mac and Linux: on Linux, Swarm works with the older mpv some distributions ship, and tells you when yours is too old."
+    ],
+    "es": [
+      "Canales más estables: un espectador ya no puede congelar un canal mintiendo sobre por dónde va la emisión, ya no se conecta dos veces al mismo, y la imagen se recupera bien tras un corte.",
+      "Listas más seguras: una lista de canales ya no puede usar el enlace de un logo o de la guía para llegar al propio aparato, y una línea muy larga ya no corta la importación. Las listas guardadas en tu red de casa siguen funcionando.",
+      "Tus listas y ajustes se guardan de forma que aguantan un apagón, como una Fire TV que se apaga desde el enchufe.",
+      "Android y Fire TV: reordenar canales con la búsqueda abierta ya no mueve los que no son; importar un archivo grande ya no congela la pantalla, y girar el móvil durante una importación ya no la pierde.",
+      "Android y Fire TV: una actualización que termina de descargarse mientras estás en otra app abre su instalador al volver, sin descargarla otra vez.",
+      "Windows, Mac y Linux: una actualización ya no puede dejar Swarm sin arrancar si el ordenador se apaga a mitad, y cada actualización va firmada para su versión exacta.",
+      "Windows, Mac y Linux: enviar un canal a la tele ya no congela el reproductor, y en Windows y Linux la ventana del reproductor se cierra con Swarm aunque Swarm se cierre de golpe.",
+      "Windows, Mac y Linux: en Linux, Swarm funciona con el mpv más antiguo que traen algunas distribuciones, y avisa si el tuyo es demasiado viejo."
+    ]
+  },
+  {
     "version": "1.0.0",
     "date": "2026-12-13",
     "en": [
