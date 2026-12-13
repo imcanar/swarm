@@ -106,6 +106,7 @@ func startMpv(ctx context.Context, bin string, args []string, ipcPath string) (m
 		}
 		if time.Now().After(deadline) {
 			cmd.Process.Kill()
+			cmd.Wait() // reaped, not left a zombie for the app's life
 			release()
 			return nil, nil, nil, fmt.Errorf("mpv IPC: %w", err)
 		}
