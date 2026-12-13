@@ -144,11 +144,18 @@ contain). Releases go to this repository's GitHub releases only;
 The signing key lives outside the repo; losing it means installed copies can no
 longer be updated.
 
-Desktop updates are signed too: the app only installs an archive whose SHA-256
-is signed (ed25519) by the key whose public half is `updateKey` in
-`desktop/update.go`. `cd core && go run ./cmd/sign gen <env-file>` makes the
-pair once; `publish-github.sh` signs with `$CANALPEER_UPDATE_KEY` and prints
-the `"sig"` block, which the site's `desktop.json` must carry as well. A build
+Desktop updates are signed too, by the key whose public half is `updateKey` in
+`desktop/update.go` (ed25519). `cd core && go run ./cmd/sign gen <env-file>`
+makes the pair once; `publish-github.sh` signs with `$CANALPEER_UPDATE_KEY` and
+writes two blocks into `desktop.json`:
+
+- `"sig2"`, what every app after 1.0.0 demands: a signature over the archive's
+  SHA-256, its version and its platform (`go run ./cmd/sign <archive> <version>
+  <platform>`), so an old genuine archive cannot be passed off as a new version.
+- `"sig"`, over the SHA-256 alone, for installs still on 1.0.0. Keep it while
+  any may be around.
+
+A release without `sig2` is never downloaded by the newer apps. A build
 with an empty `updateKey` never updates itself: it only tells the viewer a new
 version exists. Losing that key means the same as losing the APK's.
 
