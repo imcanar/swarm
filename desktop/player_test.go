@@ -21,6 +21,8 @@ type fakeCtl struct {
 	texts []string
 	props map[string]any
 	ev    chan mpvEvent
+	// getErr is what get answers for properties this mpv has not.
+	getErr map[string]error
 }
 
 func newFakeCtl() *fakeCtl {
@@ -36,6 +38,9 @@ func (f *fakeCtl) command(args ...any) error {
 func (f *fakeCtl) get(p string) (any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := f.getErr[p]; err != nil {
+		return nil, err
+	}
 	return f.props[p], nil
 }
 func (f *fakeCtl) observe(string) error    { return nil }
@@ -125,6 +130,7 @@ func newRig(t *testing.T) *rig {
 	r.p.settingsDir, r.p.vpn = r.dir, "auto"
 	r.p.setVpn = func(m string) { r.vpns = append(r.vpns, m) }
 	r.p.stopSession = func(_ string, s session) { s.Stop() } // counted at once
+	r.p.async = func(f func()) { f() }                       // answered at once, applied at the next tick
 	go func() { r.p.run(context.Background()); close(r.done) }()
 	r.p.play(link)
 	return r
@@ -413,6 +419,35 @@ func TestMovieErrorResumesWhereItWas(t *testing.T) {
 	r.ctl.mu.Unlock()
 	if last[0] != "loadfile" || len(last) != 5 || last[4] != "start=600.000" || len(r.sess.jumps) != 0 {
 		t.Fatalf("reload %v, jumps %v", last, r.sess.jumps)
+	}
+}
+
+// An mpv before 0.38 (a distribution's) takes loadfile's options third.
+func TestMovieResumesOnAnOldMpv(t *testing.T) {
+	r := newRig(t)
+	r.setProp("mpv-version", "mpv 0.37.0")
+	r.sess.movie()
+	r.playing()
+	r.setProp("time-pos", 600.0)
+	r.event(mpvEvent{Name: "end-file", Reason: "error"})
+	if !r.ctl.has("loadfile", r.sess.URL(), "replace", "start=600.000") {
+		t.Fatalf("cmds %v", r.ctl.cmds)
+	}
+}
+
+// Without mpv's clipboard (before 0.40) the desktop's is read instead, off
+// the player's loop.
+func TestPasteWithoutMpvClipboard(t *testing.T) {
+	r := newRig(t)
+	r.tick() // the rig's own link first
+	r.ctl.mu.Lock()
+	r.ctl.getErr = map[string]error{"clipboard/text": errors.New("property not found")}
+	r.ctl.mu.Unlock()
+	r.p.clipboard = func() string { return "acestream://0000000000000000000000000000000000000002" }
+	r.key("paste")
+	r.tick()
+	if r.p.id != "0000000000000000000000000000000000000002" {
+		t.Fatalf("id %q", r.p.id)
 	}
 }
 
@@ -833,6 +868,57 @@ func TestSeveralTVsAskWhich(t *testing.T) {
 	r.key("tv Kitchen") // gone since: nothing
 	if len(tv.sent) != 1 {
 		t.Fatalf("sent %v", tv.sent)
+	}
+}
+
+// slowTV answers a send only once released, as a TV that takes its time.
+type slowTV struct {
+	release chan struct{}
+	mu      sync.Mutex
+	sent    int
+}
+
+func (f *slowTV) TVs() []string { return []string{"Living room"} }
+func (f *slowTV) Send(name, id string) error {
+	f.mu.Lock()
+	f.sent++
+	f.mu.Unlock()
+	<-f.release
+	return nil
+}
+func (f *slowTV) Stop(string) error { return nil }
+
+// A TV taking its time must not stop the player: ticks, keys and the window
+// keep being answered, a second send meanwhile is dropped, and the answer is
+// applied on the player's loop once it comes.
+func TestSlowTVDoesNotBlockThePlayer(t *testing.T) {
+	r := newRig(t)
+	tv := &slowTV{release: make(chan struct{})}
+	r.p.tv = tv
+	r.p.async = func(f func()) { go f() }
+	r.playing()
+	r.key("tv")
+	ticked := make(chan struct{})
+	go func() { r.key("tv"); r.tick(); close(ticked) }()
+	select {
+	case <-ticked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the player waited on the TV")
+	}
+	if r.sess.stopped != 0 {
+		t.Fatal("stopped before the TV took the channel")
+	}
+	close(tv.release)
+	want := fmt.Sprintf(txtOnTV.String(), "Living room")
+	for deadline := time.Now().Add(2 * time.Second); r.ctl.lastText() != want; r.tick() {
+		if time.Now().After(deadline) {
+			t.Fatalf("never applied: %q", r.ctl.lastText())
+		}
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+	if tv.sent != 1 || r.sess.stopped != 1 {
+		t.Fatalf("sent %d, stopped %d", tv.sent, r.sess.stopped)
 	}
 }
 

@@ -1107,12 +1107,16 @@ function isBackup(text) {
 }
 // A file dropped on the window is imported into the open list, as Open a
 // file would; the web view would otherwise leave the launcher to show it.
+// Anything else (a link) is only taken by a text field: elsewhere it too
+// would navigate away from the launcher.
+const editable = t => !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA");
 document.addEventListener("dragover", e => {
   if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+  else if (!editable(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "none"; }
 });
 document.addEventListener("drop", e => {
   const file = e.dataTransfer?.files?.[0];
-  if (!file) return;
+  if (!file) { if (!editable(e.target)) e.preventDefault(); return; }
   e.preventDefault();
   if (!notesEl.hidden) return;
   if (!lists.length) { lists.push({name: T.myChannels, channels: []}); cur = 0; render(); persist(); }

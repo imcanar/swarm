@@ -41,6 +41,7 @@ var gtk struct {
 	webViewBackground func(v uintptr, rgba *[4]float64)
 	resultValue       func(result uintptr) uintptr
 	jsValueString     func(value uintptr) string
+	policyIgnore      func(decision uintptr)
 }
 
 // The page calls these like the WebView2 bindings on Windows.
@@ -106,6 +107,7 @@ func loadGtk() (ok bool) {
 		{&gtk.webViewBackground, wk, "webkit_web_view_set_background_color"},
 		{&gtk.resultValue, wk, "webkit_javascript_result_get_js_value"},
 		{&gtk.jsValueString, jsc, "jsc_value_to_string"},
+		{&gtk.policyIgnore, wk, "webkit_policy_decision_ignore"},
 	} {
 		purego.RegisterLibFunc(f.fn, f.lib, f.sym)
 	}
@@ -141,7 +143,26 @@ var linuxLauncher struct {
 	window, view uintptr
 	h            launcherHandlers
 	closed       chan struct{}
+	loaded       bool // the launcher page went in: nothing else ever may
 }
+
+// policyCallback answers "decide-policy": the web view shows the launcher
+// page and nothing else. A file or link dropped on it, a link or a form in it,
+// would navigate it to a page the bridge then serves. The first navigation is
+// the page itself (load_html); every later one, and every new window, is
+// ignored. Responses (type 2) keep WebKit's default.
+var policyCallback = purego.NewCallback(func(view, decision, kind, data uintptr) uintptr {
+	const navigationAction, newWindowAction = 0, 1
+	if kind != navigationAction && kind != newWindowAction {
+		return 0
+	}
+	if kind == navigationAction && !linuxLauncher.loaded {
+		linuxLauncher.loaded = true
+		return 0 // WebKit's default: load it
+	}
+	gtk.policyIgnore(decision)
+	return 1
+})
 
 var destroyCallback = purego.NewCallback(func(widget, data uintptr) uintptr {
 	if linuxLauncher.closed != nil {
@@ -200,6 +221,8 @@ func webViewOpener(string) windowOpener {
 			gtk.signalConnect(m, "script-message-received::cp", messageCallback, 0, 0, 0)
 			gtk.managerRegister(m, "cp")
 			v := gtk.webViewNew(m)
+			linuxLauncher.loaded = false
+			gtk.signalConnect(v, "decide-policy", policyCallback, 0, 0, 0)
 			bg := [4]float64{0x0f / 255.0, 0x11 / 255.0, 0x15 / 255.0, 1} // no white flash before the page
 			gtk.webViewBackground(v, &bg)
 			w := gtk.windowNew(0)

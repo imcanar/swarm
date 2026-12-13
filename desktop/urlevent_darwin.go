@@ -7,13 +7,26 @@ void runURLLoop(void);
 */
 import "C"
 
-import "runtime"
+import (
+	"log"
+	"runtime"
+)
 
 // macOS hands acestream:// links to an app as Apple Events, not arguments.
 var urls = make(chan string, 8)
 
+// goURLEvent runs on Cocoa's main thread, which must never wait: with the
+// app closing (swapping an update in) nobody reads urls, and a blocked main
+// thread would hang the app. A link that finds no room is dropped.
+//
 //export goURLEvent
-func goURLEvent(u *C.char) { urls <- C.GoString(u) }
+func goURLEvent(u *C.char) {
+	select {
+	case urls <- C.GoString(u):
+	default:
+		log.Print("a link arrived while the app could not take it; it is dropped")
+	}
+}
 
 //export goTerminate
 func goTerminate() { endApp() }

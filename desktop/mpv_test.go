@@ -176,7 +176,7 @@ func TestRealMpv(t *testing.T) {
 	conf := filepath.Join(dir, "input.conf")
 	os.WriteFile(conf, inputConf, 0o644)
 	sock := filepath.Join(dir, "s")
-	m, cmd, err := startMpv(t.Context(), bin, mpvArgs(sock, conf, ""), sock)
+	m, cmd, release, err := startMpv(t.Context(), bin, mpvArgs(sock, conf, ""), sock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,4 +208,5 @@ func TestRealMpv(t *testing.T) {
 		t.Fatal("events did not close after quit")
 	}
 	cmd.Wait()
+	release()
 }

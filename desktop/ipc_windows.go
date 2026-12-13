@@ -1,13 +1,6 @@
 package main
 
-import (
-	"net"
-	"time"
+import "net"
 
-	"github.com/Microsoft/go-winio"
-)
-
-func dialIPC(path string) (net.Conn, error) {
-	timeout := time.Second
-	return winio.DialPipe(path, &timeout)
-}
+// dialIPC connects to mpv's pipe, served by mpv as this user (dialOwnPipe).
+func dialIPC(path string) (net.Conn, error) { return dialOwnPipe(path) }

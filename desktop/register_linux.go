@@ -17,10 +17,19 @@ const desktopID = "swarm.desktop"
 // desktopEntry is the menu entry that also opens acestream:// links; Exec
 // follows the binary wherever the viewer extracted it.
 func desktopEntry(exe string) string {
-	quoted := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(exe) + `"`
 	return "[Desktop Entry]\nType=Application\nName=Swarm\nComment=Watch AceStream channels\n" +
-		"Exec=" + quoted + " %u\nIcon=swarm\nTerminal=false\nStartupWMClass=swarm\n" +
+		"Exec=" + execArg(exe) + " %u\nIcon=swarm\nTerminal=false\nStartupWMClass=swarm\n" +
 		"Categories=AudioVideo;Video;Player;\nMimeType=x-scheme-handler/acestream;\n"
+}
+
+// execArg writes one argument of Exec= as the Desktop Entry spec reads it
+// back, in three layers: quoted, with \ " ` $ escaped inside the quotes; then
+// as a string value, whose own escapes (\\ \n \t \r) are undone first, so
+// every backslash is doubled again; and % doubled, or it is a field code.
+// A folder named "50%" or "a\b" otherwise ran another path, or none.
+func execArg(s string) string {
+	quoted := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`).Replace(s) + `"`
+	return strings.NewReplacer(`\`, `\\`, "\n", `\n`, "\t", `\t`, "\r", `\r`, `%`, `%%`).Replace(quoted)
 }
 
 // ensureRegistered puts Swarm in the applications menu and makes it open

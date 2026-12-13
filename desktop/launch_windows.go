@@ -62,16 +62,12 @@ func webViewOpener(dataDir string) windowOpener {
 			if w == nil {
 				return
 			}
-			w.Bind("cpWatch", h.watch)
-			w.Bind("cpDownload", h.download)
-			w.Bind("cpLicenses", h.licenses)
-			w.Bind("cpSource", h.source)
-			w.Bind("cpForget", h.forget)
-			w.Bind("cpSetVpn", h.setVpn)
-			w.Bind("cpSetEngine", h.setEngine)
-			w.Bind("cpLists", h.lists)
-			w.Bind("cpSetting", h.setting)
-			w.SetHtml(html)
+			// A binding is there in every page the web view shows, and a file
+			// or link dropped on the window navigates it: only the launcher
+			// page knows the token its calls must carry (launch.go: call).
+			token := newBridgeToken()
+			w.Bind("_cpCall", func(t, fn, arg string) (string, error) { return h.call(token, t, fn, arg) })
+			w.SetHtml(tokenBridge(html, "_cpCall", token))
 			w.Run()
 		}()
 		w := <-ready

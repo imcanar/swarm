@@ -167,16 +167,18 @@ func exeName(goos string) string {
 
 // applyExeUpdate copies the staged files over the install of the running exe,
 // whatever it is called (the Windows download keeps its versioned name): the
-// staged executable lands on exe itself. The exe that is still running can be
-// renamed but not overwritten, so it moves aside first, as exe.old; undo puts
-// it back (the other files copied stay: they belong to either version).
+// staged executable lands on exe itself. It is first copied whole beside it,
+// as exe.new, and flushed to disk: the app killed (or the power cut) mid-copy
+// leaves the installed exe as it was, and only a stray exe.new behind
+// (cleanupAfterUpdate). The exe that is still running can be renamed but not
+// overwritten, so it moves aside as exe.old, and exe.new takes its name: two
+// renames in one folder. undo puts the old one back (the other files copied
+// stay: they belong to either version).
 func applyExeUpdate(staged, exe, goos string) (undo func() error, err error) {
 	install := filepath.Dir(exe)
-	os.Remove(exe + ".old")
-	if err := os.Rename(exe, exe+".old"); err != nil {
-		return nil, err
-	}
-	undo = func() error { return os.Rename(exe+".old", exe) }
+	next, old := exe+".new", exe+".old"
+	os.Remove(next)
+	found := false
 	err = filepath.Walk(staged, func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -187,15 +189,60 @@ func applyExeUpdate(staged, exe, goos string) (undo func() error, err error) {
 			return os.MkdirAll(dst, 0o755)
 		}
 		if rel == exeName(goos) {
-			dst = exe
+			found = true
+			return copySynced(p, next, info.Mode())
 		}
 		return copyFile(p, dst, info.Mode())
 	})
+	if err == nil && !found {
+		err = errors.New("update is missing the app")
+	}
 	if err != nil {
-		undo() // keep a working install
+		os.Remove(next)
 		return nil, err
 	}
-	return undo, nil
+	os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		os.Remove(next)
+		return nil, err
+	}
+	if err := os.Rename(next, exe); err != nil {
+		os.Rename(old, exe) // keep a working install
+		os.Remove(next)
+		return nil, err
+	}
+	syncDir(install)
+	return func() error { return os.Rename(old, exe) }, nil
+}
+
+// copySynced copies src to dst and waits until it is on disk.
+func copySynced(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode.Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// syncDir makes the renames in dir last through a power cut, where the
+// system allows it (not Windows, which needs no such call): best effort.
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
 }
 
 // Beside the installed bundle while it is swapped: the new one on its way in,
@@ -205,10 +252,12 @@ const macNext, macOld = ".Swarm-update.app", ".Swarm-old.app"
 
 // cleanupAfterUpdate removes what an earlier update left beside the install:
 // the old exe (Windows, Linux; a running exe cannot be deleted, so it waits
-// for the next start) or the old and half-moved bundles (macOS).
+// for the next start) and a new one cut short, or the old and half-moved
+// bundles (macOS).
 func cleanupAfterUpdate(target, goos string) {
 	if goos != "darwin" {
 		os.Remove(target + ".old")
+		os.Remove(target + ".new")
 		return
 	}
 	dir := filepath.Dir(target)
@@ -324,8 +373,9 @@ func saveLimited(r io.Reader, path string, limit int64) error {
 	return err
 }
 
-// staged is an update ready to swap in when the app closes.
-type staged struct{ version, root string }
+// staged is an update ready to swap in when the app closes: root inside the
+// staging folder dir (prepareUpdate's), which applyUpdate removes.
+type staged struct{ version, root, dir string }
 
 // selfUpdateTarget is what an update replaces (the bundle on macOS, the
 // running executable elsewhere), or ok=false when the app runs from somewhere
@@ -356,10 +406,12 @@ func selfUpdateTarget(goos string) (string, bool) {
 	return target, true
 }
 
-// prepareUpdate downloads a release from the first source that serves it
-// with a good signature and stages it under dir. Whatever fails, nothing is
-// left in dir; once staged, only the staged files are.
-func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *staged, err error) {
+// prepareUpdate downloads a release of version for platform (updatePlatform)
+// from the first source that serves it with a good signature and stages it
+// under dir. Whatever fails, nothing is left in dir; once staged, only the
+// staged files are. The error is errUnverified when every source served a
+// file the signature is not of.
+func prepareUpdate(version, platform string, urls []string, sig, dir, goos string) (s *staged, err error) {
 	os.RemoveAll(dir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
@@ -371,14 +423,23 @@ func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *sta
 	}()
 	zipPath := filepath.Join(dir, "release") // a zip, or a tar.gz on Linux
 	err = errors.New("update: no download")
+	unverified := 0
 	for _, u := range urls {
 		if err = download(u, zipPath); err == nil {
-			if err = verifyRelease(zipPath, sig); err == nil {
+			if err = verifyRelease(zipPath, sig, version, platform); err == nil {
 				break
+			}
+			if errors.Is(err, errUnverified) {
+				unverified++
 			}
 		}
 	}
 	if err != nil {
+		// errUnverified only when every source served a wrong file: one that
+		// could not be reached may serve the right one next time.
+		if errors.Is(err, errUnverified) && unverified < len(urls) {
+			err = errors.New(err.Error())
+		}
 		return nil, err
 	}
 	root, err := stageUpdate(zipPath, filepath.Join(dir, "staged"), goos)
@@ -386,15 +447,19 @@ func prepareUpdate(version string, urls []string, sig, dir, goos string) (s *sta
 		return nil, err
 	}
 	os.Remove(zipPath)
-	return &staged{version, root}, nil
+	return &staged{version, root, dir}, nil
 }
 
 // applyUpdate swaps the staged release in; called once the window has closed.
 // The new version is then started once (selfTestArg): if it does not run, or
 // says it is another version, the old one is put back. Either failure is
 // remembered (update-failed), so the version is offered as a download next
-// time instead of being installed and undone at every close.
+// time instead of being installed and undone at every close. The staging
+// folder goes either way: nothing in it is of use any more.
 func applyUpdate(s *staged, target, dataDir, goos string) error {
+	if s.dir != "" {
+		defer os.RemoveAll(s.dir)
+	}
 	var undo, done func() error
 	var err error
 	if goos != "darwin" {
@@ -413,10 +478,10 @@ func applyUpdate(s *staged, target, dataDir, goos string) error {
 		}
 	}
 	if err != nil {
-		os.WriteFile(filepath.Join(dataDir, "update-failed"), []byte(s.version), 0o644)
+		markFailed(dataDir, s.version)
 		return err
 	}
-	return os.WriteFile(filepath.Join(dataDir, "updated-to"), []byte(s.version), 0o644)
+	return os.WriteFile(filepath.Join(dataDir, "updated-to"), []byte(s.version), 0o600)
 }
 
 // updatedExe is the executable inside what an update replaced.
@@ -465,10 +530,16 @@ func checkSelfTest(out []byte, version string) error {
 	return nil
 }
 
-// applyFailed reports whether swapping this version in failed before (an
-// install folder the user cannot write, say). It is then offered as a download
-// instead of failing the same way at every close without a word.
+// applyFailed reports whether this version failed before: swapping it in (an
+// install folder the user cannot write, say) or its signature. It is then
+// offered as a download instead of failing the same way at every start or
+// close without a word. Only the version named: a later one gets its own try.
 func applyFailed(dataDir, version string) bool {
 	b, err := os.ReadFile(filepath.Join(dataDir, "update-failed"))
 	return err == nil && string(b) == version
+}
+
+// markFailed remembers that version failed (applyFailed).
+func markFailed(dataDir, version string) {
+	os.WriteFile(filepath.Join(dataDir, "update-failed"), []byte(version), 0o600)
 }

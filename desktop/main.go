@@ -61,6 +61,17 @@ func app() int {
 		alert(err.Error())
 		return 1
 	}
+	// nil: every option of mpvArgs is there (the bundled mpv). Linux plays
+	// with the distribution's, of any age.
+	var mpvOptions map[string]bool
+	if runtime.GOOS == "linux" {
+		info := probeMpv(bin)
+		if info.versionOK && mpvOlder(info.version, minMpv) {
+			alert(fmt.Sprintf(txtOldMpv.String(), mpvVersionString(minMpv), mpvVersionString(info.version)))
+			return 1
+		}
+		mpvOptions = info.options
+	}
 	if exe, err := os.Executable(); err == nil {
 		ensureRegistered(exe, data)
 	}
@@ -70,7 +81,7 @@ func app() int {
 
 	conf, script := filepath.Join(data, "input.conf"), filepath.Join(data, "controls.lua")
 	for path, b := range map[string][]byte{conf: inputConf, script: controlsLua} {
-		if err := os.WriteFile(path, b, 0o644); err != nil { // a full disk, say
+		if err := os.WriteFile(path, b, 0o600); err != nil { // a full disk, say
 			log.Print(err)
 			alert(txtCannotPrepare + "\n\n" + err.Error())
 			return 1
@@ -114,7 +125,7 @@ func app() int {
 		version: version, data: data, canUpdate: canUpdate, up: up,
 		check: checkForUpdate,
 		prepare: func(v string, urls []string, sig string) (*staged, error) {
-			return prepareUpdate(v, urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
+			return prepareUpdate(v, updatePlatform(runtime.GOOS, runtime.GOARCH), urls, sig, filepath.Join(data, "update", "next"), runtime.GOOS)
 		},
 	}
 	updates.start()
@@ -142,7 +153,7 @@ func app() int {
 	allNotes := changelog.Notes(version, uiLang, "desktop")
 	showNotes := len(allNotes) > 0 && (notes != nil || notesDue(data, displayVersion()))
 	play := func(link string, links <-chan string) ending {
-		return playOnce(bin, link, links, conf, script, data, displayVersion(), up, tvs)
+		return playOnce(bin, mpvOptions, link, links, conf, script, data, displayVersion(), up, tvs)
 	}
 	var launch launchFunc
 	if open := webViewOpener(data); open != nil {
@@ -198,27 +209,31 @@ func app() int {
 			})
 	}
 	runFlow(first, links, launch, play)
-	releaseInstance(instance) // a link opened from now on starts a new window
+	// A link opened from now on waits for this instance to end, then opens a
+	// new window: not one started while the update below swaps the install.
+	busyInstance(instance)
 	if s := up.staged(); s != nil {
 		if err := applyUpdate(s, target, data, runtime.GOOS); err != nil {
 			log.Print("update: ", err)
 		}
 	}
+	releaseInstance(instance)
 	return 0
 }
 
 // playOnce runs one mpv window for link until it ends, and says how it ended.
-func playOnce(bin, link string, links <-chan string, conf, script, data, version string, up *appUpdate, tvs *tvFinder) ending {
+func playOnce(bin string, mpvOptions map[string]bool, link string, links <-chan string, conf, script, data, version string, up *appUpdate, tvs *tvFinder) ending {
 	ipc := ipcPath(bin)
 	defer os.Remove(ipc) // mpv killed leaves its socket behind
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel() // mpv must not outlive its viewing
-	m, cmd, err := startMpv(ctx, bin, mpvArgs(ipc, conf, script), ipc)
+	m, cmd, child, err := startMpv(ctx, bin, compatArgs(mpvArgs(ipc, conf, script), mpvOptions), ipc)
 	if err != nil {
 		log.Print("mpv: ", err)
 		alert(txtCannotStart + "\n\n" + err.Error())
 		return endQuit
 	}
+	defer child() // after the Wait below: mpv has ended
 	release := killOnExit(func() { cmd.Process.Kill() })
 	defer release()
 	var p *player
@@ -282,7 +297,7 @@ func exitCode(cmd *exec.Cmd) int {
 func notesDue(dir, shown string) bool {
 	p := filepath.Join(dir, "notes-seen")
 	b, err := os.ReadFile(p)
-	os.WriteFile(p, []byte(shown), 0o644)
+	os.WriteFile(p, []byte(shown), 0o600)
 	return err == nil && strings.TrimSpace(string(b)) != shown
 }
 
@@ -291,19 +306,23 @@ func dataDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
+	// The user's alone: it holds what they watched, their lists and the log.
+	// Earlier versions made it 0755.
 	dir := filepath.Join(base, "Swarm")
-	os.MkdirAll(dir, 0o755)
+	os.MkdirAll(dir, 0o700)
+	if runtime.GOOS != "windows" {
+		os.Chmod(dir, 0o700)
+	}
 	return dir
 }
 
+// ipcPath is where mpv takes its commands: somewhere only this user reaches
+// (mpvIPCPath), as whoever reaches it controls the player.
 func ipcPath(bin string) string {
-	if runtime.GOOS == "windows" {
-		return fmt.Sprintf(`\\.\pipe\swarm-mpv-%d`, os.Getpid())
-	}
-	if filepath.Base(bin) == flatpakWrapper { // Flatpak gives mpv a /tmp of its own
+	if runtime.GOOS != "windows" && filepath.Base(bin) == flatpakWrapper { // Flatpak gives mpv a /tmp of its own
 		return filepath.Join(filepath.Dir(bin), fmt.Sprintf("mpv-%d.sock", os.Getpid()))
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("swarm-mpv-%d.sock", os.Getpid()))
+	return mpvIPCPath()
 }
 
 // mpvBinary is the mpv shipped inside the app (CANALPEER_MPV overrides it for
@@ -353,7 +372,7 @@ func flatpakMpv(data string) (string, bool) {
 	path := filepath.Join(data, flatpakWrapper)
 	quoted := "'" + strings.ReplaceAll(data, "'", `'\''`) + "'"
 	script := "#!/bin/sh\nexec flatpak run --filesystem=" + quoted + " io.mpv.Mpv \"$@\"\n"
-	if os.WriteFile(path, []byte(script), 0o755) != nil {
+	if os.WriteFile(path, []byte(script), 0o700) != nil {
 		return "", false
 	}
 	return path, true

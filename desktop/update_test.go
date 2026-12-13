@@ -68,21 +68,37 @@ func TestNewerVersion(t *testing.T) {
 	}
 }
 
-// By hand, Windows gets the exe; the zip is for self-updates.
+// By hand, Windows gets the exe; the zip is for self-updates. Nothing checks
+// what the viewer runs from there: only that version's own downloads in
+// Swarm's releases are offered, else the releases page.
 func TestManualDownload(t *testing.T) {
-	body := []byte(`{"version":"1.2.3","windows":"https://x/a.zip","windowsExe":"https://x/a.exe"}`)
-	if got := manualDownload([][]byte{nil, body}, "windows", "1.2.3", "https://x/a.zip"); got != "https://x/a.exe" {
+	const dl = "https://github.com/imcanar/swarm/releases/download/v1.2.3/"
+	const page = "https://github.com/imcanar/swarm/releases/latest"
+	body := []byte(`{"version":"1.2.3","windows":"` + dl + `Swarm-1.2.3-windows-x64.zip","windowsExe":"` + dl + `Swarm-1.2.3-windows-x64.exe"}`)
+	if got := manualDownload([][]byte{nil, body}, "windows", "1.2.3", dl+"Swarm-1.2.3-windows-x64.zip"); got != dl+"Swarm-1.2.3-windows-x64.exe" {
 		t.Errorf("windows: %q", got)
 	}
-	if got := manualDownload([][]byte{body}, "windows", "1.2.4", "z"); got != "z" {
+	if got := manualDownload([][]byte{body}, "windows", "1.2.4", "z"); got != page {
 		t.Errorf("another version's exe: %q", got)
 	}
-	if got := manualDownload([][]byte{body}, "darwin", "1.2.3", "m"); got != "m" {
+	if got := manualDownload([][]byte{body}, "darwin", "1.2.3", dl+"Swarm-1.2.3-mac.zip"); got != dl+"Swarm-1.2.3-mac.zip" {
 		t.Errorf("mac: %q", got)
 	}
-	bad := []byte(`{"version":"1.2.3","windowsExe":"http://evil/a.exe"}`)
-	if got := manualDownload([][]byte{bad}, "windows", "1.2.3", "z"); got != "z" {
-		t.Errorf("took a plain http exe: %q", got)
+	for _, bad := range []string{
+		"http://evil/a.exe",
+		"https://evil.example/Swarm-1.2.3-windows-x64.exe",
+		"http://github.com/imcanar/swarm/releases/download/v1.2.3/a.exe",
+		"https://github.com/someone/swarm/releases/download/v1.2.3/a.exe",
+		"https://github.com/imcanar/swarm/releases/download/v1.0.0/a.exe", // an older genuine one, as 1.2.3
+		dl + "../../../../../evil/x/releases/download/v1.2.3/a.exe",
+		dl + "%2e%2e/%2e%2e/a.exe",
+		dl + "a.exe?x=1",
+		"https://github.com/imcanar/swarm/releases/download/v1.2.3@evil.example/a.exe",
+	} {
+		b := []byte(`{"version":"1.2.3","windowsExe":"` + bad + `"}`)
+		if got := manualDownload([][]byte{b}, "windows", "1.2.3", bad); got != page {
+			t.Errorf("offered %q", got)
+		}
 	}
 }
 
@@ -105,8 +121,8 @@ func TestPickReleaseTakesTheNewestAndKeepsEveryURL(t *testing.T) {
 
 func TestReleaseSigComesFromAnySourceOfThatVersion(t *testing.T) {
 	web := []byte(`{"version":"1.2.3","mac":"https://x/b.zip"}`) // not signed yet
-	gh := []byte(`{"version":"1.2.3","mac":"https://y/b.zip","sig":{"mac":"c2ln","linuxX64":"bGludXg="}}`)
-	older := []byte(`{"version":"1.2.2","mac":"https://x/old.zip","sig":{"mac":"b2xk"}}`)
+	gh := []byte(`{"version":"1.2.3","mac":"https://y/b.zip","sig":{"mac":"b2xk"},"sig2":{"mac":"c2ln","linuxX64":"bGludXg="}}`)
+	older := []byte(`{"version":"1.2.2","mac":"https://x/old.zip","sig2":{"mac":"b2xk"}}`)
 	if got := releaseSig([][]byte{nil, older, web, gh}, "darwin", "1.2.3"); got != "c2ln" {
 		t.Fatalf("got %q", got)
 	}
@@ -115,5 +131,10 @@ func TestReleaseSigComesFromAnySourceOfThatVersion(t *testing.T) {
 	}
 	if got := releaseSig([][]byte{web, older}, "darwin", "1.2.3"); got != "" {
 		t.Fatalf("another version's signature: %q", got)
+	}
+	// Only the old "sig", bound to no version: as good as none.
+	v1 := []byte(`{"version":"1.2.3","mac":"https://y/b.zip","sig":{"mac":"b2xk"}}`)
+	if got := releaseSig([][]byte{v1}, "darwin", "1.2.3"); got != "" {
+		t.Fatalf("took the old sig: %q", got)
 	}
 }

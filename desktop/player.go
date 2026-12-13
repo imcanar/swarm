@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -173,6 +174,15 @@ type player struct {
 	update      func() // the "u" key; nil when there is nothing newer
 	offers      chan offer
 	offer       *offer // shown once, when playback first starts
+	// done carries back to run what was waited for elsewhere (a TV's answer,
+	// the clipboard), to apply there: the player's state is run's alone.
+	done  chan func()
+	ended chan struct{} // closed when run returns: nothing is applied any more
+	// async runs slow work off run's goroutine; go f(), unless a test says otherwise.
+	async func(f func())
+	// clipboard reads it where mpv cannot (systemClipboard on Linux); nil elsewhere.
+	clipboard  func() string
+	mpvVersion string // mpv's own, once asked (loadfileIndex)
 
 	s              session
 	st             *mobile.Status
@@ -196,6 +206,7 @@ type player struct {
 	tv      tvSender // nil: no TVs, the button stays hidden
 	onTV    string   // the TV playing the channel, "" when this window plays it
 	tvShown string   // what the controls were last told about TVs
+	sending bool     // a channel is on its way to a TV: no second one meanwhile
 
 	vpn         string            // the WARP mode chosen: "auto", "on" or "off"
 	setVpn      func(mode string) // hands a new mode to the core
@@ -210,8 +221,12 @@ type player struct {
 
 func newPlayer(m mpvCtl, start func(string) (session, error), logPath string) *player {
 	p := &player{m: m, start: start, stopSession: stopLater, logPath: logPath, links: make(chan string, 8), offers: make(chan offer, 1),
+		done: make(chan func(), 8), ended: make(chan struct{}), async: func(f func()) { go f() },
 		now: func() int64 { return time.Now().UnixMilli() }}
 	p.cuts = newCutTracker(func() int64 { return p.now() })
+	if runtime.GOOS == "linux" {
+		p.clipboard = systemClipboard
+	}
 	return p
 }
 
@@ -232,8 +247,20 @@ func (p *player) play(link string) {
 	}
 }
 
+// later runs slow off run's goroutine, then apply on it with slow's result.
+func later[T any](p *player, slow func() T, apply func(T)) {
+	p.async(func() {
+		v := slow()
+		select {
+		case p.done <- func() { apply(v) }:
+		case <-p.ended: // the window closed meanwhile
+		}
+	})
+}
+
 // run returns when mpv exits or ctx ends; the session is always stopped.
 func (p *player) run(ctx context.Context) {
+	defer close(p.ended)
 	if p.ticks == nil {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
@@ -260,6 +287,8 @@ func (p *player) run(ctx context.Context) {
 			p.handle(e)
 		case l := <-p.links:
 			p.switchTo(l)
+		case f := <-p.done:
+			f()
 		case o := <-p.offers:
 			p.offer = &o
 			if o.url != "" {
@@ -276,6 +305,8 @@ func (p *player) run(ctx context.Context) {
 					p.handle(e)
 				case l := <-p.links:
 					p.switchTo(l)
+				case f := <-p.done:
+					f()
 				default:
 					drained = true
 				}
@@ -451,11 +482,28 @@ func (p *player) recover() {
 		// A movie is a file: reload it where it broke, not from the start.
 		pos, _ := p.m.get("time-pos")
 		at, _ := pos.(float64)
-		p.load("replace", -1, fmt.Sprintf("start=%.3f", at))
+		start := fmt.Sprintf("start=%.3f", at)
+		if !p.loadfileIndex() {
+			p.load("replace", start)
+			return
+		}
+		p.load("replace", -1, start)
 		return
 	}
 	p.cuts.onError()
 	p.reopen(0)
+}
+
+// loadfileIndex says whether mpv's loadfile wants an index before its options
+// (mpvcompat.go), asked of mpv once.
+func (p *player) loadfileIndex() bool {
+	if p.mpvVersion == "" {
+		v, _ := p.m.get("mpv-version")
+		if p.mpvVersion, _ = v.(string); p.mpvVersion == "" {
+			p.mpvVersion = "unknown"
+		}
+	}
+	return loadfileIndex(p.mpvVersion)
 }
 
 // movieOver says whether a movie that reached its end really did: one that
@@ -643,10 +691,16 @@ func (p *player) key(k string) {
 		p.m.showText(fmt.Sprintf(txtInfo, st.Peers, p.cuts.count(), (st.QueuedMs/1000)+int64(secs), p.version)+
 			fmt.Sprintf(txtUpload, float64(st.UpBps)*8/1e6)+via(st), 4000)
 	case "paste":
-		if v, _ := p.m.get("clipboard/text"); v != nil {
+		if v, err := p.m.get("clipboard/text"); err == nil && v != nil {
 			if s, ok := v.(string); ok {
 				p.switchTo(s)
 			}
+		} else if err != nil && p.clipboard != nil { // an mpv before 0.40 (Linux): the desktop's own
+			later(p, p.clipboard, func(s string) {
+				if s != "" {
+					p.switchTo(s)
+				}
+			})
 		}
 	case "update":
 		if p.update != nil {
@@ -691,7 +745,7 @@ func (p *player) logCut(c *Cut) {
 		line["peers"], line["phase"] = p.st.Peers, p.st.Phase
 	}
 	b, _ := json.Marshal(line)
-	f, err := os.OpenFile(p.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(p.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
@@ -839,31 +893,42 @@ func (p *player) chooseTV() {
 }
 
 // toTV plays id on the TV called name. The TV takes the channel: this window
-// stops it and says where it went, as the iPhone does.
+// stops it and says where it went, as the iPhone does. A TV may take seconds
+// to answer (tv.go): the player keeps running meanwhile, and another send
+// before the answer is dropped.
 func (p *player) toTV(name, id string) {
-	if p.tv == nil || id == "" || !slices.Contains(p.tv.TVs(), name) {
+	if p.tv == nil || id == "" || p.sending || !slices.Contains(p.tv.TVs(), name) {
 		return
 	}
-	if err := p.tv.Send(name, id); err != nil {
-		p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
-		return
-	}
-	if p.onTV == "" {
-		p.unload()
-	}
-	p.id, p.onTV = id, name
-	p.m.showText(fmt.Sprintf(txtOnTV.String(), name), 1500)
-	p.tellTVs()
-	p.sendPanel(true)
+	p.sending = true
+	tv := p.tv
+	later(p, func() error { return tv.Send(name, id) }, func(err error) {
+		p.sending = false
+		if err != nil {
+			p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
+			return
+		}
+		if p.onTV == "" {
+			p.unload()
+		}
+		p.id, p.onTV = id, name
+		p.m.showText(fmt.Sprintf(txtOnTV.String(), name), 1500)
+		p.tellTVs()
+		p.sendPanel(true)
+	})
 }
 
-// backFromTV stops the TV and plays the channel here again.
+// backFromTV stops the TV and plays the channel here again at once; the
+// TV's answer only matters when it is a failure.
 func (p *player) backFromTV() {
 	name := p.onTV
 	p.onTV = ""
-	if err := p.tv.Stop(name); err != nil {
-		p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
-	}
+	tv := p.tv
+	later(p, func() error { return tv.Stop(name) }, func(err error) {
+		if err != nil {
+			p.m.showText(fmt.Sprintf(txtTVFailed.String(), name), 3000)
+		}
+	})
 	p.tellTVs()
 	if p.id != "" {
 		p.switchTo(p.id)

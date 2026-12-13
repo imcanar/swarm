@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -63,13 +64,18 @@ func (u *updateCheck) run() updateResult {
 		return updateResult{State: "offline"}
 	case !ok:
 		return updateResult{State: "latest", Version: u.version}
-	case !u.canUpdate || applyFailed(u.data, v):
+	// Without a signature nothing downloaded could be installed: the
+	// download, tens of MB at every start, is not even tried.
+	case !u.canUpdate || r.sig == "" || applyFailed(u.data, v):
 		u.up.set(offer{fmt.Sprintf(txtAvailablePressU, v), r.manual, v})
 		return updateResult{State: "available", Version: v}
 	}
 	s, err := u.prepare(v, r.urls, r.sig)
 	if err != nil {
 		log.Print("update: ", err)
+		if errors.Is(err, errUnverified) { // the same at every start: offered by hand from now on
+			markFailed(u.data, v)
+		}
 		return updateResult{State: "failed", Version: v}
 	}
 	u.up.stage(s)

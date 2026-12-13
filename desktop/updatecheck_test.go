@@ -3,9 +3,70 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+// A version that failed (a forged 99.0.0 announcing an old archive, say) is
+// offered by hand from then on; a later version still installs itself.
+func TestFailedVersionDoesNotBlockALaterOne(t *testing.T) {
+	data := t.TempDir()
+	os.WriteFile(filepath.Join(data, "update-failed"), []byte("99.0.0"), 0o600)
+	announced := "99.0.0"
+	u := &updateCheck{version: "1.0.0", data: data, canUpdate: true, up: &appUpdate{},
+		check: func(string) (release, bool, bool) {
+			return release{announced, []string{"https://example.com/s.zip"}, "sig", "https://example.com/s.exe"}, true, true
+		},
+		prepare: func(v string, _ []string, _ string) (*staged, error) { return &staged{version: v}, nil },
+	}
+	if r := u.run(); r.State != "available" {
+		t.Fatalf("the failed version: %+v", r)
+	}
+	announced = "1.1.0"
+	if r := u.run(); r.State != "staged" || r.Version != "1.1.0" {
+		t.Fatalf("the next one: %+v", r)
+	}
+}
+
+// A release without a signature is not downloaded (it could not be
+// installed); one whose download is not signed is not downloaded again.
+func TestUnsignedReleasesAreNotDownloaded(t *testing.T) {
+	data := t.TempDir()
+	sig, prepared := "", 0
+	u := &updateCheck{version: "1.0.0", data: data, canUpdate: true, up: &appUpdate{},
+		check: func(string) (release, bool, bool) {
+			return release{"1.1.0", []string{"https://example.com/s.zip"}, sig, "https://example.com/s.exe"}, true, true
+		},
+		prepare: func(string, []string, string) (*staged, error) {
+			prepared++
+			return nil, fmt.Errorf("%w: bad", errUnverified)
+		},
+	}
+	if r := u.run(); r.State != "available" || prepared != 0 {
+		t.Fatalf("no signature: %+v, prepared %d", r, prepared)
+	}
+	sig = "c2ln"
+	if r := u.run(); r.State != "failed" || prepared != 1 {
+		t.Fatalf("not signed: %+v, prepared %d", r, prepared)
+	}
+	if r := u.run(); r.State != "available" || prepared != 1 {
+		t.Fatalf("downloaded again: %+v, prepared %d", r, prepared)
+	}
+	if _, url := u.up.banner(); url != "https://example.com/s.exe" {
+		t.Fatalf("offered %q", url)
+	}
+	// A failed download (no network) is tried again next time.
+	data2 := t.TempDir()
+	u.data, u.prepare = data2, func(string, []string, string) (*staged, error) { prepared++; return nil, errors.New("offline") }
+	u.run()
+	u.run()
+	if prepared != 3 {
+		t.Fatalf("prepared %d", prepared)
+	}
+}
 
 // A check by hand says what it found, and only one runs at a time.
 func TestUpdateCheck(t *testing.T) {
