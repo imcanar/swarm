@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -337,10 +338,22 @@ func fetchGuide(link string, now time.Time) (*guide, error) {
 
 // userAgent names the app to the sites it downloads from; some (Wikimedia's)
 // refuse a request that does not say who makes it.
-func userAgent() string { return "Swarm/" + Version + " (+https://github.com/imcanar/swarm)" }
+func userAgent() string {
+	v := Version
+	if p := setVersion.Load(); p != nil {
+		v = *p
+	}
+	return "Swarm/" + v + " (+https://github.com/imcanar/swarm)"
+}
 
-// Version is the app's, for the User-Agent of what the lists download.
+// Version is the app's, for the User-Agent of what the lists download. It is
+// read unguarded: set it before any download starts, or call SetVersion.
 var Version = "0.0.0"
+
+var setVersion atomic.Pointer[string]
+
+// SetVersion sets the version the downloads name, safely while they run.
+func SetVersion(v string) { setVersion.Store(&v) }
 
 // notGuide says what a file that is not an XMLTV guide is, from its first
 // bytes, for the viewer to tell the list's author.

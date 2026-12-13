@@ -21,7 +21,7 @@ func SetStats(on bool) { stats.SetEnabled(on) }
 // returns at once. It configures the route first, as Start does; dataDir
 // keeps the install id ("" reports nothing).
 func ReportOpen(platform, version, vpnMode, dataDir string) {
-	lists.Version = version
+	lists.SetVersion(version) // downloads may be running: not lists.Version
 	openOnce.Do(func() {
 		route.Configure(vpnMode, dataDir)
 		stats.Open(platform, version, dataDir)

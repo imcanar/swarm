@@ -24,6 +24,23 @@ func serveLocally(t *testing.T) {
 	t.Cleanup(func() { listClient, logoClient, guideClient = was[0], was[1], was[2] })
 }
 
+// The apps set the version while downloads may run (go test -race).
+func TestSetVersionWhileDownloading(t *testing.T) {
+	t.Cleanup(func() { setVersion.Store(nil) })
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			userAgent()
+		}
+	}()
+	SetVersion("9.9.9")
+	<-done
+	if ua := userAgent(); !strings.HasPrefix(ua, "Swarm/9.9.9 ") {
+		t.Fatalf("User-Agent %q", ua)
+	}
+}
+
 // A list's links must not reach this device: the engine at 127.0.0.1:6878
 // would join any swarm a logo or guide link names.
 func TestListLinksNeverReachTheDevice(t *testing.T) {

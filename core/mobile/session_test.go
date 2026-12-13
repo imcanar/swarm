@@ -238,6 +238,24 @@ func TestSessionNetworkError(t *testing.T) {
 	}
 }
 
+// The WARP retry after a failed resolve waits no longer than the start-up
+// one: a tunnel that never comes up must not hold the failure back.
+func TestSessionWarpRetryIsBounded(t *testing.T) {
+	h := &harness{resolveErr: errors.New("dial tcp: no route"), warpDelay: time.Hour}
+	d := h.deps(time.Minute, time.Minute)
+	d.warpWait = 50 * time.Millisecond
+	s := mustStart(t, d)
+	if st := waitPhase(t, s, "failed"); st.Err != "network" {
+		t.Fatalf("err %q", st.Err)
+	}
+}
+
+func TestStartWithoutOptions(t *testing.T) {
+	if _, err := Start(nil); err == nil {
+		t.Fatal("Start(nil) gave no error")
+	}
+}
+
 func TestSessionGivesUpWithoutBytes(t *testing.T) {
 	h := &harness{}
 	s := mustStart(t, h.deps(time.Minute, 100*time.Millisecond))

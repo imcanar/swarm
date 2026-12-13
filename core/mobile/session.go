@@ -117,6 +117,9 @@ type Session struct {
 // Start begins playing a content id or acestream:// link. It returns at once;
 // poll Status and play URL once the phase is "playing".
 func Start(o *Options) (*Session, error) {
+	if o == nil {
+		return nil, errors.New("start: no options")
+	}
 	// Without a limit the GC lets the heap reach twice what is live. The limit
 	// counts everything Go holds, so it needs room above what stays live (the
 	// pipe and the pieces kept for other peers, ~100 MB in all, measured): at
@@ -329,7 +332,12 @@ func (s *Session) run(ctx context.Context, id string) {
 	if err != nil && !onWarp && !errors.Is(err, ace.ErrNotFound) && ctx.Err() == nil {
 		// Only the AceStream hosts are retried through WARP: the swarm stays
 		// direct and nothing is remembered, since peers may well work direct.
-		if w, werr := s.d.warp(ctx); werr == nil {
+		// Bounded like the start-up wait: a tunnel that never comes up must
+		// not hold the failure back for the whole session.
+		wctx, wcancel := context.WithTimeout(ctx, s.d.warpWait)
+		w, werr := s.d.warp(wctx)
+		wcancel()
+		if werr == nil {
 			desc, err = s.d.resolveVia(ctx, w, id)
 		}
 	}
