@@ -9,7 +9,9 @@ import org.junit.Test
 // one shows in English, a wrong one crashes getString.
 class StringsTest {
     private val res = File("src/main/res")
-    private val placeholder = Regex("""%(\d+\$)?[ds]""")
+    // Every format specifier, %% and a stray % included: a "%" a translator typed
+    // alone ("50 %") is a specifier to getString too, and crashes it.
+    private val placeholder = Regex("""%(\d+\$)?[-#+ 0,(]*\d*(\.\d+)?[a-zA-Z%]|%""")
 
     private fun strings(dir: String): Map<String, String> =
         Regex("""<string name="([^"]+)">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)

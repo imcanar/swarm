@@ -21,8 +21,10 @@
         android:background="@drawable/status_bg"
         android:fontFamily="@font/outfit"
         android:gravity="center"
-        android:paddingHorizontal="18dp"
-        android:paddingVertical="12dp"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
         android:textColor="@color/text"
         android:textSize="@dimen/status_text" />
 

@@ -30,7 +30,8 @@ fun SettingRow.choose(i: Int): Boolean = (i != get()).also { if (it) set(i) }
 /** The option a Left/Right press lands on: the neighbour, stopping at the ends. */
 fun nextIndex(current: Int, size: Int, delta: Int): Int = (current + delta).coerceIn(0, size - 1)
 
-fun Activity.settingRows(onVpn: (String) -> Unit, onDecoding: (Boolean) -> Unit): List<SettingRow> = listOf(
+// [onAsk]: the notifications prompt is about to open (Engine on, Android 13+).
+fun Activity.settingRows(onVpn: (String) -> Unit, onDecoding: (Boolean) -> Unit, onAsk: () -> Unit = {}): List<SettingRow> = listOf(
     SettingRow(
         R.string.vpn, listOf(R.string.vpn_auto, R.string.vpn_on, R.string.vpn_off),
         { listOf(R.string.vpn_auto_help, R.string.vpn_on_help, R.string.vpn_off_help)[it] },
@@ -47,7 +48,7 @@ fun Activity.settingRows(onVpn: (String) -> Unit, onDecoding: (Boolean) -> Unit)
         R.string.engine, listOf(R.string.engine_off, R.string.engine_on),
         { if (it == 1) R.string.engine_on_help else R.string.engine_off_help },
         { engineIndex(engineOn) },
-        { engineOn = engineOnAt(it); if (engineOn) EngineService.start(this, ask = true) else EngineService.stop(this) },
+        { engineOn = engineOnAt(it); if (engineOn) EngineService.start(this, ask = true, onAsk) else EngineService.stop(this) },
     ),
 )
 

@@ -41,14 +41,20 @@ private const val TAG = "canalpeer"
  */
 class EngineService : Service() {
     private var gen = 0 // this instance's wish, once started; main thread
+    private var lastStart = 0 // main thread: stopSelf(lastStart) keeps a start queued meanwhile
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TURN_OFF) { // from the notification: the setting follows
-            engineOn = false
-            changed()
-            stopSelf()
+        lastStart = startId
+        if (intent?.action == ACTION_TURN_OFF || intent?.action == ACTION_STOP) {
+            if (intent.action == ACTION_TURN_OFF) { // the notification's button: the setting follows
+                engineOn = false
+                changed()
+            }
+            if (gen != 0 && wanted == gen) want(0)
+            gen = 0 // an On queued behind this Off wants the engine anew
+            stopSelf(startId) // not if an On came after this Off: that start stands
             return START_NOT_STICKY
         }
         if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -74,7 +80,8 @@ class EngineService : Service() {
     companion object {
         private const val CHANNEL = "engine"
         private const val ONGOING = 3 // DlnaSendService has 1 and 2
-        private const val ACTION_TURN_OFF = "turn_off"
+        private const val ACTION_TURN_OFF = "turn_off" // from the notification
+        private const val ACTION_STOP = "stop" // from the setting, which is already Off
 
         private val main = Handler(Looper.getMainLooper())
         @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") private val signal = java.lang.Object() // wait/notify
@@ -173,7 +180,7 @@ class EngineService : Service() {
             app.engineOn = false
             changed()
             if (busy) Toast.makeText(app, R.string.engine_port_busy, Toast.LENGTH_LONG).show()
-            s.stopSelf()
+            s.stopSelf(s.lastStart)
         }
 
         private fun ongoing(c: Context): Notification {
@@ -198,14 +205,19 @@ class EngineService : Service() {
         private fun changed() = listeners.toList().forEach { it() }
 
         /** Starts the engine, or shows its notification again. Call from the foreground. [ask]: for notifications (13+). */
-        fun start(activity: Activity, ask: Boolean = false) {
+        fun start(activity: Activity, ask: Boolean = false, onAsk: () -> Unit = {}) {
             // A refusal does not stop the engine: it runs without its notification.
-            if (ask && !activity.notificationsAllowed()) activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            if (ask && !activity.notificationsAllowed()) {
+                onAsk()
+                activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            }
             ContextCompat.startForegroundService(activity, Intent(activity, EngineService::class.java))
         }
 
+        // Queued behind a start still on its way: stopService there would end the service before
+        // it called startForeground, and the system kills an app that does that.
         fun stop(context: Context) {
-            context.stopService(Intent(context, EngineService::class.java))
+            context.startService(Intent(context, EngineService::class.java).setAction(ACTION_STOP))
         }
 
         private fun Context.notificationsAllowed() = Build.VERSION.SDK_INT < 33 ||

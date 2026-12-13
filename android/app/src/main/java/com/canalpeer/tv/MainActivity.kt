@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
@@ -63,7 +62,7 @@ class MainActivity : Activity() {
         val max = (420 * resources.displayMetrics.density).toInt()
         form.post { if (form.width > max) form.layoutParams = form.layoutParams.apply { width = max } }
         // On a TV the remote starts in the field; on a phone that would pop the keyboard up.
-        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) input.requestFocus()
+        if (!touchDevice(packageManager)) input.requestFocus()
         Updater.check(this) { release ->
             val banner = findViewById<TextView>(R.id.banner)
             val offerText = getString(R.string.update_banner, release.name)
@@ -71,18 +70,20 @@ class MainActivity : Activity() {
             banner.text = offerText
             banner.visibility = View.VISIBLE
             // The APK is ~80 MB, minutes on a TV: the banner shows the download.
+            val onProgress = { pct: Int ->
+                busy = true
+                banner.text = if (pct < 0) getString(R.string.update_downloading)
+                    else getString(R.string.update_downloading_pct, pct)
+            }
+            val onDone = { opened: Boolean ->
+                busy = false
+                banner.text = if (opened) getString(R.string.update_installer) else offerText
+            }
+            // Recreated (a rotation) while it downloads: this banner follows that download.
+            if (Updater.follow(onProgress, onDone)) busy = true
             banner.setOnClickListener {
                 if (busy) return@setOnClickListener
-                Updater.offer(this, release,
-                    onProgress = { pct ->
-                        busy = true
-                        banner.text = if (pct < 0) getString(R.string.update_downloading)
-                            else getString(R.string.update_downloading_pct, pct)
-                    },
-                    onDone = { opened ->
-                        busy = false
-                        banner.text = if (opened) getString(R.string.update_installer) else offerText
-                    })
+                Updater.offer(this, release, onProgress, onDone)
             }
         }
         Mobile.sync(cacheDir.absolutePath)
@@ -119,7 +120,8 @@ class MainActivity : Activity() {
     }
 
     private fun play(id: String) =
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("acestream://$id"), this, PlayerActivity::class.java))
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("acestream://$id"), this, PlayerActivity::class.java)
+            .putExtra(EXTRA_FROM_LAUNCHER, true))
 
     override fun onStart() {
         super.onStart()
@@ -160,6 +162,8 @@ class MainActivity : Activity() {
     // focus on after a removal, so the remote does not fall off the list.
     private fun renderRecent(focusAt: Int = -1) {
         val list = findViewById<LinearLayout>(R.id.recent_list)
+        // Back from the player the remote was on a row: it stays on that channel's row.
+        val focusedId = currentFocus?.getTag(R.id.recent_play) as? String
         val entries = parseRecent(Mobile.history(historyDir()))
         list.removeAllViews()
         val shown = if (entries.isEmpty()) View.GONE else View.VISIBLE
@@ -173,6 +177,7 @@ class MainActivity : Activity() {
             row.findViewById<TextView>(R.id.recent_when).text = agoText(ago(now, e.at))
             row.findViewById<TextView>(R.id.recent_id).text = shortId(e.id)
             row.findViewById<View>(R.id.recent_play).apply {
+                setTag(R.id.recent_play, e.id)
                 setOnClickListener { play(e.id) }
                 setOnLongClickListener { copyLink(e.id); true }
             }
@@ -185,6 +190,9 @@ class MainActivity : Activity() {
         if (focusAt >= 0) {
             val next = list.getChildAt(minOf(focusAt, list.childCount - 1))
             (next?.findViewById<View>(R.id.recent_play) ?: findViewById<View>(R.id.watch)).requestFocus()
+        } else if (focusedId != null) {
+            (0 until list.childCount).map { list.getChildAt(it).findViewById<View>(R.id.recent_play) }
+                .firstOrNull { it.getTag(R.id.recent_play) == focusedId }?.requestFocus()
         }
     }
 

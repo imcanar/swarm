@@ -2,9 +2,13 @@ package com.canalpeer.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -72,6 +76,21 @@ private fun fetch(url: String) = URL(url).openConnection(proxy()).apply {
 }.getInputStream()
 
 object Updater {
+    private val main = Handler(Looper.getMainLooper())
+    // One download per process, whatever happens to the screen that asked for it: a
+    // rotation recreates the launcher, whose new banner follows the same download.
+    private var downloading = false // main thread
+    private var progress: (Int) -> Unit = {}
+    private var done: (Boolean) -> Unit = {}
+
+    /** A download is running: its progress and end go to these callbacks from now on. Returns whether one is. */
+    fun follow(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit): Boolean {
+        if (!downloading) return false
+        progress = onProgress
+        done = onDone
+        return true
+    }
+
     /** Calls back on the main thread with a newer release, or never: no network bothers nobody. */
     fun check(activity: Activity, onNewer: (Release) -> Unit) = thread {
         val bodies = arrayOfNulls<String>(LATEST.size)
@@ -94,15 +113,19 @@ object Updater {
      * whether the installer opened.
      */
     fun offer(activity: Activity, release: Release, onProgress: (Int) -> Unit = {}, onDone: (Boolean) -> Unit = {}) {
-        if (activity.isFinishing) return
+        if (activity.isFinishing || follow(onProgress, onDone)) return
         AlertDialog.Builder(activity)
             .setMessage(activity.getString(R.string.update_available, release.name, BuildConfig.VERSION_NAME))
             .setPositiveButton(R.string.update_install) { _, _ ->
                 // Before Android 8 the global "unknown sources" switch rules, and it is
                 // on: that is how Swarm itself got installed.
                 if (Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()) {
+                    if (follow(onProgress, onDone)) return@setPositiveButton // asked twice, from two screens
+                    downloading = true
+                    progress = onProgress
+                    done = onDone
                     onProgress(0)
-                    install(activity, release, onProgress, onDone)
+                    install(activity.applicationContext, release)
                 } else {
                     explainPermission(activity) { onDone(false) }
                 }
@@ -118,8 +141,17 @@ object Updater {
         AlertDialog.Builder(activity)
             .setMessage(R.string.update_permission)
             .setPositiveButton(R.string.update_open_settings) { _, _ ->
-                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${activity.packageName}")))
+                // Some TV builds have no such screen: the security one holds the switch there.
+                try {
+                    activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${activity.packageName}")))
+                } catch (e: ActivityNotFoundException) {
+                    try {
+                        activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                    } catch (e: ActivityNotFoundException) {
+                        Toast.makeText(activity, R.string.update_permission, Toast.LENGTH_LONG).show()
+                    }
+                }
                 onDone()
             }
             .setNegativeButton(R.string.update_later) { _, _ -> onDone() }
@@ -127,14 +159,15 @@ object Updater {
             .show()
     }
 
-    private fun install(activity: Activity, release: Release, onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit) = thread {
+    // The application context: the screen that asked may be gone before the download ends.
+    private fun install(app: Context, release: Release) = thread {
         val opened = try {
-            val apk = File(activity.cacheDir, "update.apk")
+            val apk = File(app.cacheDir, "update.apk")
             // The first source that serves the APK; the next one if it is blocked.
             var error: Exception? = null
             for (url in release.urls) {
                 error = try {
-                    download(url, apk) { activity.runOnUiThread { onProgress(it) } }
+                    download(url, apk) { pct -> main.post { progress(pct) } }
                     null
                 } catch (e: Exception) {
                     e
@@ -144,22 +177,25 @@ object Updater {
             error?.let { throw it }
             // Android refuses another signature for this package, but would
             // install any other package as a new app from our own prompt.
-            if (activity.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != activity.packageName) {
+            if (app.packageManager.getPackageArchiveInfo(apk.path, 0)?.packageName != app.packageName) {
                 apk.delete()
                 throw IllegalStateException("the download is not Swarm")
             }
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", apk)
-            activity.startActivity(Intent(Intent.ACTION_VIEW)
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", apk)
+            app.startActivity(Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
             true
         } catch (e: Exception) {
-            activity.runOnUiThread {
-                Toast.makeText(activity, R.string.update_failed, Toast.LENGTH_LONG).show()
-            }
+            main.post { Toast.makeText(app, R.string.update_failed, Toast.LENGTH_LONG).show() }
             false
         }
-        activity.runOnUiThread { onDone(opened) }
+        main.post {
+            downloading = false
+            done(opened)
+            progress = {}
+            done = {}
+        }
     }
 
     // Reports whole percents only, so the UI is posted ~100 times, not per buffer.

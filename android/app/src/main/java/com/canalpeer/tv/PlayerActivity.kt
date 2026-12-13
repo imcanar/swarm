@@ -22,6 +22,7 @@ import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -49,6 +50,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.concurrent.Executors
 import mobile.Mobile
 import mobile.Options
 import mobile.Session
@@ -59,8 +61,20 @@ private const val SEEK_STEP_MS = 5_000L
 private const val MOVIE_STEP_MS = 60_000L
 private const val LIVE_MS = 13_000L // the core never jumps nearer than ~12 s to the edge
 
+// The core's sessions start and stop here, one at a time and off the main thread:
+// a stop waits for the session's goroutines (a movie's torrent client too), which
+// on a slow TV stick would freeze the screen. Shared by every player, so a new
+// player's start waits for the stop of the one it replaced.
+private val core = Executors.newSingleThreadExecutor()
+
+// Media3's renderer errors, decoder selection and time bar are "unstable" API: this
+// player uses them on purpose and is rebuilt against each Media3 update.
+@OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
+    private val later = Handler(Looper.getMainLooper()) // never cleared with main: a started session must be adopted or stopped
+    private var starts = 0 // the session start that may still land; main thread
+    private var asking = false // the notifications prompt is up: not the viewer leaving
     private lateinit var statusView: TextView
     private lateinit var infoView: TextView
     private lateinit var view: PlayerView
@@ -145,7 +159,7 @@ class PlayerActivity : Activity() {
         controlsView = findViewById(R.id.controls)
         touch = touchDevice(packageManager)
         settings = SettingsPanel(this, findViewById(android.R.id.content),
-            { settingRows(onVpn = ::switchVpn, onDecoding = { redecode() }) },
+            { settingRows(onVpn = ::switchVpn, onDecoding = { redecode() }, onAsk = { asking = true }) },
             { if (last?.outbound == "warp") getString(R.string.vpn_in_use) else null })
         sendSheet = SendSheet(this, findViewById(android.R.id.content), ::playingOn)
         setUpControls()
@@ -183,19 +197,27 @@ class PlayerActivity : Activity() {
             return
         }
         contentId = id
-        session = try {
-            Mobile.start(Options().apply {
-                contentID = id
-                cacheDir = this@PlayerActivity.cacheDir.absolutePath
-                dataDir = historyDir()
-                vpn = vpnMode
-            })
-        } catch (e: Exception) {
-            Log.e(TAG, "start failed", e)
-            showFailure(getString(R.string.err_network))
-            return
+        val options = Options().apply {
+            contentID = id
+            cacheDir = this@PlayerActivity.cacheDir.absolutePath
+            dataDir = historyDir()
+            vpn = vpnMode
         }
-        main.post(poll)
+        val mine = ++starts
+        core.execute {
+            val s = try {
+                Mobile.start(options)
+            } catch (e: Exception) {
+                Log.e(TAG, "start failed", e)
+                later.post { if (mine == starts) showFailure(getString(R.string.err_network)) }
+                return@execute
+            }
+            later.post {
+                if (mine != starts) return@post core.execute { s.stop() } // stopped or replaced meanwhile
+                session = s
+                main.post(poll)
+            }
+        }
     }
 
     @Deprecated("Back is the only way out on a TV remote")
@@ -223,8 +245,14 @@ class PlayerActivity : Activity() {
     // window stops the activity, and onStop ends the stream as always.
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        if (asking) return // the system's notifications prompt opened over the player
         sendSheet.close() // discovery and its multicast lock stop in the small window
         if (player != null) enterPip()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        asking = false
     }
 
     // Phones only: on a TV the remote can hardly get back from the small window.
@@ -233,12 +261,14 @@ class PlayerActivity : Activity() {
 
     private fun enterPip() {
         if (Build.VERSION.SDK_INT < 26 || !pipAllowed() || isInPictureInPictureMode) return
+        settings.close() // it would cover the whole small window
         enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
     }
 
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
         if (inPip) {
+            settings.close()
             statusView.visibility = View.GONE
             infoView.visibility = View.GONE
         }
@@ -263,16 +293,24 @@ class PlayerActivity : Activity() {
     // The player goes first: a paused player that stopped reading must not keep the server busy.
     private fun stopPlayback() {
         main.removeCallbacksAndMessages(null)
+        later.removeCallbacks(vpnSwitch)
         player?.release()
         player = null
-        session?.stop()
+        starts++ // a start still on its way is stopped as it lands
+        session?.let { s -> core.execute { s.stop() } }
         session = null
     }
 
-    // Same channel, new route: the session restarts, as Stop and play again would.
-    private fun switchVpn(mode: String) {
-        Mobile.setVpn(mode, historyDir())
+    // Same channel, new route: the session restarts, as Stop and play again would. Once
+    // the choice settles: arrowing across Auto, On and Off on a TV passes through On.
+    private val vpnSwitch = Runnable {
+        Mobile.setVpn(vpnMode, historyDir())
         restartSession()
+    }
+
+    private fun switchVpn(@Suppress("UNUSED_PARAMETER") mode: String) {
+        later.removeCallbacks(vpnSwitch)
+        later.postDelayed(vpnSwitch, 800)
     }
 
     private fun restartSession() {
@@ -291,6 +329,7 @@ class PlayerActivity : Activity() {
     private fun redecode() {
         player?.let {
             it.stop()
+            cuts.onSeek() // a re-prepare the viewer asked for, not a cut
             reopen(it)
         }
     }
@@ -312,7 +351,8 @@ class PlayerActivity : Activity() {
             return true
         }
         // The settings panel takes the keys (Back included) while open; OK presses its options.
-        if (settings.isOpen) {
+        // The remote's media keys still play and pause.
+        if (settings.isOpen && event.keyCode !in MEDIA_KEYS) {
             controls.touched()
             if (event.action == KeyEvent.ACTION_DOWN && settings.onKey(event.keyCode)) return true
             return super.dispatchKeyEvent(event)
@@ -337,8 +377,14 @@ class PlayerActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) return true
         when (event.keyCode) {
             // Pausing keeps downloading into the core's queue, so resuming leaves a bigger buffer.
-            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> player?.let { it.playWhenReady = !it.playWhenReady }
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> player?.playWhenReady = false
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                player?.let { it.playWhenReady = !it.playWhenReady }
+                pausedFromRemote()
+            }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                player?.playWhenReady = false
+                pausedFromRemote()
+            }
             KeyEvent.KEYCODE_MEDIA_PLAY -> player?.playWhenReady = true
             KeyEvent.KEYCODE_MENU -> chooseAudio()
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> jump(-SEEK_STEP_MS)
@@ -351,6 +397,11 @@ class PlayerActivity : Activity() {
         return true
     }
 
+    // TV: pausing brings the controls up; Play takes the focus, so the next OK resumes.
+    private fun pausedFromRemote() {
+        if (!touch && paused() && !settings.isOpen) showControls()
+    }
+
     private var seekToast: Toast? = null
 
     // Back replays what the core kept; forward drops buffer toward live.
@@ -361,6 +412,7 @@ class PlayerActivity : Activity() {
             // A movie is a file: ExoPlayer seeks in it with HTTP ranges.
             val end = if (p.duration == C.TIME_UNSET) Long.MAX_VALUE else p.duration // unknown before it loads
             val to = (p.currentPosition + deltaMs).coerceIn(0L, end)
+            cuts.onSeek()
             p.seekTo(to)
             if (!touch) { // the remote has no bar to look at: say where it landed
                 seekToast?.cancel()
@@ -410,7 +462,6 @@ class PlayerActivity : Activity() {
             .show()
     }
 
-    @OptIn(UnstableApi::class)
     private fun startPlayer(url: String) {
         // min == max keeps ExoPlayer reading continuously, so the Go pipe never fills.
         val load = DefaultLoadControl.Builder()
@@ -428,7 +479,12 @@ class PlayerActivity : Activity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setMediaCodecSelector(decoders)
             .setEnableDecoderFallback(true)
-        val p = ExoPlayer.Builder(this, renderers).setLoadControl(load).build()
+        // Calls and other apps' sound take the audio; unplugged headphones pause it.
+        val p = ExoPlayer.Builder(this, renderers).setLoadControl(load)
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
         p.addAnalyticsListener(object : AnalyticsListener {
             override fun onVideoDecoderInitialized(t: AnalyticsListener.EventTime, name: String, initializedMs: Long, durationMs: Long) {
                 videoDecoder = name
@@ -531,7 +587,10 @@ class PlayerActivity : Activity() {
             override fun onScrubStart(timeBar: TimeBar, position: Long) = controls.touched()
             override fun onScrubMove(timeBar: TimeBar, position: Long) = controls.touched()
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
-                if (!canceled) player?.seekTo(position)
+                if (!canceled) player?.let {
+                    cuts.onSeek()
+                    it.seekTo(position)
+                }
                 controls.touched()
                 renderControls()
             }
@@ -645,14 +704,24 @@ class PlayerActivity : Activity() {
     }
 }
 
+private val MEDIA_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY)
+
 private val NAV_KEYS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)
 
-// Stop lands on the launcher, also when a browser link opened the player straight
-// (then nothing of ours is under it). Updates are offered there. NO_USER_ACTION:
-// this is not the viewer leaving for another app, so no picture in picture.
+/** Set by the launcher on the player it opens: then the launcher is right under it. */
+const val EXTRA_FROM_LAUNCHER = "from_launcher"
+
+// Stop lands on the launcher, also when a browser or a list app opened the player
+// (then the player sits in their task, or alone in its own, and finishing it would
+// return there). Updates are offered there. NEW_TASK and CLEAR_TOP reach Swarm's own
+// task and the launcher already in it; NO_USER_ACTION: this is not the viewer
+// leaving for another app, so no picture in picture.
 fun Activity.toLauncher() {
-    if (isTaskRoot) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+    if (isTaskRoot || !intent.getBooleanExtra(EXTRA_FROM_LAUNCHER, false)) {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_USER_ACTION))
+    }
     finish()
 }
 

@@ -47,10 +47,12 @@ class DlnaSendService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var worker: Thread? = null // main thread only
     @Volatile private var ongoing: Notification? = null // the send's notification as last posted
+    private var lastStart = 0 // main thread: stopSelf(lastStart) keeps a start queued meanwhile
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStart = startId
         if (intent?.action == ACTION_REFRESH) { // notifications allowed after the send posted its own
             ongoing?.let { notify(ONGOING, it) }
             return START_NOT_STICKY
@@ -58,7 +60,7 @@ class DlnaSendService : Service() {
         val t = intent?.let(::targetOf)
         val id = intent?.getStringExtra(EXTRA_ID)
         if (intent?.action != ACTION_START || t == null || id == null) { // Stop
-            worker?.interrupt() ?: stopSelf()
+            worker?.interrupt() ?: stopSelf(startId)
             return START_NOT_STICKY
         }
         channel()
@@ -131,7 +133,7 @@ class DlnaSendService : Service() {
                 reason?.let { notify(ENDED, ended(t, it)) }
                 publish(State.Ended(t, reason))
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelf(lastStart)
             }
         }
     }
