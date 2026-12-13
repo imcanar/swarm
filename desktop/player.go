@@ -745,7 +745,7 @@ func (p *player) logCut(c *Cut) {
 		line["peers"], line["phase"] = p.st.Peers, p.st.Phase
 	}
 	b, _ := json.Marshal(line)
-	f, err := os.OpenFile(p.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(p.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}

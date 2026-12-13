@@ -7,12 +7,35 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// The data folder and what the app writes there are the user's alone: an
+// earlier version's 0755 folder is closed too.
+func TestDataIsPrivate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	base, _ := os.UserConfigDir()
+	os.MkdirAll(filepath.Join(base, "Swarm"), 0o755)
+	dir := dataDir()
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("%s: %v %v", dir, info.Mode(), err)
+	}
+	f := openLog(dir)
+	f.Close()
+	newPlayer(newFakeCtl(), nil, filepath.Join(dir, "cuts.jsonl")).logCut(&Cut{})
+	for _, name := range []string{"swarm.log", "cuts.jsonl"} {
+		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("%s: %v %v", name, info.Mode(), err)
+		}
+	}
+}
 
 // TestHelperParent is not a test: TestSignalStopsChild runs it as a separate
 // process that owns a child, the way the app owns mpv.

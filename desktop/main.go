@@ -81,7 +81,7 @@ func app() int {
 
 	conf, script := filepath.Join(data, "input.conf"), filepath.Join(data, "controls.lua")
 	for path, b := range map[string][]byte{conf: inputConf, script: controlsLua} {
-		if err := os.WriteFile(path, b, 0o644); err != nil { // a full disk, say
+		if err := os.WriteFile(path, b, 0o600); err != nil { // a full disk, say
 			log.Print(err)
 			alert(txtCannotPrepare + "\n\n" + err.Error())
 			return 1
@@ -296,7 +296,7 @@ func exitCode(cmd *exec.Cmd) int {
 func notesDue(dir, shown string) bool {
 	p := filepath.Join(dir, "notes-seen")
 	b, err := os.ReadFile(p)
-	os.WriteFile(p, []byte(shown), 0o644)
+	os.WriteFile(p, []byte(shown), 0o600)
 	return err == nil && strings.TrimSpace(string(b)) != shown
 }
 
@@ -305,8 +305,13 @@ func dataDir() string {
 	if err != nil {
 		base = os.TempDir()
 	}
+	// The user's alone: it holds what they watched, their lists and the log.
+	// Earlier versions made it 0755.
 	dir := filepath.Join(base, "Swarm")
-	os.MkdirAll(dir, 0o755)
+	os.MkdirAll(dir, 0o700)
+	if runtime.GOOS != "windows" {
+		os.Chmod(dir, 0o700)
+	}
 	return dir
 }
 
@@ -366,7 +371,7 @@ func flatpakMpv(data string) (string, bool) {
 	path := filepath.Join(data, flatpakWrapper)
 	quoted := "'" + strings.ReplaceAll(data, "'", `'\''`) + "'"
 	script := "#!/bin/sh\nexec flatpak run --filesystem=" + quoted + " io.mpv.Mpv \"$@\"\n"
-	if os.WriteFile(path, []byte(script), 0o755) != nil {
+	if os.WriteFile(path, []byte(script), 0o700) != nil {
 		return "", false
 	}
 	return path, true
