@@ -310,14 +310,13 @@ func dataDir() string {
 	return dir
 }
 
+// ipcPath is where mpv takes its commands: somewhere only this user reaches
+// (mpvIPCPath), as whoever reaches it controls the player.
 func ipcPath(bin string) string {
-	if runtime.GOOS == "windows" {
-		return fmt.Sprintf(`\\.\pipe\swarm-mpv-%d`, os.Getpid())
-	}
-	if filepath.Base(bin) == flatpakWrapper { // Flatpak gives mpv a /tmp of its own
+	if runtime.GOOS != "windows" && filepath.Base(bin) == flatpakWrapper { // Flatpak gives mpv a /tmp of its own
 		return filepath.Join(filepath.Dir(bin), fmt.Sprintf("mpv-%d.sock", os.Getpid()))
 	}
-	return filepath.Join(os.TempDir(), fmt.Sprintf("swarm-mpv-%d.sock", os.Getpid()))
+	return mpvIPCPath()
 }
 
 // mpvBinary is the mpv shipped inside the app (CANALPEER_MPV overrides it for
