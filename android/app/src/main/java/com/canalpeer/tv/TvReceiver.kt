@@ -44,10 +44,12 @@ object TvReceiver {
     private val users = Users()
     private var nsd: NsdManager? = null
     private var registration: NsdManager.RegistrationListener? = null
+    private var listening = false // the screen that started it may have failed to: the next one tries again
 
     fun start(activity: Activity) {
         if (!advertises(touchDevice(activity.packageManager))) return
-        if (!users.up()) return
+        users.up()
+        if (listening) return
         val app = activity.applicationContext
         val port = try {
             Mobile.listen(object : Receiver {
@@ -62,6 +64,7 @@ object TvReceiver {
             Log.e(TAG, "receiver failed", e)
             return
         }
+        listening = true
         Log.i(TAG, "receiver on port $port")
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)
             .takeUnless { it.isNullOrBlank() } ?: Build.MODEL
@@ -87,11 +90,13 @@ object TvReceiver {
         } catch (e: Exception) { // odd firmware: no NSD. Nothing stays half up.
             Log.e(TAG, "advertising failed", e)
             Mobile.stopListening()
+            listening = false
         }
     }
 
     fun stop() {
-        if (!users.down()) return
+        if (!users.down() || !listening) return
+        listening = false
         registration?.let {
             try {
                 nsd?.unregisterService(it)

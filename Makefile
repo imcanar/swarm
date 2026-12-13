@@ -16,12 +16,13 @@ test:
 snapshot:
 	scripts/snapshot-descriptors.py
 
-# anacrolix/torrent: disable_libutp keeps its C++ uTP out (no libc++ in the APK);
+# anacrolix/torrent: disable_libutp (up to v1.64) and purego_utp (go-utp, from v1.65)
+# keep its C++ uTP out, so the APK needs no libc++_shared.so;
 # -checklinkname=0 lets pion link to net internals on Android.
 android-aar: snapshot
 	rm -rf $(BUILDDIR)-android && mkdir -p $(BUILDDIR)-android android/app/libs
 	rsync -a core/ $(BUILDDIR)-android/core/
-	cd $(BUILDDIR)-android/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
+	cd $(BUILDDIR)-android/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -checklinkname=0" -target=android/arm,android/arm64,android/amd64 -androidapi 24 -o $(CURDIR)/android/app/libs/mobile.aar ./mobile
 
 android-test:
 	cd android && ./gradlew testDebugUnitTest
@@ -63,7 +64,7 @@ ios-vendor:
 ios-framework: snapshot
 	rm -rf $(BUILDDIR)-ios && mkdir -p $(BUILDDIR)-ios
 	rsync -a core/ $(BUILDDIR)-ios/core/
-	cd $(BUILDDIR)-ios/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp -ldflags="-s -w -checklinkname=0" -target=ios,iossimulator -iosversion 16.0 -o $(CURDIR)/ios/Frameworks/Mobile.xcframework ./mobile
+	cd $(BUILDDIR)-ios/core && $(HOME)/go/bin/gomobile bind -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -checklinkname=0" -target=ios,iossimulator -iosversion 16.0 -o $(CURDIR)/ios/Frameworks/Mobile.xcframework ./mobile
 
 ios-project: ios-vendor
 	python3 scripts/ios-strings.py

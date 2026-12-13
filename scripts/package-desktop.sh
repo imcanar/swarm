@@ -66,7 +66,7 @@ mac() {
 	fetch mpv-$MPV_VERSION-macos-14-arm.zip $MPV_MAC_SHA
 	stage
 	(cd "$BUILDDIR/desktop" && GOOS=darwin GOARCH=arm64 CGO_ENABLED=1 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$BUILDDIR/swarm" .)
+		go build -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$BUILDDIR/swarm" .)
 	local app=$OUT/Swarm.app
 	rm -rf "$app" && mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 	cp "$BUILDDIR/swarm" "$app/Contents/MacOS/swarm"
@@ -126,7 +126,7 @@ linux() { # x64|arm64
 	local top=$BUILDDIR/linux-$arch dir=$BUILDDIR/linux-$arch/Swarm
 	mkdir -p "$dir"
 	(cd "$BUILDDIR/desktop" && GOOS=linux GOARCH=$goarch CGO_ENABLED=0 \
-		go build -trimpath -tags disable_libutp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$dir/swarm" .)
+		go build -trimpath -tags disable_libutp,purego_utp -ldflags="-s -w -X main.version=$VERSION -X main.build=$BUILD" -o "$dir/swarm" .)
 	cat > "$dir/THIRD-PARTY-NOTICES.txt" <<NOTICE
 Swarm plays video with mpv (https://mpv.io) installed from your distribution;
 it does not include mpv. mpv is licensed under the GNU General Public License
