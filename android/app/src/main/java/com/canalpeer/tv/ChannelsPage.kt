@@ -89,6 +89,7 @@ class ChannelsPage(
     private val listName = root.findViewById<TextView>(R.id.list_name)
     private val picker = root.findViewById<View>(R.id.list_picker)
     private val more = root.findViewById<View>(R.id.more_button)
+    private val bar = listOf(picker, more, root.findViewById(R.id.search_button), root.findViewById<View>(R.id.lists_settings))
     private val adapter = Adapter()
     private var query = ""
     private var reordering = false
@@ -228,6 +229,9 @@ class ChannelsPage(
         icon.visibility = if (l == null) View.VISIBLE else View.GONE
         import.visibility = if (l == null || l.channels.isEmpty()) View.VISIBLE else View.GONE
         new.visibility = if (l == null) View.VISIBLE else View.GONE
+        // Import sits low in the middle: from the bar, Down would rather take the closer rail.
+        val down = if (import.visibility == View.VISIBLE && on) R.id.empty_import else View.NO_ID
+        bar.forEach { it.nextFocusDownId = down }
         if (wasFocused && on) import.takeIf { it.visibility == View.VISIBLE }?.requestFocus()
         // Back from importing the first list on a TV: the remote goes to it, not to the tabs.
         if (wasFocused && !on && tv) recycler.post { focusFirst() }
