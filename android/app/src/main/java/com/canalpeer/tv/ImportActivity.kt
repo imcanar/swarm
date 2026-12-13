@@ -101,7 +101,14 @@ class ImportActivity : Activity() {
     }
 
     private fun openFile() {
-        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        // A TV asks the apps that open files: Fire TV's own picker shows Recent, and the
+        // remote cannot reach its side menu, where Downloads is. File managers such as
+        // X-plore answer GET_CONTENT; with none installed it is the system's picker again.
+        val doc = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        val get = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        val pick = if (!touchDevice(packageManager) && packageManager.queryIntentActivities(get, 0).isNotEmpty()) {
+            Intent.createChooser(get, getString(R.string.open_file))
+        } else doc
         try {
             startActivityForResult(pick, REQ_FILE)
         } catch (e: ActivityNotFoundException) {
