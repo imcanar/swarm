@@ -1,11 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launcher, as the iPhone's HomeView: mark, wordmark, field, Watch, update banner,
-     version, and the settings button top right.
-     Scrolls, so a phone in landscape with the keyboard up still reaches Watch. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- The launcher, as the iPhone's HomeView: two tabs, Channels (the lists) and Watch.
+     The tabs are a bar at the bottom on a phone and a rail on the left on a TV
+     (MainActivity moves them). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/shell"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg">
+    android:background="@color/bg"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:id="@+id/pages"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+    <include
+        layout="@layout/lists_page"
+        android:visibility="gone" />
+
+    <!-- Watch: mark, wordmark, field, Watch, update banner, version, and the settings
+         button top right. Scrolls, so a phone in landscape with the keyboard up still reaches Watch. -->
+    <FrameLayout
+        android:id="@+id/watch_page"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
     <ScrollView
         android:layout_width="match_parent"
@@ -191,10 +210,10 @@
          side of a TV screen: under Watch it pushed the recent channels off it. -->
     <LinearLayout
         android:id="@+id/phone"
-        android:layout_width="200dp"
+        android:layout_width="184dp"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical|start"
-        android:layout_marginStart="48dp"
+        android:layout_marginStart="24dp"
         android:orientation="vertical"
         android:visibility="gone">
 
@@ -211,7 +230,7 @@
             android:layout_marginTop="12dp"
             android:fontFamily="@font/outfit"
             android:textColor="@color/muted"
-            android:textSize="15sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 
     <!-- Opens the settings panel; Up from the field reaches it on a remote. After the
@@ -228,4 +247,23 @@
         android:padding="12dp"
         android:scaleType="fitCenter"
         android:src="@drawable/ic_settings" />
-</FrameLayout>
+    </FrameLayout>
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/panel"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <include
+            android:id="@+id/tab_lists"
+            layout="@layout/tab_button" />
+
+        <include
+            android:id="@+id/tab_watch"
+            layout="@layout/tab_button" />
+    </LinearLayout>
+</LinearLayout>

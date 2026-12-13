@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="resolving">Finding the channel…</string>
     <string name="searching">Looking for peers… (%d connected)</string>
     <string name="loading">Loading…</string>
@@ -101,4 +101,154 @@
     <string name="engine_notif">Swarm engine on: other apps can play channels through it</string>
     <string name="engine_turn_off">Turn off</string>
     <string name="engine_port_busy">Port 6878 is in use: close Ace Stream first.</string>
+
+    <!-- Lists, shared with the iPhone (scripts/ios-strings.py). -->
+    <string name="lists_tab">Channels</string>
+    <string name="watch_tab">Watch</string>
+    <string name="about" tools:ignore="UnusedResources">About</string>
+    <string name="about_text" tools:ignore="UnusedResources">Swarm plays AceStream channels peer to peer. Your lists stay on this device: they are only downloaded from the links you give.</string>
+    <string name="done" tools:ignore="UnusedResources">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="back">Back</string>
+    <string name="check">Check</string>
+    <string name="delete">Delete</string>
+    <string name="remove">Remove</string>
+    <string name="rename">Rename</string>
+    <string name="search">Search the list</string>
+    <string name="list">List</string>
+    <string name="list_options">List options</string>
+    <string name="list_default">List %d</string>
+    <string name="list_empty">This list has no channels yet.</string>
+    <string name="list_deleted">List deleted</string>
+    <string name="lists_none_title">No lists yet</string>
+    <string name="lists_none">Import an M3U list from a link, a file or a pasted text, or make one and add channels from Watch.</string>
+    <string name="lists_not_saved">The lists could not be saved.</string>
+    <string name="new_list">New list</string>
+    <string name="new_list_help">Leave it empty to name it List and a number.</string>
+    <string name="list_name">List name</string>
+    <string name="rename_title">Rename the list</string>
+    <string name="rename_channel">Rename the channel</string>
+    <string name="channel_name">Channel name (empty: none)</string>
+    <string name="delete_ask">Delete «%1$s» and its %2$d channels? It cannot be undone.</string>
+    <string name="no_matches">No channel matches.</string>
+    <string name="no_group">No group</string>
+    <string name="group_open">Open %s</string>
+    <string name="group_close">Close %s</string>
+    <string name="channels">Channels</string>
+    <string name="prev_channel" tools:ignore="UnusedResources">Previous channel</string>
+    <string name="next_channel" tools:ignore="UnusedResources">Next channel</string>
+    <string name="panel_no_list">This channel is in none of your lists.</string>
+    <string name="copy_link">Copy the acestream:// link</string>
+    <string name="save_to">Save to «%s»</string>
+    <string name="saved_to">Saved to «%s»</string>
+    <string name="already_in">It is already in «%s».</string>
+    <string name="favorites">Favourites</string>
+    <string name="fav_add">Add to favourites</string>
+    <string name="fav_remove">Remove from favourites</string>
+    <string name="fav_added">%s is in your favourites now.</string>
+    <string name="fav_removed">%s is no longer in your favourites.</string>
+    <string name="reorder">Reorder</string>
+    <string name="share_m3u">Share as M3U</string>
+    <string name="update">Update</string>
+    <string name="updating">Updating «%s»…</string>
+    <string name="updated">«%1$s» updated: %2$d new, %3$d removed, %4$d in all</string>
+    <string name="update_empty">The link has no channels now: the list stays as it was.</string>
+    <string name="link_act">Link…</string>
+    <string name="link_title">The link «%s» is updated from. Update downloads it again and takes its channels as they are there.</string>
+    <string name="link_field">https://… (empty: no link)</string>
+    <string name="link_saved">Link saved: ⋯ → Update refreshes the list</string>
+    <string name="link_removed">Link removed</string>
+    <string name="guide_act">Guide…</string>
+    <string name="guide_title">Programme guide of «%s»: an XMLTV link, like the url-tvg of M3U lists. What each channel shows appears under its name.</string>
+    <string name="guide_field">https://…/guide.xml.gz (empty: no guide)</string>
+    <string name="guide_saved">Guide saved</string>
+    <string name="guide_removed">Guide removed</string>
+    <string name="guide_loading">Loading the programme guide…</string>
+    <string name="guide_failed">The programme guide could not be loaded: %s</string>
+    <string name="guide_next">then %1$s at %2$s</string>
+    <string name="live_on">On air: %d connected</string>
+    <string name="live_off">Off air: nobody broadcasts it now</string>
+    <string name="import_act">Import</string>
+    <string name="from_link">From a link</string>
+    <string name="from_link_help">The address of an M3U list (https://…). GitHub and IPFS links work too.</string>
+    <string name="link_to_list">https://…</string>
+    <string name="from_text">Or paste the list</string>
+    <string name="import_text">An M3U list, or acestream:// links or content ids, one per line (a name may go before or after). Also a Swarm or CanalPeer backup (.json): all its lists come in.</string>
+    <string name="open_file">Open a file…</string>
+    <string name="import_into_label">Save to</string>
+    <string name="as_new_list">A new list</string>
+    <string name="found">Found</string>
+    <string name="found_named">Found: «%s»</string>
+    <string name="import_new">It will be saved as a new list.</string>
+    <string name="import_into">Its new channels will be added to «%s».</string>
+    <string name="and_more">and %d more</string>
+    <string name="added">%1$d of %2$d channels added to «%3$s»</string>
+    <string name="all_there">All those channels were in the list already.</string>
+    <string name="no_channels_link">No channels found at that link.</string>
+    <string name="no_channels_text">No channels found in that text.</string>
+    <string name="fetch_bad_link">That is not an http:// or https:// link.</string>
+    <string name="fetch_cant_open">That link cannot be opened.</string>
+    <string name="fetch_failed">The link could not be opened. Check it, or try with the VPN on.</string>
+    <string name="fetch_cut">The download was cut off. Try again.</string>
+    <string name="fetch_too_big">That link is too big to be a channel list.</string>
+    <string name="fetch_answered">The link answered «%s».</string>
+    <string name="fetch_busy">The site limits downloads: try again later, or with the VPN on or off.</string>
+    <string name="info_act">Information…</string>
+    <string name="info_channels">Channels</string>
+    <string name="info_named">With a name</string>
+    <string name="info_logos">With a logo</string>
+    <string name="info_logo_from">from %s</string>
+    <string name="info_tvg">With a guide id (tvg-id)</string>
+    <string name="info_groups">Groups</string>
+    <string name="info_none">None</string>
+    <string name="info_guide">Programme guide (EPG)</string>
+    <string name="info_guide_now">%1$s, %2$d channels with a show now</string>
+    <string name="info_link">Link to update it</string>
+    <string name="info_no">No</string>
+    <string name="info_live">On air now</string>
+    <string name="info_live_counts">%1$d on · %2$d off · %3$d not checked yet</string>
+    <string name="info_live_checking">Checking…</string>
+    <string name="info_of">%1$d of %2$d</string>
+    <string name="guide_page">the link opens a web page, not the guide file (XMLTV)</string>
+    <string name="guide_not_xml">the link is not an XMLTV guide</string>
+    <string name="guide_lfs">the link gives a Git LFS pointer, not the guide file</string>
+    <string name="guide_xz">the guide is compressed with xz, which the app does not read</string>
+    <string name="guide_bz">the guide is compressed with bzip2, which the app does not read</string>
+    <string name="guide_json">the link gives JSON data, not an XMLTV guide</string>
+    <string name="guide_empty">the link gives an empty file</string>
+    <string name="guide_answered">the link answered «%s»</string>
+    <string name="guide_no_download">it could not be downloaded</string>
+    <string name="guide_webgrab">the link is a WebGrab+Plus settings file (the program that makes guides), not a guide: it has no shows</string>
+    <string name="guide_xml_none">it is XML but has no shows</string>
+    <string name="guide_xml_bad">the guide\'s XML is broken</string>
+    <string name="guide_no_progs">The guide has %d channels but no shows.</string>
+    <string name="guide_no_match">None of its %d channels matches the list\'s, by tvg-id or by name.</string>
+    <string name="guide_old">The guide is out of date: its shows run from %1$s to %2$s.</string>
+    <string name="guide_elsewhen">%1$d channels match, but the guide has nothing for now: its shows run from %2$s to %3$s.</string>
+    <string name="guide_known">The guide knows %1$d of the %2$d channels.</string>
+    <string name="backup_title">Backup of the lists</string>
+    <string name="backup_export">Export</string>
+    <string name="backup_import">Import</string>
+    <string name="backup_help">Every list in one file, favourites included, to take them to another device. Importing one adds its lists to yours: nothing here is lost.</string>
+    <string name="backup_failed">The backup could not be made.</string>
+    <string name="backup_bad">That file is not a Swarm or CanalPeer backup.</string>
+    <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
+    <string name="source_code" tools:ignore="UnusedResources">Swarm\'s code on GitHub</string>
+    <string name="file_unreadable">That file could not be read.</string>
+    <string name="lists_full">There is no room for more lists (200 at most): delete one first.</string>
+    <string name="guide_cant_open">the link cannot be opened</string>
+    <string name="guide_bad_zip">the guide is a broken zip file</string>
+    <string name="guide_zip_empty">the guide\'s zip file is empty</string>
+    <string name="guide_bad_gzip">the guide is a broken gzip file</string>
+    <string name="guide_format">the guide is in %s, which the app does not read</string>
+    <string name="no_notes" tools:ignore="UnusedResources">This version has no notes.</string>
+    <string name="whats_new_title" tools:ignore="UnusedResources">What\'s new</string>
+    <string name="got_it" tools:ignore="UnusedResources">Got it</string>
+    <string name="backup_act">Backup of the lists…</string>
+    <string name="reorder_touch">Hold a channel and drag it to its place. Back when done.</string>
+    <string name="reorder_tv">OK on a channel picks it up; Up and Down move it; OK leaves it. Back when done.</string>
+    <string name="no_file_picker">This device has no file picker. Import from a link instead.</string>
+    <string name="no_share">No app here can share it.</string>
 </resources>

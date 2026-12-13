@@ -14,7 +14,7 @@ class StringsTest {
     private val placeholder = Regex("""%(\d+\$)?[-#+ 0,(]*\d*(\.\d+)?[a-zA-Z%]|%""")
 
     private fun strings(dir: String): Map<String, String> =
-        Regex("""<string name="([^"]+)">(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
+        Regex("""<string name="([^"]+)"[^>]*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
             .findAll(File(res, "$dir/strings.xml").readText())
             .associate { it.groupValues[1] to it.groupValues[2] }
 

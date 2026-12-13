@@ -1,0 +1,264 @@
+package com.canalpeer.tv
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.PopupMenu
+import android.widget.TextView
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
+
+/**
+ * Reads a list file's text whatever it was saved as: UTF-8 (with or without a
+ * byte-order mark), UTF-16 (Windows Notepad's "Unicode"), or Windows-1252 (old
+ * Spanish lists) when it is not valid UTF-8.
+ */
+fun readText(b: ByteArray): String {
+    fun has(vararg p: Int) = b.size >= p.size && p.indices.all { b[it].toInt() and 0xff == p[it] }
+    return when {
+        has(0xef, 0xbb, 0xbf) -> String(b, 3, b.size - 3, Charsets.UTF_8)
+        has(0xff, 0xfe) -> String(b, 2, b.size - 2, Charsets.UTF_16LE)
+        has(0xfe, 0xff) -> String(b, 2, b.size - 2, Charsets.UTF_16BE)
+        else -> try {
+            Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(b)).toString()
+        } catch (e: CharacterCodingException) {
+            String(b, Charset.forName("windows-1252"))
+        }
+    }
+}
+
+/** Import a list: from a link, a pasted text or a file; or a backup's lists. */
+class ImportActivity : Activity() {
+    private lateinit var link: EditText
+    private lateinit var text: EditText
+    private lateinit var go: Button
+    private lateinit var again: Button
+    private lateinit var error: TextView
+    private var into: Int? = null // null: as a new list
+    private var found: FoundList? = null
+    private var fetch: Lists.Fetch? = null
+    private var busy = false
+    private var fileText: String? = null // a file opened: too big for the field, kept here
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_import)
+        Lists.init(this)
+        link = findViewById(R.id.import_link)
+        text = findViewById(R.id.import_text)
+        go = findViewById(R.id.import_go)
+        again = findViewById(R.id.import_again)
+        error = findViewById(R.id.import_error)
+        into = intent.getIntExtra(EXTRA_INTO, -1).takeIf { it in Lists.lists.indices && !Lists.lists[it].fav }
+        findViewById<View>(R.id.import_back).setOnClickListener { finish() }
+        findViewById<View>(R.id.import_paste).setOnClickListener { paste() }
+        findViewById<View>(R.id.import_file).setOnClickListener { openFile() }
+        findViewById<View>(R.id.import_into).setOnClickListener { pickInto(it) }
+        go.setOnClickListener { if (found == null) check() else save() }
+        again.setOnClickListener { showFound(null) }
+        link.setOnEditorActionListener { _, action, _ -> (action == EditorInfo.IME_ACTION_GO).also { if (it) check() } }
+        // At most 560dp wide, as a sheet: full width below that.
+        val form = findViewById<View>(R.id.import_form)
+        val max = (560 * resources.displayMetrics.density).toInt()
+        form.post {
+            if (form.width > max) {
+                val side = (form.width - max) / 2
+                form.setPadding(side, form.paddingTop, side, form.paddingBottom)
+            }
+        }
+        renderInto()
+        if (!touchDevice(packageManager)) link.requestFocus()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        fetch?.cancel()
+    }
+
+    // A TV remote cannot paste into the field.
+    private fun paste() {
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip
+        val t = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+        if (t.isNullOrEmpty()) return Lists.say(getString(R.string.paste_empty))
+        // A link goes in the link field; anything else is a list to read.
+        if (!t.contains('\n') && isWebLink(t)) {
+            link.setText(t)
+            link.setSelection(t.length)
+        } else {
+            text.setText(t)
+        }
+        go.requestFocus()
+    }
+
+    private fun openFile() {
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        try {
+            startActivityForResult(pick, REQ_FILE)
+        } catch (e: ActivityNotFoundException) {
+            Lists.say(getString(R.string.no_file_picker)) // Fire TV has no document picker
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_FILE || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { s ->
+                val b = s.readNBytesCompat(MAX_FILE + 1)
+                if (b.size > MAX_FILE) return showError(Msg(R.string.fetch_too_big))
+                b
+            }
+        } catch (e: Exception) {
+            null
+        } ?: return showError(Msg(R.string.file_unreadable))
+        fileText = readText(bytes)
+        check()
+    }
+
+    private fun check() {
+        if (busy) return
+        hideKeyboard()
+        showError(null)
+        val pasted = fileText ?: text.text.toString()
+        fileText = null
+        val l = link.text.toString().trim()
+        when {
+            pasted.isNotBlank() && isBackup(pasted) -> {
+                working(true)
+                Lists.restoreBackup(pasted) { m ->
+                    working(false)
+                    if (m.res == R.string.backup_done) {
+                        Lists.say(m)
+                        finish()
+                    } else {
+                        showError(m)
+                    }
+                }
+            }
+            pasted.isNotBlank() -> {
+                working(true)
+                Lists.parse(pasted) { f ->
+                    working(false)
+                    if (f.channels.isEmpty()) showError(Msg(R.string.no_channels_text)) else showFound(f)
+                }
+            }
+            l.isNotEmpty() -> {
+                if (!isWebLink(l)) return showError(Msg(R.string.fetch_bad_link))
+                working(true)
+                fetch = Lists.fetch(l) { f, err ->
+                    working(false)
+                    when {
+                        f == null -> showError(err ?: Msg(R.string.fetch_failed))
+                        f.channels.isEmpty() -> showError(Msg(R.string.no_channels_link))
+                        else -> showFound(f)
+                    }
+                }
+            }
+            else -> link.requestFocus()
+        }
+    }
+
+    private fun save() {
+        val f = found ?: return
+        working(true)
+        Lists.keep(f, into) { m ->
+            working(false)
+            if (m.res == R.string.lists_not_saved || m.res == R.string.lists_full) return@keep showError(m)
+            Lists.say(m)
+            finish()
+        }
+    }
+
+    private fun working(on: Boolean) {
+        busy = on
+        go.isEnabled = !on
+        go.text = if (on) "…" else getString(if (found == null) R.string.check else R.string.save)
+    }
+
+    private fun showError(m: Msg?) {
+        error.text = m?.let { text(it) }
+        error.visibility = if (m == null) View.GONE else View.VISIBLE
+    }
+
+    private fun showFound(f: FoundList?) {
+        found = f
+        findViewById<View>(R.id.import_ask).visibility = if (f == null) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.import_found).visibility = if (f == null) View.GONE else View.VISIBLE
+        again.visibility = if (f == null) View.GONE else View.VISIBLE
+        go.text = getString(if (f == null) R.string.check else R.string.save)
+        // A list found at a link may name itself: a new list takes that name.
+        if (f == null) return run { go.requestFocus() }
+        val c = f.channels
+        val n = c.size
+        findViewById<TextView>(R.id.found_title).text = f.name?.let { getString(R.string.found_named, it) } ?: getString(R.string.found)
+        val groups = grouped(c).count { it.key.isNotEmpty() }
+        val rows = listOf(
+            getString(R.string.info_channels) to n.toString(),
+            getString(R.string.info_named) to getString(R.string.info_of, c.count { it.name.isNotEmpty() }, n),
+            getString(R.string.info_logos) to getString(R.string.info_of, c.count { !it.logo.isNullOrEmpty() }, n),
+            getString(R.string.info_groups) to if (groups == 0) getString(R.string.info_none) else groups.toString(),
+            getString(R.string.info_guide) to (host(f.epg) ?: getString(R.string.info_no)),
+        ) + listOfNotNull(host(f.source)?.let { getString(R.string.info_link) to it })
+        findViewById<TextView>(R.id.found_counts).text = rows.joinToString("\n") { (k, v) -> "$k: $v" }
+        val names = c.take(8).joinToString("\n") { ch ->
+            title(ch) + (ch.group?.takeIf { it.isNotEmpty() }?.let { "  ·  $it" } ?: "")
+        }
+        findViewById<TextView>(R.id.found_names).text = if (n > 8) names + "\n" + getString(R.string.and_more, n - 8) else names
+        renderInto()
+        go.requestFocus()
+        findViewById<View>(R.id.import_scroll).scrollTo(0, 0)
+    }
+
+    private fun pickInto(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        m.menu.add(0, -1, 0, R.string.as_new_list)
+        Lists.lists.forEachIndexed { i, l -> if (!l.fav) m.menu.add(0, i, i + 1, l.name) }
+        m.setOnMenuItemClickListener {
+            into = it.itemId.takeIf { i -> i >= 0 }
+            renderInto()
+            true
+        }
+        m.show()
+    }
+
+    private fun renderInto() {
+        val l = into?.let { Lists.lists.getOrNull(it) }
+        findViewById<Button>(R.id.import_into).text = l?.name ?: getString(R.string.as_new_list)
+        findViewById<TextView>(R.id.import_where).text =
+            if (l != null) getString(R.string.import_into, l.name) else getString(R.string.import_new)
+    }
+
+    private fun hideKeyboard() {
+        currentFocus?.let { getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+    }
+
+    companion object {
+        const val EXTRA_INTO = "into"
+        private const val REQ_FILE = 7
+        private const val MAX_FILE = 20 shl 20
+    }
+}
+
+/** Up to [max] bytes (InputStream.readNBytes is Android 13+). */
+private fun java.io.InputStream.readNBytesCompat(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (out.size() < max) {
+        val n = read(buf, 0, minOf(buf.size, max - out.size()))
+        if (n < 0) break
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}

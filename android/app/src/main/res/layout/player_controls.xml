@@ -113,6 +113,55 @@
         android:layout_gravity="bottom"
         android:orientation="vertical">
 
+        <!-- The channel playing, as its list names it, and what it shows now; the
+             button opens the list's channels. Gone while no list has it. -->
+        <LinearLayout
+            android:id="@+id/nowRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginEnd="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/channelsButton"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:background="@drawable/control_bg"
+                android:contentDescription="@string/channels"
+                android:padding="14dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_tab_lists" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/nowName"
+                    style="@style/ControlTime"
+                    android:layout_width="match_parent"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/nowShow"
+                    style="@style/ControlTime"
+                    android:layout_width="match_parent"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textColor="@color/text"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- The device's media volume, the same the side buttons move. On a TV the
              arrows reach it; left and right move the bar, so they cannot leave it
              for the mute button: down from the centre lands on that button. -->

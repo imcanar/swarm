@@ -27,7 +27,7 @@ struct ImportSheet: View {
             .scrollContentBackground(.hidden)
             .background(Color.bg.ignoresSafeArea())
             .font(.outfit(.body))
-            .navigationTitle(t("import"))
+            .navigationTitle(t("import_act"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("cancel")) { dismiss() } }

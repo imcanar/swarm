@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The channel playing, in the player's panel: an accent tint; the ring where the remote is. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape><corners android:radius="10dp" /><solid android:color="#2ef2b33d" /><stroke android:width="3dp" android:color="@color/accent" /></shape>
+    </item>
+    <item>
+        <shape><corners android:radius="10dp" /><solid android:color="#2ef2b33d" /></shape>
+    </item>
+</selector>
