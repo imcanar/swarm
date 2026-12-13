@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"rsc.io/qr"
 )
@@ -71,10 +72,18 @@ func Listen(r Receiver) (int, error) {
 	if receiver.srv != nil {
 		receiver.srv.Close()
 	}
-	receiver.srv = &http.Server{Handler: lanHost(mux)}
+	receiver.srv = lanServer(mux)
 	receiver.port = ln.Addr().(*net.TCPAddr).Port
 	go receiver.srv.Serve(ln)
 	return receiver.port, nil
+}
+
+// lanServer serves h to the LAN, Host checked (lanHost). Anyone there may
+// connect, so a connection that never sends its headers, or sits idle
+// between requests, is dropped. No read or write timeout: /live.ts streams
+// for hours.
+func lanServer(h http.Handler) *http.Server {
+	return &http.Server{Handler: lanHost(h), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 }
 
 // lanHost refuses a Host that is not an IP literal or a .local name: a web
