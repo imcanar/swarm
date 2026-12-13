@@ -56,6 +56,8 @@ func restoreLists(dir, text string) (restoreResult, error) {
 		return restoreResult{}, errNotBackup
 	}
 	in = cleanLists(in)
+	listsMu.Lock()
+	defer listsMu.Unlock()
 	ls := loadLists(dir)
 	var r restoreResult
 	find := func(l List) int {
@@ -68,7 +70,12 @@ func restoreLists(dir, text string) (restoreResult, error) {
 	}
 	for _, l := range in {
 		i := find(l)
+		// Both are clean: within the caps here, cleanLists drops nothing
+		// after, and the counts say what was really stored.
 		if i < 0 {
+			if len(ls) == maxLists {
+				continue
+			}
 			ls = append(ls, l)
 			r.Added++
 			r.Channels += len(l.Channels)
@@ -80,7 +87,7 @@ func restoreLists(dir, text string) (restoreResult, error) {
 		}
 		n := 0
 		for _, c := range l.Channels {
-			if !had[c.ID] {
+			if !had[c.ID] && len(ls[i].Channels) < maxListChannels {
 				ls[i].Channels = append(ls[i].Channels, c)
 				n++
 			}
@@ -95,7 +102,7 @@ func restoreLists(dir, text string) (restoreResult, error) {
 		r.Channels += n
 	}
 	r.Lists = cleanLists(ls)
-	if err := saveLists(dir, r.Lists); err != nil {
+	if err := writeLists(dir, r.Lists); err != nil {
 		return restoreResult{}, err
 	}
 	return r, nil

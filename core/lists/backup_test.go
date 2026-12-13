@@ -2,9 +2,58 @@ package lists
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// The summary counts what was stored: lists past maxLists, and channels past
+// maxListChannels, are not.
+func TestRestoreCountsWithinCaps(t *testing.T) {
+	dir := t.TempDir()
+	var have []List
+	for i := range maxLists - 1 {
+		have = append(have, List{Name: fmt.Sprintf("L%d", i)})
+	}
+	have[0].Channels = make([]Channel, maxListChannels-1)
+	for i := range have[0].Channels {
+		have[0].Channels[i] = Channel{ID: fmt.Sprintf("%040x", i+1)}
+	}
+	if err := saveLists(dir, cleanLists(have)); err != nil {
+		t.Fatal(err)
+	}
+	in := []List{
+		{Name: "L0", Channels: []Channel{{ID: idA}, {ID: idB}}}, // room for one
+		{Name: "New1", Channels: []Channel{{ID: idA}}},          // room for this list
+		{Name: "New2", Channels: []Channel{{ID: idB}}},          // and not this one
+	}
+	b, _ := json.Marshal(in)
+	r, err := restoreLists(dir, string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Added != 1 || r.Joined != 1 || r.Channels != 2 || len(r.Lists) != maxLists {
+		t.Fatalf("added %d joined %d channels %d lists %d", r.Added, r.Joined, r.Channels, len(r.Lists))
+	}
+}
+
+// Restores run one at a time: none of them is lost.
+func TestConcurrentRestoresKeepEveryList(t *testing.T) {
+	dir := t.TempDir()
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			restoreLists(dir, fmt.Sprintf(`[{"name":"L%d","channels":[{"id":"%s"}]}]`, i, idA))
+		}()
+	}
+	wg.Wait()
+	if n := len(loadLists(dir)); n != 8 {
+		t.Fatalf("%d lists after 8 restores", n)
+	}
+}
 
 // A backup from one device joins the lists of another without losing any.
 func TestBackupRestore(t *testing.T) {

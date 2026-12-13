@@ -392,11 +392,12 @@ func notGuide(head []byte) error {
 // readZippedGuide reads the guide inside a zip file: the first entry named
 // .xml (or .xml.gz), else the biggest.
 func readZippedGuide(r io.Reader, now time.Time) (*guide, error) {
-	b, err := io.ReadAll(io.LimitReader(r, guideMaxBytes))
+	ra, size, done, err := spoolZip(r)
 	if err != nil {
-		return nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+		return nil, err
 	}
-	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	defer done()
+	zr, err := zip.NewReader(ra, size)
 	if err != nil {
 		return nil, errors.New("the guide is not a valid zip file")
 	}
@@ -420,6 +421,32 @@ func readZippedGuide(r io.Reader, now time.Time) (*guide, error) {
 	}
 	defer rc.Close()
 	return readXMLTV(io.LimitReader(rc, guideMaxBytes), now)
+}
+
+// zipMaxMemory bounds a zipped guide held in memory, where no temporary file
+// can be had (Go's temporary directory may not exist on Android).
+const zipMaxMemory = 50 << 20
+
+// spoolZip holds a zip, which is read from its end, in a temporary file, up
+// to guideMaxBytes; done removes it.
+func spoolZip(r io.Reader) (ra io.ReaderAt, size int64, done func(), err error) {
+	r = io.LimitReader(r, guideMaxBytes)
+	if f, ferr := os.CreateTemp("", "guide-*.zip"); ferr == nil {
+		done = func() { f.Close(); os.Remove(f.Name()) }
+		if size, err = io.Copy(f, r); err != nil {
+			done()
+			return nil, 0, nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+		}
+		return f, size, done, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r, zipMaxMemory+1))
+	if err != nil {
+		return nil, 0, nil, fmt.Errorf("the guide could not be downloaded: %v", err)
+	}
+	if len(b) > zipMaxMemory {
+		return nil, 0, nil, errors.New("the guide's zip file is too big")
+	}
+	return bytes.NewReader(b), int64(len(b)), func() {}, nil
 }
 
 // isHTML tells a web page from its first bytes.

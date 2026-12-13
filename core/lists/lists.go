@@ -1,7 +1,6 @@
 package lists
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -50,6 +50,7 @@ const (
 	maxLists        = 200
 	maxListChannels = 5000
 	maxNameRunes    = 120
+	maxLineBytes    = 1 << 20 // a list line past it is skipped
 	listsFile       = "lists.json"
 )
 
@@ -66,8 +67,19 @@ func loadLists(dir string) []channelList {
 	return cleanLists(ls)
 }
 
+// listsMu serializes the writes to lists.json: a restore reads, joins and
+// saves, and a save landing in between would be lost.
+var listsMu sync.Mutex
+
 // saveLists replaces lists.json whole.
 func saveLists(dir string, ls []channelList) error {
+	listsMu.Lock()
+	defer listsMu.Unlock()
+	return writeLists(dir, ls)
+}
+
+// writeLists is saveLists with listsMu held.
+func writeLists(dir string, ls []channelList) error {
 	b, err := json.MarshalIndent(ls, "", "  ")
 	if err != nil {
 		return err
@@ -225,10 +237,13 @@ func parseList(text string) (channels []listChannel, epg string) {
 	pending := ""       // the name an #EXTINF line gave the next link
 	logo, tvg := "", "" // that #EXTINF's tvg-logo and tvg-id
 	group := ""         // the group-title of that #EXTINF, or the last #EXTGRP
-	sc := bufio.NewScanner(strings.NewReader(text))
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(strings.TrimPrefix(sc.Text(), string(rune(0xFEFF))))
+	for rest := text; rest != ""; {
+		var raw string
+		raw, rest, _ = strings.Cut(rest, "\n")
+		if len(raw) > maxLineBytes {
+			continue // no channel needs it: skipped, not the end of the list
+		}
+		line := strings.TrimSpace(strings.TrimPrefix(raw, string(rune(0xFEFF))))
 		if line == "" {
 			continue
 		}

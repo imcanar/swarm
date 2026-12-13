@@ -91,6 +91,14 @@ func TestParseChannelsM3U(t *testing.T) {
 
 // A backup of the lists pasted or opened as a list: its channels, with their
 // names, groups and logos, not channels named "id" after the key.
+// A line too long to be a channel is skipped; the channels after it stay.
+func TestParseChannelsSkipsOverlongLine(t *testing.T) {
+	text := "#EXTM3U\nacestream://" + idA + " Uno\n#EXTINF:-1," + strings.Repeat("x", maxLineBytes) + "\nacestream://" + idB + " Dos\n"
+	if got := parseChannels(text); len(got) != 2 || got[1].ID != idB || got[1].Name != "Dos" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 func TestParseChannelsJSON(t *testing.T) {
 	text := `{"kind": "canalpeer-lists", "version": 1, "saved": 1, "lists": [
  {"name": "Uno", "channels": [
