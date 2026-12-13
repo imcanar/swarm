@@ -26,7 +26,10 @@ object Logos {
     private const val RETRY_MS = 600_000L
 
     private val main = Handler(Looper.getMainLooper())
-    private val memory = LruCache<String, Bitmap>(600)
+    // In bytes, an eighth of the heap: 600 logos of 57 KB would crowd a small TV heap.
+    private val memory = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 8).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
     private val failed = HashMap<String, Long>() // a logo that failed is tried again after a while
     private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
     private val disk = Executors.newFixedThreadPool(2)
