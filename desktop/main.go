@@ -209,12 +209,15 @@ func app() int {
 			})
 	}
 	runFlow(first, links, launch, play)
-	releaseInstance(instance) // a link opened from now on starts a new window
+	// A link opened from now on waits for this instance to end, then opens a
+	// new window: not one started while the update below swaps the install.
+	busyInstance(instance)
 	if s := up.staged(); s != nil {
 		if err := applyUpdate(s, target, data, runtime.GOOS); err != nil {
 			log.Print("update: ", err)
 		}
 	}
+	releaseInstance(instance)
 	return 0
 }
 
