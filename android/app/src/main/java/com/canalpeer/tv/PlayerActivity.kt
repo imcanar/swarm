@@ -379,6 +379,11 @@ class PlayerActivity : Activity() {
     private fun stopPlayback() {
         main.removeCallbacksAndMessages(null)
         later.removeCallbacks(vpnSwitch)
+        // Left (or restarted) before a new route settled: it applies all the same, as in the launcher.
+        if (vpnPending) {
+            vpnPending = false
+            Mobile.setVpn(vpnMode, historyDir())
+        }
         player?.release()
         player = null
         updatePip()
@@ -389,12 +394,15 @@ class PlayerActivity : Activity() {
 
     // Same channel, new route: the session restarts, as Stop and play again would. Once
     // the choice settles: arrowing across Auto, On and Off on a TV passes through On.
+    private var vpnPending = false
     private val vpnSwitch = Runnable {
+        vpnPending = false
         Mobile.setVpn(vpnMode, historyDir())
         restartSession()
     }
 
     private fun switchVpn(@Suppress("UNUSED_PARAMETER") mode: String) {
+        vpnPending = true
         later.removeCallbacks(vpnSwitch)
         later.postDelayed(vpnSwitch, 800)
     }

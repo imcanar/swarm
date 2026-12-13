@@ -2,11 +2,13 @@ package com.canalpeer.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Application
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -14,6 +16,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import android.util.Log
 import java.io.File
+import java.lang.ref.WeakReference
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
@@ -82,6 +85,11 @@ object Updater {
     private var downloading = false // main thread
     private var progress: (Int) -> Unit = {}
     private var done: (Boolean) -> Unit = {}
+    // Android 10+ silently refuses an installer started from the background: it opens
+    // from a screen of the app in front, now or when one next comes to the front.
+    private var resumed: WeakReference<Activity>? = null // main thread
+    private var ready: File? = null // downloaded and checked, its installer not opened yet
+    private var hooked = false
 
     /** A download is running: its progress and end go to these callbacks from now on. Returns whether one is. */
     fun follow(onProgress: (Int) -> Unit, onDone: (Boolean) -> Unit): Boolean {
@@ -92,7 +100,12 @@ object Updater {
     }
 
     /** Calls back on the main thread with a newer release, or never: no network bothers nobody. */
-    fun check(activity: Activity, onNewer: (Release) -> Unit) = thread {
+    fun check(activity: Activity, onNewer: (Release) -> Unit): Thread {
+        hook(activity.application) // from onCreate: this screen's own resume is seen
+        return thread { checkNow(activity, onNewer) }
+    }
+
+    private fun checkNow(activity: Activity, onNewer: (Release) -> Unit) {
         val bodies = arrayOfNulls<String>(LATEST.size)
         LATEST.mapIndexed { i, url ->
             thread {
@@ -105,6 +118,25 @@ object Updater {
         }.forEach { it.join() }
         val latest = pickLatest(bodies.toList())
         if (latest != null && latest.code > BuildConfig.VERSION_CODE) activity.runOnUiThread { onNewer(latest) }
+    }
+
+    private fun hook(app: Application) {
+        if (hooked) return
+        hooked = true
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) {
+                resumed = WeakReference(a)
+                if (ready != null) openInstaller(a)
+            }
+            override fun onActivityPaused(a: Activity) {
+                if (resumed?.get() === a) resumed = null
+            }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
     }
 
     /**
@@ -161,8 +193,9 @@ object Updater {
 
     // The application context: the screen that asked may be gone before the download ends.
     private fun install(app: Context, release: Release) = thread {
-        val opened = try {
-            val apk = File(app.cacheDir, "update.apk")
+        val apk = try {
+            File(app.cacheDir, "update.apk").delete() // where it was before it got a folder the provider shares
+            val apk = File(File(app.cacheDir, "update").apply { mkdirs() }, "update.apk")
             // The first source that serves the APK; the next one if it is blocked.
             var error: Exception? = null
             for (url in release.urls) {
@@ -181,21 +214,41 @@ object Updater {
                 apk.delete()
                 throw IllegalStateException("the download is not Swarm")
             }
-            val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", apk)
-            app.startActivity(Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
-            true
+            apk
         } catch (e: Exception) {
             main.post { Toast.makeText(app, R.string.update_failed, Toast.LENGTH_LONG).show() }
-            false
+            null
         }
         main.post {
-            downloading = false
-            done(opened)
-            progress = {}
-            done = {}
+            if (apk == null) return@post finish(false)
+            ready = apk
+            // Nothing of the app in front: it opens at the next resume; the banner shows the download till then.
+            resumed?.get()?.let(::openInstaller)
         }
+    }
+
+    // Main thread, from a resumed screen of the app.
+    private fun openInstaller(a: Activity) {
+        val apk = ready ?: return
+        ready = null
+        val opened = try {
+            val uri = FileProvider.getUriForFile(a, "${a.packageName}.files", apk)
+            a.startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            true
+        } catch (e: Exception) {
+            Toast.makeText(a, R.string.update_failed, Toast.LENGTH_LONG).show()
+            false
+        }
+        finish(opened)
+    }
+
+    private fun finish(opened: Boolean) {
+        downloading = false
+        done(opened)
+        progress = {}
+        done = {}
     }
 
     // Reports whole percents only, so the UI is posted ~100 times, not per buffer.

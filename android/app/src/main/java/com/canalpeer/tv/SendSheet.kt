@@ -238,6 +238,7 @@ class SendSheet(
             main.post {
                 sending = false
                 if (ok) { // even with the sheet closed meanwhile: the TV plays it, this phone stops
+                    if (activity.isFinishing || activity.isDestroyed) return@post // it stopped already
                     close()
                     onSent(t)
                 } else if (opening == gen) {

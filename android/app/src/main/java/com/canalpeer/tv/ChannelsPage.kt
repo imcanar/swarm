@@ -172,7 +172,8 @@ class ChannelsPage(
         listName.text = l?.name ?: a.getString(R.string.lists_tab)
         a.findViewById<View>(R.id.list_picker_arrow).visibility = if (Lists.lists.isEmpty()) View.GONE else View.VISIBLE
         more.visibility = if (l == null) View.GONE else View.VISIBLE
-        a.findViewById<View>(R.id.search_button).visibility = if (l == null || l.channels.isEmpty()) View.GONE else View.VISIBLE
+        // No search while reordering: a move takes the rows' positions in the whole list.
+        a.findViewById<View>(R.id.search_button).visibility = if (l == null || l.channels.isEmpty() || reordering) View.GONE else View.VISIBLE
         renderNote(l)
         val items = items(l)
         renderEmpty(l, items)
@@ -181,7 +182,8 @@ class ChannelsPage(
 
     private fun items(l: ChannelList?): List<Item> {
         if (l == null || l.channels.isEmpty()) return emptyList()
-        if (query.isNotEmpty()) return l.channels.filter(::matches).map { Item.Row(it) } // every match, whatever group it is in
+        // Every match, whatever group it is in; never while reordering, whose moves are by position in the list.
+        if (query.isNotEmpty() && !reordering) return l.channels.filter(::matches).map { Item.Row(it) }
         val groups = Lists.groups(l)
         val named = groups.size > 1 || groups.firstOrNull()?.key?.isNotEmpty() == true
         if (!named || reordering) return l.channels.map { Item.Row(it) }
@@ -398,12 +400,12 @@ class ChannelsPage(
         if (tv) recycler.post { focusFirst() }
     }
 
-    private fun endReorder() {
+    private fun endReorder(focus: Boolean = true) {
         drop()
         reordering = false
         render()
         recycler.scrollToPosition(0)
-        if (tv) recycler.post { focusFirst() }
+        if (tv && focus) recycler.post { focusFirst() }
     }
 
     // Search.
@@ -411,6 +413,7 @@ class ChannelsPage(
     private fun toggleSearch() = if (search.visibility == View.VISIBLE) closeSearch() else openSearch()
 
     private fun openSearch() {
+        if (reordering) endReorder(focus = false) // a filtered list would move the wrong channels; the remote goes to the field
         search.visibility = View.VISIBLE
         search.requestFocus()
         if (!tv) a.getSystemService(InputMethodManager::class.java).showSoftInput(search, 0)
