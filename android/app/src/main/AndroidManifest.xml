@@ -23,7 +23,12 @@
         </intent>
     </queries>
 
+    <!-- No backup or device transfer: a restored engine setting would start the
+         foreground engine on a new device unasked. -->
     <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
         android:label="Swarm"
