@@ -216,7 +216,15 @@ class PlayerActivity : Activity() {
         setIntent(Intent(intent).setData(Uri.parse(aceLink(id))))
         sendSheet.close()
         restartSession()
-        if (!panel.isOpen) controls.touched() // the new channel's name shows, unless the panel covers it
+        // The new channel's name shows, unless the panel covers it. A TV says it in a toast
+        // instead: its controls would take the arrows the next change needs, and put the
+        // focus on Stop, where the next OK would close the player.
+        if (!panel.isOpen) {
+            if (touch) controls.touched() else {
+                seekToast?.cancel()
+                seekToast = Toast.makeText(this, nowName(), Toast.LENGTH_SHORT).also { it.show() }
+            }
+        }
         renderNow()
         panel.render()
     }
