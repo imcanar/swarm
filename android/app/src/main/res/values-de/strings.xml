@@ -250,5 +250,4 @@
     <string name="reorder_tv">OK auf einem Kanal nimmt ihn auf; Hoch und Runter verschieben ihn; OK legt ihn ab. Zurück zum Beenden.</string>
     <string name="no_file_picker">Dieses Gerät hat keine Dateiauswahl. Importiere stattdessen aus einem Link.</string>
     <string name="no_share">Keine App hier kann es teilen.</string>
-    <string name="channel_options">Kanaloptionen</string>
 </resources>

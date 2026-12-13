@@ -250,5 +250,4 @@
     <string name="reorder_tv">OK sur une chaîne la prend ; Haut et Bas la déplacent ; OK la pose. Retour pour finir.</string>
     <string name="no_file_picker">Cet appareil n\'a pas de sélecteur de fichiers. Importez depuis un lien.</string>
     <string name="no_share">Aucune appli ici ne peut le partager.</string>
-    <string name="channel_options">Options de la chaîne</string>
 </resources>

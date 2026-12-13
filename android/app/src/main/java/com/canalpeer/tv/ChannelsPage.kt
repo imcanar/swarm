@@ -1,5 +1,6 @@
 package com.canalpeer.tv
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
@@ -240,6 +241,7 @@ class ChannelsPage(
             setHasStableIds(true) // the remote stays on its row across redraws
         }
 
+        @SuppressLint("NotifyDataSetChanged") // another list, search or groups: the rows change wholesale
         fun set(new: List<Item>) {
             val same = new.size == items.size && new.indices.all { new[it].key == items[it].key }
             items = new
@@ -387,7 +389,9 @@ class ChannelsPage(
         closeSearch()
         reordering = true
         render()
-        focusFirst()
+        recycler.scrollToPosition(0)
+        // After the menu closes and gives the focus back to its button, and the rows are laid out.
+        if (tv) recycler.post { focusFirst() }
     }
 
     private fun endReorder() {

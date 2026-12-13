@@ -21,6 +21,9 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.SeekBar
 import android.widget.TextView
+import android.net.Uri
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -98,6 +101,12 @@ class PlayerActivity : Activity() {
     private val onEngine = { settings.refresh() } // the setting went back to Off behind the panel
     private lateinit var sendSheet: SendSheet
     private var contentId = "" // what Send to TV sends
+    private lateinit var panel: ChannelPanel
+    private val panelList = { Lists.panelList(contentId) }
+    private val onLists = {
+        renderNow()
+        panel.render()
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -162,6 +171,8 @@ class PlayerActivity : Activity() {
             { settingRows(onVpn = ::switchVpn, onDecoding = { redecode() }, onAsk = { asking = true }) },
             { if (last?.outbound == "warp") getString(R.string.vpn_in_use) else null })
         sendSheet = SendSheet(this, findViewById(android.R.id.content), ::playingOn)
+        Lists.init(this)
+        panel = ChannelPanel(this, findViewById(android.R.id.content), { contentId }, ::zapTo)
         setUpControls()
         // One player at a time: a link opened from another app while one plays (in
         // picture in picture, say) replaces it instead of playing both.
@@ -178,6 +189,38 @@ class PlayerActivity : Activity() {
         TvReceiver.start(this)
         EngineService.observe(onEngine)
         startSession()
+        // The panel's list stays fresh while it plays: its guide and signal.
+        Lists.observe(onLists)
+        Lists.watch(panelList)
+    }
+
+    /** Plays the channel [step] places from this one in its list, wrapping round. */
+    private fun zap(step: Int) {
+        zapTarget(neighbours(Lists.panelList(contentId)), contentId, step)?.let(::zapTo)
+    }
+
+    // Another channel, in this same player: as a channel sent from a phone.
+    private fun zapTo(id: String) {
+        if (id == contentId) return
+        setIntent(Intent(intent).setData(Uri.parse(aceLink(id))))
+        sendSheet.close()
+        restartSession()
+        if (!panel.isOpen) controls.touched() // the new channel's name shows, unless the panel covers it
+        renderNow()
+        panel.render()
+    }
+
+    // The channel's name as its list has it, and what it shows now.
+    private fun renderNow() {
+        val row = findViewById<View>(R.id.nowRow)
+        row.visibility = if (Lists.lists.isEmpty() || contentId.isEmpty()) View.GONE else View.VISIBLE
+        if (row.visibility != View.VISIBLE) return
+        val c = Lists.panelList(contentId)?.channels?.firstOrNull { it.id == contentId }
+        findViewById<TextView>(R.id.nowName).text = c?.let { title(it) } ?: shortId(contentId)
+        val show = findViewById<TextView>(R.id.nowShow)
+        val n = Lists.now[contentId]
+        show.text = n?.let { nowLine(it) }
+        show.visibility = if (n == null) View.GONE else View.VISIBLE
     }
 
     // A channel sent from a phone while this one plays: switch to it here.
@@ -197,6 +240,7 @@ class PlayerActivity : Activity() {
             return
         }
         contentId = id
+        renderNow()
         val options = Options().apply {
             contentID = id
             cacheDir = this@PlayerActivity.cacheDir.absolutePath
@@ -221,7 +265,7 @@ class PlayerActivity : Activity() {
     }
 
     @Deprecated("Back is the only way out on a TV remote")
-    override fun onBackPressed() = when (backAction(!touch && controlsShown(), updateWaiting)) {
+    override fun onBackPressed() = if (panel.isOpen) panel.close() else when (backAction(!touch && controlsShown(), updateWaiting)) {
         Back.HIDE_CONTROLS -> {
             controls.hide()
             render()
@@ -288,6 +332,8 @@ class PlayerActivity : Activity() {
         finish()
         TvReceiver.stop()
         EngineService.unobserve(onEngine)
+        Lists.unobserve(onLists)
+        Lists.unwatch(panelList)
     }
 
     // The player goes first: a paused player that stopped reading must not keep the server busy.
@@ -336,6 +382,12 @@ class PlayerActivity : Activity() {
 
     private fun controlsShown() = controlsView.visibility == View.VISIBLE
 
+    private fun openPanel() {
+        controls.hide()
+        render()
+        panel.open()
+    }
+
     // TV: the controls open on the centre button, or on Stop while a message covers it.
     private fun showControls() {
         controls.touched()
@@ -357,6 +409,8 @@ class PlayerActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && settings.onKey(event.keyCode)) return true
             return super.dispatchKeyEvent(event)
         }
+        // The channel panel: the arrows and OK move through it and pick a channel; Back closes it.
+        if (panel.isOpen && event.keyCode !in MEDIA_KEYS) return super.dispatchKeyEvent(event)
         // TV with the controls up: the arrows and OK move between and press them, as
         // anywhere in Android; every key keeps them up a while longer.
         if (!touch && controlsShown() && event.keyCode in NAV_KEYS) {
@@ -369,8 +423,10 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU,
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> true
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> last?.vod == true
+            KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_GUIDE -> true
+            // A movie seeks a minute; a channel changes to the next or previous of its list.
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> last?.vod == true || !touch
             else -> false
         }
         if (!handled) return super.dispatchKeyEvent(event)
@@ -389,8 +445,11 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_MENU -> chooseAudio()
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> jump(-SEEK_STEP_MS)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> jump(SEEK_STEP_MS)
-            KeyEvent.KEYCODE_DPAD_DOWN -> jump(-MOVIE_STEP_MS)
-            KeyEvent.KEYCODE_DPAD_UP -> jump(MOVIE_STEP_MS)
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (last?.vod == true) jump(-MOVIE_STEP_MS) else zap(-1)
+            KeyEvent.KEYCODE_DPAD_UP -> if (last?.vod == true) jump(MOVIE_STEP_MS) else zap(1)
+            KeyEvent.KEYCODE_CHANNEL_UP -> zap(1)
+            KeyEvent.KEYCODE_CHANNEL_DOWN -> zap(-1)
+            KeyEvent.KEYCODE_GUIDE -> openPanel()
             else -> if (touch) toggleInfo() else showControls() // OK: on a TV, the controls
         }
         render()
@@ -543,9 +602,23 @@ class PlayerActivity : Activity() {
             render()
         }
         view.setOnClickListener {
-            if (controls.visible(paused())) controls.hide() else controls.touched()
+            if (panel.isOpen) panel.close() else if (controls.visible(paused())) controls.hide() else controls.touched()
             render()
         }
+        // A swipe up or down changes to the next or previous channel of the list, as on the iPhone.
+        val swipes = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                val dy = e2.y - (e1?.y ?: return false)
+                val dx = e2.x - e1.x
+                if (panel.isOpen || last?.vod == true || kotlin.math.abs(dy) < 40 * resources.displayMetrics.density ||
+                    kotlin.math.abs(dy) < kotlin.math.abs(dx) * 1.5f) return false
+                zap(if (dy < 0) 1 else -1)
+                return true
+            }
+        })
+        @Suppress("ClickableViewAccessibility") // the click stays the view's own; swipes only add to it
+        view.setOnTouchListener { _, e -> swipes.onTouchEvent(e) }
+        findViewById<View>(R.id.channelsButton).setOnClickListener { openPanel() }
         button(R.id.back5) { jump(-SEEK_STEP_MS) }
         button(R.id.forward5) { jump(SEEK_STEP_MS) }
         button(R.id.playPause) { player?.let { it.playWhenReady = !it.playWhenReady } }

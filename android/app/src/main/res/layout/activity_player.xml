@@ -42,4 +42,6 @@
         android:visibility="gone" />
 
     <include layout="@layout/player_controls" />
+
+    <include layout="@layout/channel_panel" />
 </FrameLayout>

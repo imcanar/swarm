@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="resolving">Finding the channel…</string>
     <string name="searching">Looking for peers… (%d connected)</string>
     <string name="loading">Loading…</string>
@@ -105,9 +105,9 @@
     <!-- Lists, shared with the iPhone (scripts/ios-strings.py). -->
     <string name="lists_tab">Channels</string>
     <string name="watch_tab">Watch</string>
-    <string name="about">About</string>
-    <string name="about_text">Swarm plays AceStream channels peer to peer. Your lists stay on this device: they are only downloaded from the links you give.</string>
-    <string name="done">Done</string>
+    <string name="about" tools:ignore="UnusedResources">About</string>
+    <string name="about_text" tools:ignore="UnusedResources">Swarm plays AceStream channels peer to peer. Your lists stay on this device: they are only downloaded from the links you give.</string>
+    <string name="done" tools:ignore="UnusedResources">Done</string>
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
     <string name="close">Close</string>
@@ -137,8 +137,8 @@
     <string name="group_open">Open %s</string>
     <string name="group_close">Close %s</string>
     <string name="channels">Channels</string>
-    <string name="prev_channel">Previous channel</string>
-    <string name="next_channel">Next channel</string>
+    <string name="prev_channel" tools:ignore="UnusedResources">Previous channel</string>
+    <string name="next_channel" tools:ignore="UnusedResources">Next channel</string>
     <string name="panel_no_list">This channel is in none of your lists.</string>
     <string name="copy_link">Copy the acestream:// link</string>
     <string name="save_to">Save to «%s»</string>
@@ -235,7 +235,7 @@
     <string name="backup_failed">The backup could not be made.</string>
     <string name="backup_bad">That file is not a Swarm or CanalPeer backup.</string>
     <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
-    <string name="source_code">Swarm\'s code on GitHub</string>
+    <string name="source_code" tools:ignore="UnusedResources">Swarm\'s code on GitHub</string>
     <string name="file_unreadable">That file could not be read.</string>
     <string name="lists_full">There is no room for more lists (200 at most): delete one first.</string>
     <string name="guide_cant_open">the link cannot be opened</string>
@@ -243,13 +243,12 @@
     <string name="guide_zip_empty">the guide\'s zip file is empty</string>
     <string name="guide_bad_gzip">the guide is a broken gzip file</string>
     <string name="guide_format">the guide is in %s, which the app does not read</string>
-    <string name="no_notes">This version has no notes.</string>
-    <string name="whats_new_title">What\'s new</string>
-    <string name="got_it">Got it</string>
+    <string name="no_notes" tools:ignore="UnusedResources">This version has no notes.</string>
+    <string name="whats_new_title" tools:ignore="UnusedResources">What\'s new</string>
+    <string name="got_it" tools:ignore="UnusedResources">Got it</string>
     <string name="backup_act">Backup of the lists…</string>
     <string name="reorder_touch">Hold a channel and drag it to its place. Back when done.</string>
     <string name="reorder_tv">OK on a channel picks it up; Up and Down move it; OK leaves it. Back when done.</string>
     <string name="no_file_picker">This device has no file picker. Import from a link instead.</string>
     <string name="no_share">No app here can share it.</string>
-    <string name="channel_options">Channel options</string>
 </resources>

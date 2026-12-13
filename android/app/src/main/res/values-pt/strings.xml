@@ -250,5 +250,4 @@
     <string name="reorder_tv">OK num canal pega nele; Cima e Baixo movem-no; OK larga-o. Voltar para terminar.</string>
     <string name="no_file_picker">Este dispositivo não tem seletor de ficheiros. Importe de um link.</string>
     <string name="no_share">Nenhuma app aqui o pode partilhar.</string>
-    <string name="channel_options">Opções do canal</string>
 </resources>

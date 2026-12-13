@@ -109,4 +109,18 @@ class ListsTest {
         assertEquals(Msg(R.string.guide_known, listOf(3, 5)), guideCoverage(g.copy(known = 3, shows = 3), 5, 100) { "" })
         assertEquals(2, channelsFrom(JSONArray("""[{"id":"a","name":"A"},{"id":"b","name":"B","group":""}]""")).size)
     }
+
+    @Test
+    fun zapsThroughTheListAsThePanelShowsIt() {
+        val l = ChannelList("l", listOf(ch("a", group = "X"), ch("b", group = "Y"), ch("c", group = "x")))
+        val all = neighbours(l)
+        assertEquals(listOf("a", "c", "b"), all.map { it.id }) // grouped, as the panel shows them
+        assertEquals("c", zapTarget(all, "a", 1))
+        assertEquals("a", zapTarget(all, "b", 1)) // wraps round
+        assertEquals("b", zapTarget(all, "a", -1))
+        assertEquals("a", zapTarget(all, "zz", 1)) // not in the list: the first, or the last
+        assertEquals("b", zapTarget(all, "zz", -1))
+        assertTrue(neighbours(ChannelList("l", listOf(ch("a")))).isEmpty())
+        assertNull(zapTarget(emptyList(), "a", 1))
+    }
 }
