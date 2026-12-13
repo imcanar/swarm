@@ -439,6 +439,7 @@ func TestMovieResumesOnAnOldMpv(t *testing.T) {
 // the player's loop.
 func TestPasteWithoutMpvClipboard(t *testing.T) {
 	r := newRig(t)
+	r.tick() // the rig's own link first
 	r.ctl.mu.Lock()
 	r.ctl.getErr = map[string]error{"clipboard/text": errors.New("property not found")}
 	r.ctl.mu.Unlock()
