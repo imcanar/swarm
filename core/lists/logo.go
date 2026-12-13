@@ -33,8 +33,8 @@ const logoMaxBytes = 4 << 20
 
 // logoClient gives up on a logo long before a guide would: a list asks for
 // hundreds, and a slow host must not keep the others waiting. Like the list's,
-// it never connects to this device or its LAN.
-var logoClient = route.PublicHTTPClient(20 * time.Second)
+// it never connects to this device.
+var logoClient = route.NoLocalHTTPClient(20 * time.Second)
 
 // FetchLogo downloads a channel's logo as it is (PNG, JPEG, WebP, GIF…), for
 // an app that draws it itself: through the app's route, from logoLink.

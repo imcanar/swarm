@@ -504,12 +504,12 @@ func TestHTTPClientFollowsRoute(t *testing.T) {
 
 // A link from a list must not reach this device, by address or by a name
 // that resolves to it, direct or through the tunnel.
-func TestPublicHTTPClientRefusesLocal(t *testing.T) {
+func TestNoLocalHTTPClientRefusesThisDevice(t *testing.T) {
 	f, dir := setup(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	defer srv.Close()
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
-	c := PublicHTTPClient(5 * time.Second)
+	c := NoLocalHTTPClient(5 * time.Second)
 	for _, mode := range []string{"off", "on"} {
 		Configure(mode, dir)
 		for _, u := range []string{srv.URL, "http://localhost:" + port} {
@@ -532,6 +532,20 @@ func TestPublicHTTPClientRefusesLocal(t *testing.T) {
 		t.Fatalf("HTTPClient refused a local address: %v", err)
 	} else {
 		resp.Body.Close()
+	}
+}
+
+// This device and link-scoped addresses are refused; the LAN is not: lists
+// are served from a NAS or a PC.
+func TestLocalAddr(t *testing.T) {
+	for a, local := range map[string]bool{
+		"127.0.0.1": true, "::1": true, "0.0.0.0": true, "::": true, "0.1.2.3": true,
+		"169.254.1.1": true, "fe80::1": true, "224.0.0.1": true, "ff02::1": true, "::ffff:127.0.0.1": true,
+		"10.0.0.1": false, "172.16.0.1": false, "192.168.1.10": false, "fd00::1": false, "1.1.1.1": false,
+	} {
+		if got := localAddr(netip.MustParseAddr(a)); got != local {
+			t.Errorf("localAddr(%s) = %v, want %v", a, got, local)
+		}
 	}
 }
 
