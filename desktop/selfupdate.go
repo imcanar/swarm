@@ -373,8 +373,9 @@ func saveLimited(r io.Reader, path string, limit int64) error {
 	return err
 }
 
-// staged is an update ready to swap in when the app closes.
-type staged struct{ version, root string }
+// staged is an update ready to swap in when the app closes: root inside the
+// staging folder dir (prepareUpdate's), which applyUpdate removes.
+type staged struct{ version, root, dir string }
 
 // selfUpdateTarget is what an update replaces (the bundle on macOS, the
 // running executable elsewhere), or ok=false when the app runs from somewhere
@@ -446,15 +447,19 @@ func prepareUpdate(version, platform string, urls []string, sig, dir, goos strin
 		return nil, err
 	}
 	os.Remove(zipPath)
-	return &staged{version, root}, nil
+	return &staged{version, root, dir}, nil
 }
 
 // applyUpdate swaps the staged release in; called once the window has closed.
 // The new version is then started once (selfTestArg): if it does not run, or
 // says it is another version, the old one is put back. Either failure is
 // remembered (update-failed), so the version is offered as a download next
-// time instead of being installed and undone at every close.
+// time instead of being installed and undone at every close. The staging
+// folder goes either way: nothing in it is of use any more.
 func applyUpdate(s *staged, target, dataDir, goos string) error {
+	if s.dir != "" {
+		defer os.RemoveAll(s.dir)
+	}
 	var undo, done func() error
 	var err error
 	if goos != "darwin" {
@@ -473,10 +478,10 @@ func applyUpdate(s *staged, target, dataDir, goos string) error {
 		}
 	}
 	if err != nil {
-		os.WriteFile(filepath.Join(dataDir, "update-failed"), []byte(s.version), 0o644)
+		markFailed(dataDir, s.version)
 		return err
 	}
-	return os.WriteFile(filepath.Join(dataDir, "updated-to"), []byte(s.version), 0o644)
+	return os.WriteFile(filepath.Join(dataDir, "updated-to"), []byte(s.version), 0o600)
 }
 
 // updatedExe is the executable inside what an update replaced.
@@ -525,10 +530,16 @@ func checkSelfTest(out []byte, version string) error {
 	return nil
 }
 
-// applyFailed reports whether swapping this version in failed before (an
-// install folder the user cannot write, say). It is then offered as a download
-// instead of failing the same way at every close without a word.
+// applyFailed reports whether this version failed before: swapping it in (an
+// install folder the user cannot write, say) or its signature. It is then
+// offered as a download instead of failing the same way at every start or
+// close without a word. Only the version named: a later one gets its own try.
 func applyFailed(dataDir, version string) bool {
 	b, err := os.ReadFile(filepath.Join(dataDir, "update-failed"))
 	return err == nil && string(b) == version
+}
+
+// markFailed remembers that version failed (applyFailed).
+func markFailed(dataDir, version string) {
+	os.WriteFile(filepath.Join(dataDir, "update-failed"), []byte(version), 0o600)
 }

@@ -243,18 +243,23 @@ func TestApplyUpdateUndoesAVersionThatDoesNotRun(t *testing.T) {
 		"does not start": {errors.New("killed"), "old", true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			data, install, next := t.TempDir(), t.TempDir(), t.TempDir()
+			data, install, dir := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "next")
+			next := filepath.Join(dir, "staged", "Swarm")
 			exe := filepath.Join(install, "swarm")
 			os.WriteFile(exe, []byte("old"), 0o755)
+			os.MkdirAll(next, 0o755)
 			os.WriteFile(filepath.Join(next, "swarm"), []byte("new"), 0o755)
 			var tested string
 			runSelfTest = func(path, version string) error {
 				tested = path + " " + version
 				return c.test
 			}
-			err := applyUpdate(&staged{"1.2.3", next}, exe, data, "linux")
+			err := applyUpdate(&staged{"1.2.3", next, dir}, exe, data, "linux")
 			if (err != nil) != c.failed || tested != exe+" 1.2.3" {
 				t.Fatalf("err %v, tested %q", err, tested)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatal("the staging folder stayed")
 			}
 			if got := read(t, exe); got != c.want {
 				t.Fatalf("installed %q", got)
@@ -287,7 +292,7 @@ func TestApplyMacUpdateUndoesAVersionThatDoesNotRun(t *testing.T) {
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte(body), 0o755)
 	}
-	if applyUpdate(&staged{"1.2.3", next}, installed, data, "darwin") == nil {
+	if applyUpdate(&staged{version: "1.2.3", root: next}, installed, data, "darwin") == nil {
 		t.Fatal("kept a version that does not run")
 	}
 	if read(t, filepath.Join(installed, "Contents", "MacOS", "swarm")) != "old" || !applyFailed(data, "1.2.3") {
@@ -582,7 +587,7 @@ func TestVerifyReleaseSignedBySign(t *testing.T) {
 func TestFailedApplyIsRemembered(t *testing.T) {
 	data := t.TempDir()
 	missing := filepath.Join(t.TempDir(), "nothing-staged")
-	if err := applyUpdate(&staged{"1.2.3", missing}, filepath.Join(t.TempDir(), "swarm"), data, "linux"); err == nil {
+	if err := applyUpdate(&staged{version: "1.2.3", root: missing}, filepath.Join(t.TempDir(), "swarm"), data, "linux"); err == nil {
 		t.Fatal("applied a release that is not there")
 	}
 	if !applyFailed(data, "1.2.3") || applyFailed(data, "1.2.4") {
