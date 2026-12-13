@@ -87,6 +87,16 @@ func TestDoneSinceCountsPastTheTrimmedLog(t *testing.T) {
 	}
 }
 
+func TestDoneCountMatchesDoneSince(t *testing.T) {
+	c := NewCoordinator(func([]byte) {}, 1, 1, 0, DefaultTuning())
+	for i := range int64(maxDone + 10) {
+		c.Keep(Piece{Index: i, Data: []byte{1}})
+	}
+	if _, n := c.DoneSince(0); c.DoneCount() != n || n != maxDone+10 {
+		t.Fatalf("DoneCount %d, DoneSince says %d", c.DoneCount(), n)
+	}
+}
+
 func TestSeedCapDropsOldest(t *testing.T) {
 	const npp, chunkLen = 4, 64 << 10 // 256 KiB pieces
 	s := newSeedStore(npp)

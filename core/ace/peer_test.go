@@ -242,6 +242,31 @@ func runAgainst(t *testing.T, addr netip.AddrPort, src *liveSource, piece int64)
 }
 
 // 5000 answers of a 4 KiB chunk are 20 MB: more than the socket buffers hold.
+// Only the first ext-handshake of a sane size is decoded: a peer sending them
+// over and over, or huge, costs a full bencode decode each.
+func TestOnlyTheFirstExtHandshakeIsRead(t *testing.T) {
+	coord := NewCoordinator(func([]byte) {}, testPieceLen, testChunkLen, 0, DefaultTuning())
+	ours, theirs := net.Pipe()
+	p := &peerState{min: -1, max: -1, uploads: make(chan ChunkRef, 1), unchoke: make(chan struct{}, 1)}
+	done := make(chan struct{})
+	go func() {
+		p.readLoop(netip.MustParseAddrPort("1.2.3.4:5"), ours, PeerConfig{ReadTimeout: 5 * time.Second}, coord, &PeerStats{})
+		close(done)
+	}()
+	ext := func(maxPiece int64, pad int) []byte {
+		d, _ := Encode(map[string]any{"mi": map[string]any{"max_piece": maxPiece}, "pad": make([]byte, pad)})
+		return BuildMessage(MsgExtended, append([]byte{0}, d...))
+	}
+	theirs.Write(ext(9000, maxExtHandshake)) // too big: not decoded
+	theirs.Write(ext(100, 0))
+	theirs.Write(ext(5000, 0)) // a second one: not decoded
+	theirs.Close()
+	<-done
+	if _, hi := p.window(); hi != 100 || coord.Stats().Edge != 100 {
+		t.Fatalf("window max %d, edge %d: want 100 from the first sane ext-handshake", hi, coord.Stats().Edge)
+	}
+}
+
 const jamRequests = 5000
 
 // Uploading to a peer that reads slowly must not stop us reading what it

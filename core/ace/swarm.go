@@ -36,11 +36,12 @@ type Swarm struct {
 	connected                  atomic.Int64 // sessions past the handshake, now
 }
 
+// retryPeer is how long a dialled peer waits before it is dialled again: a
+// seeder that dropped must come back while others keep the pool busy.
+var retryPeer = 2 * time.Minute
+
 const (
 	maxTrackers = 32
-	// retryPeer is how long a dialled peer waits before it is dialled again:
-	// a seeder that dropped must come back while others keep the pool busy.
-	retryPeer = 2 * time.Minute
 	// maxQueue bounds the peers waiting to be dialled: every announce brings
 	// hundreds, far more than dialling clears, so the oldest are let go.
 	maxQueue = 4096
@@ -112,6 +113,7 @@ func (s *Swarm) Run(ctx context.Context) error {
 	var (
 		mu     sync.Mutex
 		tried  = map[netip.AddrPort]time.Time{} // when each peer was last dialled
+		live   = map[netip.AddrPort]bool{}      // peers with a session running
 		queued = map[netip.AddrPort]bool{}
 		queue  []netip.AddrPort
 		wg     sync.WaitGroup
@@ -128,7 +130,9 @@ func (s *Swarm) Run(ctx context.Context) error {
 			}
 		}
 		for _, p := range peers {
-			if _, was := tried[p]; !was && !queued[p] {
+			// A live session outlasts retryPeer: dialling its peer again
+			// would run a duplicate beside it.
+			if _, was := tried[p]; !was && !queued[p] && !live[p] {
 				queued[p] = true
 				queue = append(queue, p)
 				n++
@@ -175,6 +179,7 @@ func (s *Swarm) Run(ctx context.Context) error {
 			queue = queue[1:]
 			delete(queued, p)
 			tried[p] = time.Now()
+			live[p] = true
 			s.active.Add(1)
 			s.dialed.Add(1)
 			wg.Add(1)
@@ -199,6 +204,9 @@ func (s *Swarm) Run(ctx context.Context) error {
 				if err != nil && !errors.Is(err, context.Canceled) && st.Chunks > 0 {
 					s.cfg.Log.Debug("peer ended", "peer", p, "chunks", st.Chunks, "err", err)
 				}
+				mu.Lock()
+				delete(live, p)
+				mu.Unlock()
 				s.active.Add(-1)
 				select {
 				case done <- struct{}{}:

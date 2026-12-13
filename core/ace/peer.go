@@ -141,6 +141,9 @@ func RunPeer(ctx context.Context, d Dialer, addr netip.AddrPort, cfg PeerConfig,
 	return stats, err
 }
 
+// maxExtHandshake bounds the ext-handshake payload decoded.
+const maxExtHandshake = 64 << 10
+
 // uploadQueue bounds the REQUESTs waiting to be answered, per peer: past it
 // they are dropped (the peer asks again), so a slow uplink never holds back
 // reading what that peer sends us.
@@ -150,6 +153,7 @@ type peerState struct {
 	uploads  chan ChunkRef // REQUESTs read, waiting for uploadLoop
 	unchoke  chan struct{} // an INTERESTED read, waiting for uploadLoop's UNCHOKE
 	choked   atomic.Bool
+	extSeen  bool // the ext-handshake was read (readLoop only)
 	mu       sync.Mutex
 	min, max int64 // the pieces this peer holds, from its ext-handshake and HAVEs
 }
@@ -227,7 +231,7 @@ func (p *peerState) uploadLoop(ctx context.Context, conn net.Conn, cfg PeerConfi
 // haveLoop tells the peer about every piece we complete from now on, so it
 // can request it from us.
 func haveLoop(ctx context.Context, conn net.Conn, coord *Coordinator) {
-	_, n := coord.DoneSince(0)
+	n := coord.DoneCount()
 	for {
 		select {
 		case <-ctx.Done():
@@ -297,7 +301,12 @@ func (p *peerState) readLoop(addr netip.AddrPort, conn net.Conn, cfg PeerConfig,
 			p.mu.Unlock()
 			coord.NoteEdge(addr.String(), pi)
 		case MsgExtended:
-			if len(payload) > 0 && payload[0] == 0 {
+			// Only the first ext-handshake, and only one of a sane size: each
+			// is a full bencode decode, and a peer may send them without end.
+			// Real ones are a few KiB (testdata/ext_template.bin); HAVEs
+			// carry the window on from there.
+			if len(payload) > 0 && payload[0] == 0 && !p.extSeen && len(payload) <= maxExtHandshake {
+				p.extSeen = true
 				p.learnWindow(addr.String(), payload[1:], coord)
 			}
 			// ids 11/12/34/35/36 (stats, PEX, source push) are not needed for video.

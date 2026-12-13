@@ -135,6 +135,14 @@ func (c *Coordinator) Serve(piece int64, chunk int) ([]byte, bool) { return c.se
 // DoneSince returns the pieces completed after the first i, and the next i.
 func (c *Coordinator) DoneSince(i int) ([]int64, int) { return c.seed.doneSince(i) }
 
+// DoneCount is how many pieces have completed so far: DoneSince's next i,
+// without copying the log.
+func (c *Coordinator) DoneCount() int {
+	c.seed.mu.Lock()
+	defer c.seed.mu.Unlock()
+	return c.seed.doneBase + len(c.seed.done)
+}
+
 // lockedConn serializes writes: the request loop, the HAVE loop and the read
 // loop (answering REQUESTs) share one connection. Each write gets its own
 // deadline, so a peer that stops reading is dropped instead of stalling us.
