@@ -117,8 +117,8 @@ func manualDownload(bodies [][]byte, platform, version, fallback string) string 
 // updateKey is the public half of the key that signs releases (base64; made
 // by core/cmd/sign gen). While it is empty nothing can be verified, so the
 // app never updates itself and only tells the viewer about a new version.
-// Swarm has no signing key yet: CanalPeer's would reject Swarm's releases.
-var updateKey = ""
+// Swarm's own key (its private half never leaves the maintainer's machine).
+var updateKey = "vIFmP16cOfhmWvhLckSfvip7tUPoZqQzsGa+q3MkshM="
 
 // releaseSig is the signature a source gives for version's download on this
 // platform ("sig" in desktop.json, by the download's own name), "" if none does.

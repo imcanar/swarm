@@ -38,14 +38,16 @@ func Normalize(input string) (string, error) {
 		}
 	}
 	s = strings.ToLower(s)
-	if ih, ok := strings.CutPrefix(s, InfohashPrefix); ok {
-		return withInfohash(ih)
-	}
 	if i := strings.IndexAny(s, "?#"); i >= 0 {
 		s = s[:i]
 	}
-	s = strings.TrimPrefix(strings.TrimPrefix(s, "acestream://"), "acestream:")
-	return NormalizeContentID(strings.TrimRight(s, "/"))
+	// The scheme goes first: the apps write a channel known by its infohash
+	// as acestream://ih-<hash> (history, copied links), and that must come back.
+	s = strings.TrimRight(strings.TrimPrefix(strings.TrimPrefix(s, "acestream://"), "acestream:"), "/")
+	if ih, ok := strings.CutPrefix(s, InfohashPrefix); ok {
+		return withInfohash(ih)
+	}
+	return NormalizeContentID(s)
 }
 
 // withInfohash checks an infohash (40 hex, like a content id) and marks it.
