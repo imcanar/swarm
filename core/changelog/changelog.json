@@ -1,7 +1,7 @@
 [
   {
     "version": "1.0.1",
-    "date": "2026-12-13",
+    "date": "2026-12-14",
     "en": [
       "Steadier channels: a peer can no longer freeze a channel by lying about where the broadcast is, the same peer is no longer connected twice, and the picture recovers cleanly after a gap.",
       "Safer lists: a channel list can no longer use a logo or guide link to reach the device itself, and one very long line no longer cuts an import short. Lists kept on your home network still work.",
