@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The version line: plain text at rest, a ring where the remote is. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape><corners android:radius="8dp" /><solid android:color="@color/panel" /><stroke android:width="3dp" android:color="@color/accent" /></shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape><corners android:radius="8dp" /><solid android:color="@color/line" /></shape>
+    </item>
+    <item><color android:color="@android:color/transparent" /></item>
+</selector>

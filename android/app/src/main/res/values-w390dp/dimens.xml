@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="control_top">56dp</dimen>
+    <dimen name="control_top_padding">14dp</dimen>
+    <dimen name="control_gap">4dp</dimen>
+    <dimen name="control_edge">16dp</dimen>
+</resources>

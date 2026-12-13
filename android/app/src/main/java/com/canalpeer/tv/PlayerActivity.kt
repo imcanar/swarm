@@ -7,7 +7,10 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.media.AudioManager
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -19,6 +22,8 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.TextView
 import android.net.Uri
@@ -30,6 +35,7 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -102,6 +108,7 @@ class PlayerActivity : Activity() {
     private lateinit var sendSheet: SendSheet
     private var contentId = "" // what Send to TV sends
     private lateinit var panel: ChannelPanel
+    private lateinit var media: MediaControls
     private val panelList = { Lists.panelList(contentId) }
     private val onLists = {
         renderNow()
@@ -173,7 +180,10 @@ class PlayerActivity : Activity() {
         sendSheet = SendSheet(this, findViewById(android.R.id.content), ::playingOn)
         Lists.init(this)
         panel = ChannelPanel(this, findViewById(android.R.id.content), { contentId }, ::zapTo)
+        media = MediaControls(this, mediaKeys)
         setUpControls()
+        // The small window opens from where the picture is, which a rotation moves.
+        view.videoSurfaceView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePip() }
         // One player at a time: a link opened from another app while one plays (in
         // picture in picture, say) replaces it instead of playing both.
         current?.get()?.finish()
@@ -188,6 +198,7 @@ class PlayerActivity : Activity() {
         super.onStart()
         TvReceiver.start(this)
         EngineService.observe(onEngine)
+        media.active(true)
         startSession()
         // The panel's list stays fresh while it plays: its guide and signal.
         Lists.observe(onLists)
@@ -210,13 +221,15 @@ class PlayerActivity : Activity() {
         panel.render()
     }
 
-    // The channel's name as its list has it, and what it shows now.
+    // The channel's name as its list has it, else its id's ends.
+    private fun nowName() = Lists.panelList(contentId)?.channels?.firstOrNull { it.id == contentId }?.let { title(it) } ?: shortId(contentId)
+
+    // The channel's name, and what it shows now.
     private fun renderNow() {
         val row = findViewById<View>(R.id.nowRow)
         row.visibility = if (Lists.lists.isEmpty() || contentId.isEmpty()) View.GONE else View.VISIBLE
         if (row.visibility != View.VISIBLE) return
-        val c = Lists.panelList(contentId)?.channels?.firstOrNull { it.id == contentId }
-        findViewById<TextView>(R.id.nowName).text = c?.let { title(it) } ?: shortId(contentId)
+        findViewById<TextView>(R.id.nowName).text = nowName()
         val show = findViewById<TextView>(R.id.nowShow)
         val n = Lists.now[contentId]
         show.text = n?.let { nowLine(it) }
@@ -286,12 +299,13 @@ class PlayerActivity : Activity() {
     }
 
     // Home while watching on a phone keeps the channel in a small window. Closing that
-    // window stops the activity, and onStop ends the stream as always.
+    // window stops the activity, and onStop ends the stream as always. From Android 12 on
+    // the system opens it by itself (updatePip).
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (asking) return // the system's notifications prompt opened over the player
         sendSheet.close() // discovery and its multicast lock stop in the small window
-        if (player != null) enterPip()
+        if (player != null && Build.VERSION.SDK_INT < 31) enterPip()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -306,22 +320,38 @@ class PlayerActivity : Activity() {
     private fun enterPip() {
         if (Build.VERSION.SDK_INT < 26 || !pipAllowed() || isInPictureInPictureMode) return
         settings.close() // it would cover the whole small window
-        enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+        enterPictureInPictureMode(pipParams())
+    }
+
+    @RequiresApi(26)
+    private fun pipParams(): PictureInPictureParams = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).apply {
+        val picture = Rect()
+        if (view.videoSurfaceView?.getGlobalVisibleRect(picture) == true) setSourceRectHint(picture)
+        if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(player != null)
+    }.build()
+
+    // Android 12 and later open the small window as the viewer leaves, the picture
+    // shrinking into it, while a channel plays: not once it stopped or went to a TV.
+    private fun updatePip() {
+        if (Build.VERSION.SDK_INT >= 31 && pipAllowed() && !isInPictureInPictureMode) setPictureInPictureParams(pipParams())
     }
 
     override fun onPictureInPictureModeChanged(inPip: Boolean, config: Configuration) {
         super.onPictureInPictureModeChanged(inPip, config)
-        if (inPip) {
+        if (inPip) { // whatever is over the picture would cover the whole small window
             settings.close()
+            sendSheet.close()
+            panel.close()
             statusView.visibility = View.GONE
             infoView.visibility = View.GONE
-        }
+        } else updatePip() // what changed while it was small: a channel may have stopped
         render()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (current?.get() === this) current = null
+        media.release()
     }
 
     // Leaving the screen ends the stream: nothing downloads or uploads in the background.
@@ -329,6 +359,7 @@ class PlayerActivity : Activity() {
         super.onStop()
         sendSheet.close()
         stopPlayback()
+        media.active(false)
         finish()
         TvReceiver.stop()
         EngineService.unobserve(onEngine)
@@ -342,6 +373,7 @@ class PlayerActivity : Activity() {
         later.removeCallbacks(vpnSwitch)
         player?.release()
         player = null
+        updatePip()
         starts++ // a start still on its way is stopped as it lands
         session?.let { s -> core.execute { s.stop() } }
         session = null
@@ -461,6 +493,52 @@ class PlayerActivity : Activity() {
         if (!touch && paused() && !settings.isOpen) showControls()
     }
 
+    // What a headset, the system or the small window's buttons ask: what the keys above do.
+    private val mediaKeys = object : MediaSession.Callback() {
+        override fun onPlay() {
+            player?.playWhenReady = true
+            render()
+        }
+
+        override fun onPause() {
+            player?.playWhenReady = false
+            pausedFromRemote()
+            render()
+        }
+
+        override fun onSkipToNext() = zap(1)
+        override fun onSkipToPrevious() = zap(-1)
+        override fun onFastForward() = jump(SEEK_STEP_MS)
+        override fun onRewind() = jump(-SEEK_STEP_MS)
+
+        override fun onSeekTo(pos: Long) {
+            if (last?.vod != true) return
+            cuts.onSeek()
+            player?.seekTo(pos)
+        }
+
+        // From the small window the viewer is in another app: the launcher would cover it.
+        override fun onStop() = if (isInPictureInPictureMode) finish() else leave()
+    }
+
+    private fun renderMedia() {
+        val p = player
+        val movie = last?.vod == true && p != null && p.duration != C.TIME_UNSET
+        media.show(MediaNow(
+            title = nowName(),
+            show = Lists.now[contentId]?.title ?: "",
+            state = when {
+                last?.phase == "failed" -> PlaybackState.STATE_ERROR
+                p == null -> PlaybackState.STATE_BUFFERING
+                paused() -> PlaybackState.STATE_PAUSED
+                buffering -> PlaybackState.STATE_BUFFERING
+                else -> PlaybackState.STATE_PLAYING
+            },
+            canZap = neighbours(Lists.panelList(contentId)).isNotEmpty(),
+            durationMs = if (movie) p.duration else 0,
+        ), p?.currentPosition ?: 0)
+    }
+
     private var seekToast: Toast? = null
 
     // Back replays what the core kept; forward drops buffer toward live.
@@ -564,6 +642,7 @@ class PlayerActivity : Activity() {
         view.player = p
         player = p
         ping.reset()
+        updatePip()
     }
 
     private var lastUnstick = 0L
@@ -625,6 +704,15 @@ class PlayerActivity : Activity() {
         button(R.id.stop) { leave() }
         button(R.id.infoButton) { toggleInfo() }
         findViewById<View>(R.id.settingsButton).let { gear -> button(R.id.settingsButton) { settings.open(returnTo = gear) } }
+        if (touch) {
+            findViewById<View>(R.id.settingsButton).visibility = View.GONE
+            findViewById<View>(R.id.infoButton).visibility = View.GONE
+            findViewById<View>(R.id.moreButton).visibility = View.VISIBLE
+            button(R.id.moreButton) { more() }
+            // The info line closes where it is, not only from the menu.
+            infoView.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_close, 0)
+            infoView.setOnClickListener { toggleInfo() }
+        }
         button(R.id.fullscreen) { setFullscreen(!fullscreen) }
         if (touch) { // phones send; a TV is where channels go
             findViewById<View>(R.id.sendButton).visibility = View.VISIBLE
@@ -668,8 +756,35 @@ class PlayerActivity : Activity() {
                 renderControls()
             }
         })
+        layBottom()
         if (touch) controls.touched() // a phone shows them at first; a TV waits for OK
         renderControls()
+    }
+
+    // The channel's name over the volume, or beside it on a phone in landscape.
+    private fun layBottom() {
+        val beside = touch && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        findViewById<LinearLayout>(R.id.nowAndVolume).orientation = if (beside) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        findViewById<View>(R.id.nowRow).apply {
+            layoutParams = (layoutParams as LinearLayout.LayoutParams).apply {
+                width = if (beside) 0 else LinearLayout.LayoutParams.MATCH_PARENT
+                weight = if (beside) 1f else 0f
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        layBottom()
+    }
+
+    // What is used less, as on the iPhone.
+    private fun more() {
+        val anchor = findViewById<View>(R.id.moreButton)
+        PopupMenu(this, anchor).apply {
+            menu.add(R.string.info_button).setOnMenuItemClickListener { toggleInfo(); true }
+            menu.add(R.string.settings).setOnMenuItemClickListener { settings.open(returnTo = anchor); render(); true }
+        }.show()
     }
 
     private fun toggleInfo() {
@@ -731,6 +846,7 @@ class PlayerActivity : Activity() {
 
     private fun render() {
         renderControls()
+        renderMedia()
         val st = last ?: return
         val bufferingMs = if (buffering) System.currentTimeMillis() - bufferingSince else 0L
         val via = if (st.outbound == "warp") " · " + getString(R.string.via_warp) else ""
@@ -753,7 +869,7 @@ class PlayerActivity : Activity() {
             Overlay.NONE -> statusView.visibility = View.GONE
         }
         val bufferedMs = st.queuedMs + (player?.totalBufferedDuration ?: 0L)
-        infoView.text = getString(R.string.info, st.peers, cuts.count, bufferedMs / 1000, BuildConfig.VERSION_NAME) +
+        infoView.text = getString(R.string.info, st.peers, cuts.count, bufferedMs / 1000, versionLabel) +
             " · ↑ %.1f Mbps".format(st.upBps * 8 / 1e6) + via +
             if (videoDecoder.isEmpty()) "" else "\n$videoDecoder"
         settings.refresh() // the "in use now" line follows the route

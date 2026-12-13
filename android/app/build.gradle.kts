@@ -6,6 +6,10 @@ plugins {
 val appVersion = rootProject.file("../VERSION").readText().trim()
 val (vMajor, vMinor, vPatch) = appVersion.split('.').map(String::toInt)
 
+// The build number counts the packages (BUILD_NUMBER holds the last one used), so two
+// builds of one version are told apart: "1.0.0 (7)". The Makefile passes the next one.
+val appBuild = (findProperty("swarmBuild") as String? ?: rootProject.file("BUILD_NUMBER").readText()).trim().toInt()
+
 android {
     namespace = "com.canalpeer.tv"
     compileSdk = 37
@@ -17,6 +21,7 @@ android {
         targetSdk = 34
         versionCode = vMajor * 10_000 + vMinor * 100 + vPatch
         versionName = appVersion
+        buildConfigField("int", "BUILD_NUMBER", "$appBuild")
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }
 

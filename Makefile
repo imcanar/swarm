@@ -27,8 +27,9 @@ android-aar: snapshot
 android-test:
 	cd android && ./gradlew testDebugUnitTest
 
+# The build number goes up with every package, once it is built.
 android-apk: android-aar
-	cd android && ./gradlew assembleDebug
+	n=$$(( $$(cat android/BUILD_NUMBER) + 1 )) && (cd android && ./gradlew assembleDebug -PswarmBuild=$$n) && echo $$n > android/BUILD_NUMBER
 
 # Publishes VERSION on every platform, in order.
 release:
@@ -40,7 +41,7 @@ release:
 	scripts/package-desktop.sh publish
 
 android-release: android-aar
-	cd android && ./gradlew assembleRelease
+	n=$$(( $$(cat android/BUILD_NUMBER) + 1 )) && (cd android && ./gradlew assembleRelease -PswarmBuild=$$n) && echo $$n > android/BUILD_NUMBER
 
 desktop-test:
 	cd desktop && go test ./...
