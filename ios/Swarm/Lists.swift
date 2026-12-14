@@ -19,14 +19,23 @@ struct ListChannel: Codable, Hashable, Identifiable {
 }
 
 /// One named list. `fav` marks the favourites: one list at most, the first.
-struct ChannelList: Codable {
+struct ChannelList: Codable, Identifiable {
     var name: String
     var channels: [ListChannel]
     var source: String?
     var epg: String?
     var fav: Bool?
+    /// Tells the list from the others while the app runs, wherever it moves
+    /// and whatever it is called. Not stored: the core would drop it.
+    var id = UUID()
+
+    private enum CodingKeys: String, CodingKey { case name, channels, source, epg, fav }
 
     var isFav: Bool { fav == true }
+}
+
+extension [ChannelList] {
+    func at(_ id: ChannelList.ID) -> Int? { firstIndex { $0.id == id } }
 }
 
 /// What a channel shows now and next, from the list's guide.
@@ -169,7 +178,8 @@ private func core(_ request: some Encodable) async -> Data {
     return Data(reply.utf8)
 }
 
-private func decode<T: Decodable>(_ type: T.Type, _ data: Data) -> T? { try? JSONDecoder().decode(type, from: data) }
+/// Off the main thread too (async, of no actor): every list is megabytes.
+private func decode<T: Decodable>(_ type: T.Type, _ data: Data) async -> T? { try? JSONDecoder().decode(type, from: data) }
 
 // MARK: - The app's state
 
@@ -198,27 +208,30 @@ final class AppModel: ObservableObject {
     @Published private var openGroups: Set<String>
 
     private var toastTask: Task<Void, Never>?
-    /// The saves, one after another, in the order the changes were made.
-    private var saving: Task<Bool, Never>?
-    /// Counts the changes: a save's answer is shown only if nothing changed since.
-    private var changes = 0
-    /// Each list's groups, worked out once per change of the lists: the
+    /// The lists as the core last stored them.
+    private var stored: [ChannelList]
+    /// The changes not stored yet, oldest first: `lists` is `stored` with them.
+    private var waiting: [(inout [ChannelList]) -> Void] = []
+    /// The saves and restores, one after another, in the order they were asked.
+    private var saving: Task<Void, Never>?
+    /// Each list's groups, worked out once per change of its channels: the
     /// screens redraw often (the signal, the guide), and a list can hold thousands.
-    private var groupCache: [String: [ChannelGroup]] = [:]
+    private var groupCache: [ChannelList.ID: (of: [ListChannel], groups: [ChannelGroup])] = [:]
 
     func groups(_ l: ChannelList) -> [ChannelGroup] {
-        let key = "\(l.name)\u{1}\(l.channels.count)\u{1}\(l.channels.first?.id ?? "")\u{1}\(l.channels.last?.id ?? "")"
-        if let g = groupCache[key] { return g }
+        // The same array is equal at once, without looking at its channels.
+        if let g = groupCache[l.id], g.of == l.channels { return g.groups }
         let g = grouped(l.channels)
-        groupCache[key] = g
+        groupCache[l.id] = (l.channels, g)
         return g
     }
 
     init() {
         open = UserDefaults.standard.integer(forKey: "open_list")
         openGroups = Set(UserDefaults.standard.stringArray(forKey: "open_groups") ?? [])
-        Self.bringBackCopy()
-        reload()
+        stored = Self.load()
+        lists = stored
+        if !lists.indices.contains(open) { open = 0 }
         if !FileManager.default.fileExists(atPath: Self.copy.path), !lists.isEmpty { keepCopy(lists) }
     }
 
@@ -230,20 +243,22 @@ final class AppModel: ObservableObject {
     private static let copy: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("lists.json")
 
-    /// The copy comes back when the core has no lists: a restored phone, or a
-    /// lists.json that no longer reads. Lists the viewer deleted are not in the copy either.
-    private static func bringBackCopy() {
-        let stored = (try? JSONDecoder().decode([ChannelList].self, from: Data(MobileLoadLists(dataDir).utf8))) ?? []
-        guard stored.isEmpty, let data = try? Data(contentsOf: copy),
-              let kept = try? JSONDecoder().decode([ChannelList].self, from: data), !kept.isEmpty else { return }
-        // Through the core, which checks the lists as it stores them.
-        _ = MobileLists(dataDir, "{\"save\":" + String(decoding: data, as: UTF8.self) + "}")
+    /// The lists at launch. The copy comes back when the core has none: a
+    /// restored phone, or a lists.json that no longer reads. Lists the viewer
+    /// deleted are not in the copy either.
+    private static func load() -> [ChannelList] {
+        let ls = (try? JSONDecoder().decode([ChannelList].self, from: Data(MobileLoadLists(dataDir).utf8))) ?? []
+        guard ls.isEmpty, let data = try? Data(contentsOf: copy),
+              let kept = try? JSONDecoder().decode([ChannelList].self, from: data), !kept.isEmpty else { return ls }
+        // Through the core, which checks the lists as it stores them. If it
+        // cannot, they still show, and the next save tries again.
+        let reply = MobileLists(dataDir, "{\"save\":" + String(decoding: data, as: UTF8.self) + "}")
+        return (try? JSONDecoder().decode(ListsReply.self, from: Data(reply.utf8)))?.lists ?? kept
     }
 
     private func keepCopy(_ ls: [ChannelList]) {
-        guard let data = try? JSONEncoder().encode(ls) else { return }
         let url = Self.copy
-        Self.copying.async { try? data.write(to: url, options: .atomic) }
+        Self.copying.async { try? JSONEncoder().encode(ls).write(to: url, options: .atomic) }
     }
 
     /// One write after another: the last change is the copy that stays.
@@ -252,10 +267,10 @@ final class AppModel: ObservableObject {
     var current: ChannelList? { lists.indices.contains(open) ? lists[open] : nil }
     var favs: ChannelList? { lists.first?.isFav == true ? lists[0] : nil }
 
-    func reload() {
-        lists = (try? JSONDecoder().decode([ChannelList].self, from: Data(MobileLoadLists(dataDir).utf8))) ?? []
-        if !lists.indices.contains(open) { open = 0 }
-    }
+    func list(_ id: ChannelList.ID) -> ChannelList? { lists.first { $0.id == id } }
+
+    /// Opens the list, if it is still there.
+    private func open(_ id: ChannelList.ID) { if let i = lists.at(id) { open = i } }
 
     func say(_ text: String) {
         toast = text
@@ -266,92 +281,117 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Shows the lists as given at once, and stores them; the core checks them
-    /// and they come back as stored. Saves run one at a time, in order, so two
-    /// quick changes (two stars, two moves) both stay. False (and a message,
-    /// and the lists as stored before) if they could not be saved.
+    /// Puts the lists on screen: as stored, with the changes still waiting on
+    /// top. The list open stays open wherever it is now.
+    private func show() {
+        let opened = current?.id
+        var ls = stored
+        for change in waiting { change(&ls) }
+        lists = ls
+        let i = opened.flatMap(ls.at) ?? max(0, min(open, ls.count - 1))
+        if i != open { open = i }
+    }
+
+    /// Changes the lists: on screen at once, and stored when its turn comes.
+    /// There the change is made again, to the lists as stored by then: one
+    /// made while a backup comes in does not undo the backup. So a change
+    /// finds its list by id, never by a place taken before. Returns the lists
+    /// as the core stored them; nil (and a message, and the lists without the
+    /// change) if it could not.
     @discardableResult
-    func save(_ new: [ChannelList]) async -> Bool {
+    private func edit(_ change: @escaping (inout [ChannelList]) -> Void) async -> [ChannelList]? {
         struct Req: Encodable { let save: [ChannelList] }
-        changes += 1
-        let mine = changes
-        lists = new
-        if !lists.indices.contains(open) { open = max(0, lists.count - 1) }
+        waiting.append(change)
+        show()
         let before = saving
-        let task = Task { () -> Bool in
-            _ = await before?.value
-            let r = decode(ListsReply.self, await core(Req(save: new)))
-            guard let stored = r?.lists else {
+        let task = Task { () -> [ChannelList]? in
+            await before?.value
+            var ls = stored
+            change(&ls)
+            let r = await decode(ListsReply.self, core(Req(save: ls)))
+            waiting.removeFirst() // this one: they are stored in order
+            defer { show() }
+            guard let got = r?.lists else {
                 say(t("lists_not_saved")) // the core's reason is in English, and technical
-                if mine == changes { reload() }
-                return false
+                return nil
             }
-            if mine == changes {
-                lists = stored
-                if !lists.indices.contains(open) { open = max(0, lists.count - 1) }
-            }
+            stored = Self.known(got, from: ls)
             keepCopy(stored)
-            return true
+            return stored
         }
-        saving = task
+        saving = Task { _ = await task.value }
         return await task.value
     }
 
-    /// Waits for the saves under way, before something that reads the stored lists.
-    private func saved() async { _ = await saving?.value }
-
+    /// Changes one list, if it is still there when its turn comes.
     @discardableResult
-    private func edit(_ change: (inout [ChannelList]) -> Void) async -> Bool {
-        var ls = lists
-        change(&ls)
-        return await save(ls)
+    private func edit(_ id: ChannelList.ID, _ change: @escaping (inout ChannelList) -> Void) async -> [ChannelList]? {
+        await edit { ls in if let i = ls.at(id) { change(&ls[i]) } }
+    }
+
+    /// The core's answer with the ids of the lists it was made from: they come
+    /// back in their order, with new ones after them, except favourites a
+    /// backup brought, which go first.
+    private static func known(_ got: [ChannelList], from old: [ChannelList]) -> [ChannelList] {
+        var ls = got
+        let shift = got.first?.isFav == true && old.first?.isFav != true ? 1 : 0
+        for (i, l) in old.enumerated() where ls.indices.contains(i + shift) { ls[i + shift].id = l.id }
+        return ls
     }
 
     // MARK: Lists
 
     func newList(_ name: String) async {
         let n = name.trimmingCharacters(in: .whitespaces)
-        let had = lists.count
-        guard await edit({ $0.append(ChannelList(name: n.isEmpty ? t("list_default", Int64($0.count + 1)) : n, channels: [])) }) else { return }
-        guard lists.count > had else { return say(t("lists_full")) } // the core keeps 200 at most
-        open = lists.count - 1
+        let l = ChannelList(name: n.isEmpty ? t("list_default", Int64(lists.count + 1)) : n, channels: [])
+        guard let now = await edit({ $0.append(l) }) else { return }
+        guard now.at(l.id) != nil else { return say(t("lists_full")) } // the core keeps 200 at most
+        open(l.id)
     }
 
-    func rename(_ i: Int, _ name: String) async {
-        let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, lists.indices.contains(i) else { return }
-        await edit { $0[i].name = n }
+    func rename(_ id: ChannelList.ID, _ name: String) async {
+        let n = name.split(whereSeparator: \.isWhitespace).joined(separator: " ") // as the core keeps it
+        guard !n.isEmpty, let old = list(id)?.name, n != old else { return }
+        // Its open groups are kept by its name: they stay open under the new one.
+        let was = openGroups.filter { $0.hasPrefix(old + "\u{1}") }
+        openGroups.formUnion(was.map { n + $0.dropFirst(old.count) })
+        guard await edit(id, { $0.name = n }) != nil else { return }
+        if !lists.contains(where: { $0.name == old }) { openGroups.subtract(was) }
+        keepOpenGroups()
     }
 
-    func delete(_ i: Int) async {
-        guard lists.indices.contains(i) else { return }
-        guard await edit({ $0.remove(at: i) }) else { return }
-        if open >= lists.count { open = max(0, lists.count - 1) }
+    func delete(_ id: ChannelList.ID) async {
+        guard await edit({ $0.removeAll { $0.id == id } }) != nil else { return }
         say(t("list_deleted"))
     }
 
-    func setSource(_ i: Int, _ link: String) async {
-        guard lists.indices.contains(i) else { return }
+    func setSource(_ id: ChannelList.ID, _ link: String) async {
         let l = link.trimmingCharacters(in: .whitespaces)
         guard l.isEmpty || isWebLink(l) else { return say(t("fetch_bad_link")) } // the core would drop it
-        guard await edit({ $0[i].source = l.isEmpty ? nil : l }) else { return }
+        guard await edit(id, { $0.source = l.isEmpty ? nil : l }) != nil else { return }
         say(t(l.isEmpty ? "link_removed" : "link_saved"))
     }
 
-    func setGuide(_ i: Int, _ link: String) async {
-        guard lists.indices.contains(i) else { return }
+    func setGuide(_ id: ChannelList.ID, _ link: String) async {
         let l = link.trimmingCharacters(in: .whitespaces)
         guard l.isEmpty || isWebLink(l) else { return say(t("fetch_bad_link")) } // the core would drop it
-        guard await edit({ $0[i].epg = l.isEmpty ? nil : l }) else { return }
+        guard await edit(id, { $0.epg = l.isEmpty ? nil : l }) != nil else { return }
         now = [:]
         guideInfo = nil
         guideError = nil
         say(t(l.isEmpty ? "guide_removed" : "guide_saved"))
     }
 
-    func move(from: IndexSet, to: Int, in i: Int) async {
-        guard lists.indices.contains(i) else { return }
-        await edit { $0[i].channels.move(fromOffsets: from, toOffset: to) }
+    /// Moves channels of the list as the screen showed it. By their ids, and
+    /// the one they go before: the places may be others when it is stored.
+    func move(from: IndexSet, to: Int, in l: ChannelList) async {
+        let ids = Set(from.map { l.channels[$0].id })
+        let next = l.channels[to...].first { !ids.contains($0.id) }?.id // nil: to the end
+        await edit(l.id) { l in
+            let moved = l.channels.filter { ids.contains($0.id) }
+            l.channels.removeAll { ids.contains($0.id) }
+            l.channels.insert(contentsOf: moved, at: l.channels.firstIndex { $0.id == next } ?? l.channels.count)
+        }
     }
 
     // MARK: Channels
@@ -361,52 +401,50 @@ final class AppModel: ObservableObject {
     /// Stars or unstars a channel: the favourites are a list of their own,
     /// first, that goes away with its last channel.
     func toggleFav(_ c: ListChannel, from list: ChannelList? = nil) async {
-        var ls = lists
-        var shift = 0 // the open list moves with the favourites coming or going
-        if ls.first?.isFav == true, let i = ls[0].channels.firstIndex(where: { $0.id == c.id }) {
-            ls[0].channels.remove(at: i)
-            if ls[0].channels.isEmpty {
-                ls.removeFirst()
-                if open > 0 { shift = -1 }
-            }
-            say(t("fav_removed", c.title))
-        } else {
-            if ls.first?.isFav != true {
-                ls.insert(ChannelList(name: t("favorites"), channels: [], fav: true), at: 0)
-                if !lists.isEmpty { shift = 1 }
-            }
-            ls[0].channels.append(ListChannel(id: c.id, name: c.name, logo: c.logo, tvg: c.tvg))
-            if ls[0].epg == nil, let epg = list?.epg { ls[0].epg = epg } // the guide of the first list a favourite came from
-            say(t("fav_added", c.title))
-        }
+        let on = !isFav(c.id)
+        say(t(on ? "fav_added" : "fav_removed", c.title))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        open += shift // with the lists, before anything redraws: the same list stays open
-        if !(await save(ls)) { open = max(0, min(open - shift, lists.count - 1)) } // the lists went back: so does the open one
+        let new = ChannelList(name: t("favorites"), channels: [], fav: true)
+        await edit { ls in
+            if on {
+                if ls.first?.isFav != true { ls.insert(new, at: 0) }
+                if ls[0].epg == nil, let epg = list?.epg { ls[0].epg = epg } // the guide of the first list a favourite came from
+                if ls[0].channels.contains(where: { $0.id == c.id }) { return } // a backup brought it
+                ls[0].channels.append(ListChannel(id: c.id, name: c.name, logo: c.logo, tvg: c.tvg))
+            } else if ls.first?.isFav == true {
+                ls[0].channels.removeAll { $0.id == c.id }
+                if ls[0].channels.isEmpty { ls.removeFirst() }
+            }
+        }
     }
 
-    func renameChannel(_ id: String, in i: Int, to name: String) async {
-        guard lists.indices.contains(i), let j = lists[i].channels.firstIndex(where: { $0.id == id }) else { return }
-        await edit { $0[i].channels[j].name = name.trimmingCharacters(in: .whitespaces) }
+    func renameChannel(_ channel: String, in id: ChannelList.ID, to name: String) async {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        await edit(id) { l in
+            if let j = l.channels.firstIndex(where: { $0.id == channel }) { l.channels[j].name = n }
+        }
     }
 
-    func remove(_ id: String, from i: Int) async {
-        guard lists.indices.contains(i) else { return }
-        if lists[i].isFav, let c = lists[i].channels.first(where: { $0.id == id }) {
+    func remove(_ channel: String, from id: ChannelList.ID) async {
+        if let l = list(id), l.isFav, let c = l.channels.first(where: { $0.id == channel }) {
             return await toggleFav(c)
         }
-        await edit { $0[i].channels.removeAll { $0.id == id } }
+        await edit(id) { $0.channels.removeAll { $0.id == channel } }
     }
 
-    /// Adds a channel to list i, unless it is there already.
+    /// Adds a channel to list i, as the screen shows them now.
     func add(_ c: ListChannel, to i: Int) async {
-        guard lists.indices.contains(i) else { return }
-        guard !lists[i].channels.contains(where: { $0.id == c.id }) else {
-            say(t("already_in", lists[i].name))
-            return
-        }
-        let name = lists[i].name
-        guard await edit({ $0[i].channels.append(c) }) else { return }
-        say(t("saved_to", name))
+        if lists.indices.contains(i) { await add(c, to: lists[i]) }
+    }
+
+    /// Adds a channel to a list, unless it is there already.
+    func add(_ c: ListChannel, to l: ChannelList) async {
+        guard let l = list(l.id) else { return }
+        guard !l.channels.contains(where: { $0.id == c.id }) else { return say(t("already_in", l.name)) }
+        guard await edit(l.id, { l in
+            if !l.channels.contains(where: { $0.id == c.id }) { l.channels.append(c) }
+        }) != nil else { return }
+        say(t("saved_to", l.name))
     }
 
     // MARK: Importing
@@ -414,7 +452,7 @@ final class AppModel: ObservableObject {
     /// The channels in a pasted text: an M3U, or links and ids one per line.
     func parse(_ text: String) async -> FoundList {
         struct Req: Encodable { let parse: String }
-        let r = decode(ParseReply.self, await core(Req(parse: text)))
+        let r = await decode(ParseReply.self, core(Req(parse: text)))
         return FoundList(channels: r?.channels ?? [], epg: r?.epg)
     }
 
@@ -422,66 +460,69 @@ final class AppModel: ObservableObject {
     func fetch(_ link: String) async throws -> FoundList {
         struct Req: Encodable { let fetch: String }
         struct Poll: Encodable { let poll: Int }
-        let start = decode(TicketReply.self, await core(Req(fetch: link)))
+        let start = await decode(TicketReply.self, core(Req(fetch: link)))
         guard let ticket = start?.ticket else { throw ListError(listError(start?.error ?? "")) }
         while true {
             try await Task.sleep(nanoseconds: 400_000_000) // throws when the screen asking goes away
-            guard let r = decode(PollReply.self, await core(Poll(poll: ticket))) else { continue }
+            guard let r = await decode(PollReply.self, core(Poll(poll: ticket))) else { continue }
             if r.pending == true { continue }
             if let e = r.error { throw ListError(listError(e)) }
             return FoundList(channels: r.channels ?? [], name: r.name, epg: r.epg, source: link)
         }
     }
 
-    /// Saves what was found: as a new list, or added to list `into`.
-    /// Returns a message for the viewer.
-    func keep(_ found: FoundList, into: Int?) async -> String {
-        var ls = lists
-        if let i = into, ls.indices.contains(i) {
-            let had = Set(ls[i].channels.map(\.id))
-            let fresh = found.channels.filter { !had.contains($0.id) }
-            ls[i].channels += fresh
-            if ls[i].source == nil, had.isEmpty { ls[i].source = found.source }
-            if ls[i].epg == nil { ls[i].epg = found.epg }
-            guard await save(ls) else { return t("lists_not_saved") }
-            open = i
-            return fresh.isEmpty ? t("all_there") : t("added", Int64(fresh.count), Int64(found.channels.count), ls[i].name)
+    /// Saves what was found: as a new list, or added to list `into`. Returns
+    /// a message for the viewer; throws one when it was not saved.
+    func keep(_ found: FoundList, into: ChannelList.ID?) async throws -> String {
+        let all = Int64(found.channels.count)
+        if let into, list(into) != nil {
+            var had = 0, fresh = 0
+            let now = await edit(into) { l in
+                let ids = Set(l.channels.map(\.id))
+                let new = found.channels.filter { !ids.contains($0.id) }
+                (had, fresh) = (l.channels.count, new.count)
+                l.channels += new
+                if l.source == nil, ids.isEmpty { l.source = found.source }
+                if l.epg == nil { l.epg = found.epg }
+            }
+            guard let l = now?.first(where: { $0.id == into }) else { throw ListError(t("lists_not_saved")) }
+            open(into)
+            // As stored: a list holds 5000 channels at most, the core drops the rest.
+            return fresh == 0 ? t("all_there") : t("added", Int64(l.channels.count - had), all, l.name)
         }
-        let name = found.name.flatMap { $0.isEmpty ? nil : $0 } ?? t("list_default", Int64(ls.count + 1))
-        let had = ls.count
-        ls.append(ChannelList(name: name, channels: found.channels, source: found.source, epg: found.epg))
-        guard await save(ls) else { return t("lists_not_saved") }
-        guard lists.count > had else { return t("lists_full") } // the core keeps 200 at most
-        open = lists.count - 1
-        return t("added", Int64(found.channels.count), Int64(found.channels.count), name)
+        let name = found.name.flatMap { $0.isEmpty ? nil : $0 } ?? t("list_default", Int64(lists.count + 1))
+        let new = ChannelList(name: name, channels: found.channels, source: found.source, epg: found.epg)
+        guard let now = await edit({ $0.append(new) }) else { throw ListError(t("lists_not_saved")) }
+        guard let l = now.first(where: { $0.id == new.id }) else { throw ListError(t("lists_full")) } // the core keeps 200 at most
+        open(l.id)
+        return t("added", Int64(l.channels.count), all, l.name)
     }
 
-    /// Downloads list i's link again and takes its channels as they are there
+    /// Downloads a list's link again and takes its channels as they are there
     /// now, keeping a name or logo given here to a channel the link leaves without.
-    func update(_ i: Int) async {
-        guard lists.indices.contains(i), let src = lists[i].source else { return }
-        let name = lists[i].name
-        say(t("updating", name))
+    func update(_ id: ChannelList.ID) async {
+        guard let l = list(id), let src = l.source else { return }
+        say(t("updating", l.name))
         do {
             let r = try await fetch(src)
             guard !r.channels.isEmpty else { return say(t("update_empty")) }
-            // The download takes a while: the list may have moved, or gone, since.
-            // Two lists from one link have one name: the one asked stays first choice.
-            let same = { (l: ChannelList) in l.name == name && l.source == src }
-            guard let i = lists.indices.contains(i) && same(lists[i]) ? i : lists.firstIndex(where: same) else { return }
-            let l = lists[i]
-            let before = Dictionary(l.channels.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // The download takes a while: the list may have gone, or have another link, since.
+            guard list(id)?.source == src else { return }
             let ids = Set(r.channels.map(\.id))
-            let fresh = r.channels.filter { before[$0.id] == nil }.count
-            let gone = l.channels.filter { !ids.contains($0.id) }.count
-            var ls = lists
-            ls[i].channels = r.channels.map { c in
-                let old = before[c.id]
-                return ListChannel(id: c.id, name: c.name.isEmpty ? old?.name ?? "" : c.name, group: c.group,
-                                   logo: c.logo ?? old?.logo, tvg: c.tvg ?? old?.tvg)
+            var fresh = 0, gone = 0
+            let now = await edit(id) { l in
+                let before = Dictionary(l.channels.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                fresh = r.channels.filter { before[$0.id] == nil }.count
+                gone = l.channels.filter { !ids.contains($0.id) }.count
+                l.channels = r.channels.map { c in
+                    let old = before[c.id]
+                    return ListChannel(id: c.id, name: c.name.isEmpty ? old?.name ?? "" : c.name, group: c.group,
+                                       logo: c.logo ?? old?.logo, tvg: c.tvg ?? old?.tvg)
+                }
+                if l.epg == nil { l.epg = r.epg }
             }
-            if ls[i].epg == nil { ls[i].epg = r.epg }
-            if await save(ls) { say(t("updated", l.name, Int64(fresh), Int64(gone), Int64(r.channels.count))) }
+            guard let l = now?.first(where: { $0.id == id }) else { return }
+            say(t("updated", l.name, Int64(fresh), Int64(gone), Int64(l.channels.count)))
         } catch is CancellationError {
             // The screen that asked went away: nothing to say.
         } catch {
@@ -495,8 +536,8 @@ final class AppModel: ObservableObject {
     func exportBackup() async -> URL? {
         struct Req: Encodable { let export = true }
         struct Reply: Decodable { let backup: String? }
-        await saved() // the last change is in the file too
-        guard let text = decode(Reply.self, await core(Req()))?.backup else { return nil }
+        await saving?.value // the last change is in the file too
+        guard let text = await decode(Reply.self, core(Req()))?.backup else { return nil }
         let day = Date().formatted(.iso8601.year().month().day())
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("swarm-lists-\(day).json")
         do { try Data(text.utf8).write(to: url, options: .atomic) } catch { return nil }
@@ -505,6 +546,11 @@ final class AppModel: ObservableObject {
 
     /// Joins a backup's lists to these: nothing here is lost. Returns a message.
     func restoreBackup(_ text: String) async -> String {
+        do { return try await restore(text) } catch { return (error as? ListError)?.text ?? error.localizedDescription }
+    }
+
+    /// The same; throws the message when nothing came in.
+    func restore(_ text: String) async throws -> String {
         struct Req: Encodable { let restore: String }
         struct Reply: Decodable {
             let lists: [ChannelList]?
@@ -514,24 +560,24 @@ final class AppModel: ObservableObject {
             let error: String?
         }
         // In the line of saves: the core joins the backup to the lists as
-        // stored, and no save may write the lists from before it after it.
-        changes += 1 // a save still answering must not undo this
+        // stored, and a change made meanwhile is stored after, on top of it.
         let before = saving
         let task = Task { () -> Reply? in
-            _ = await before?.value
-            return decode(Reply.self, await core(Req(restore: text)))
+            await before?.value
+            let r = await decode(Reply.self, core(Req(restore: text)))
+            if let got = r?.lists {
+                stored = Self.known(got, from: stored)
+                keepCopy(stored)
+                show()
+            }
+            return r
         }
-        saving = Task { await task.value?.lists != nil }
-        guard let r = await task.value else { return t("backup_bad") }
-        guard let stored = r.lists else {
+        saving = Task { _ = await task.value }
+        guard let r = await task.value, r.lists != nil else {
             // Not a backup, or one that could not be stored: they are told apart.
-            return (r.error ?? "").hasPrefix("That file is not") || r.error == nil ? t("backup_bad") : t("lists_not_saved")
+            let error = await task.value?.error
+            throw ListError(error?.hasPrefix("That file is not") ?? true ? t("backup_bad") : t("lists_not_saved"))
         }
-        let opened = current?.name
-        lists = stored
-        keepCopy(stored)
-        // The same list stays open, though favourites coming first move the rest.
-        open = opened.flatMap { n in lists.firstIndex { $0.name == n } } ?? (lists.indices.contains(open) ? open : 0)
         return t("backup_done", Int64(r.added ?? 0), Int64(r.joined ?? 0), Int64(r.channels ?? 0))
     }
 
@@ -542,8 +588,10 @@ final class AppModel: ObservableObject {
     func toggle(_ group: String, in list: ChannelList) {
         let k = list.name + "\u{1}" + group
         if openGroups.contains(k) { openGroups.remove(k) } else { openGroups.insert(k) }
-        UserDefaults.standard.set(Array(openGroups), forKey: "open_groups")
+        keepOpenGroups()
     }
+
+    private func keepOpenGroups() { UserDefaults.standard.set(Array(openGroups), forKey: "open_groups") }
 
     // MARK: Guide and signal
 
@@ -585,7 +633,7 @@ final class AppModel: ObservableObject {
             guideLoading = false
             return false
         }
-        guard let r = decode(GuideReply.self, await core(Req(guide: G(url: epg, channels: l.channels)))) else { return false }
+        guard let r = await decode(GuideReply.self, core(Req(guide: G(url: epg, channels: l.channels)))) else { return false }
         // The screen asking went away (another list now): this answer is not for it.
         if Task.isCancelled { return false }
         guideLoading = r.pending == true

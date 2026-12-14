@@ -12,12 +12,15 @@ struct ListsView: View {
     @State private var ask: Ask?
     @State private var text = ""
     @State private var confirmDelete = false
+    @State private var deleting: ChannelList? // the one asked about
     @State private var shared: ShareFile?
 
-    /// Which text an alert asks for.
+    /// Which text an alert asks for, and of which list: the one open when it
+    /// was asked, whatever happens to the lists meanwhile.
     enum Ask: Identifiable {
-        case newList, rename, link, guide
-        case renameChannel(String)
+        case newList
+        case rename(ChannelList.ID), link(ChannelList.ID), guide(ChannelList.ID)
+        case renameChannel(String, in: ChannelList.ID)
         var id: String { "\(self)" }
     }
 
@@ -59,9 +62,11 @@ struct ListsView: View {
         } message: { a in
             Text(askMessage(a))
         }
-        .confirmationDialog(t("delete_ask", app.current?.name ?? "", Int64(app.current?.channels.count ?? 0)),
+        .confirmationDialog(t("delete_ask", deleting?.name ?? "", Int64(deleting?.channels.count ?? 0)),
                             isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button(t("delete"), role: .destructive) { Task { await app.delete(app.open) } }
+            Button(t("delete"), role: .destructive) {
+                if let l = deleting { Task { await app.delete(l.id) } }
+            }
         }
         // The guide and the signal stay fresh while this tab shows.
         // Not while a channel plays: the player keeps its own list fresh.
@@ -101,7 +106,7 @@ struct ListsView: View {
                 ForEach(found) { row($0, l) }
             } else if !named || editing {
                 ForEach(l.channels) { row($0, l) }
-                    .onMove { from, to in Task { await app.move(from: from, to: to, in: app.open) } }
+                    .onMove { from, to in Task { await app.move(from: from, to: to, in: l) } }
             } else {
                 ForEach(groups) { g in
                     let open = app.isOpen(g.key, in: l)
@@ -117,7 +122,7 @@ struct ListsView: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: t("search"))
-        .refreshable { if l.source != nil { await app.update(app.open) } }
+        .refreshable { if l.source != nil { await app.update(l.id) } }
     }
 
     private func matches(_ c: ListChannel, _ q: String) -> Bool {
@@ -158,7 +163,7 @@ struct ListsView: View {
         .listRowSeparatorTint(Color.line)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 8))
         .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { Task { await app.remove(c.id, from: app.open) } } label: {
+            Button(role: .destructive) { Task { await app.remove(c.id, from: l.id) } } label: {
                 Label(t("remove"), systemImage: "trash")
             }
         }
@@ -178,9 +183,9 @@ struct ListsView: View {
                 app.say(t("recent_copied"))
             } label: { Label(t("copy_link"), systemImage: "link") }
             if !l.isFav {
-                Button { text = c.name; ask = .renameChannel(c.id) } label: { Label(t("rename"), systemImage: "pencil") }
+                Button { text = c.name; ask = .renameChannel(c.id, in: l.id) } label: { Label(t("rename"), systemImage: "pencil") }
             }
-            Button(role: .destructive) { Task { await app.remove(c.id, from: app.open) } } label: {
+            Button(role: .destructive) { Task { await app.remove(c.id, from: l.id) } } label: {
                 Label(t("remove"), systemImage: "trash")
             }
         }
@@ -239,19 +244,19 @@ struct ListsView: View {
             if let l = app.current {
                 Divider()
                 if l.source != nil {
-                    Button { Task { await app.update(app.open) } } label: { Label(t("update"), systemImage: "arrow.clockwise") }
+                    Button { Task { await app.update(l.id) } } label: { Label(t("update"), systemImage: "arrow.clockwise") }
                 }
                 Button { info = true } label: { Label(t("info_act"), systemImage: "info.circle") }
                 if !l.isFav {
-                    Button { text = l.source ?? ""; ask = .link } label: { Label(t("link_act"), systemImage: "link") }
+                    Button { text = l.source ?? ""; ask = .link(l.id) } label: { Label(t("link_act"), systemImage: "link") }
                 }
-                Button { text = l.epg ?? ""; ask = .guide } label: { Label(t("guide_act"), systemImage: "calendar") }
+                Button { text = l.epg ?? ""; ask = .guide(l.id) } label: { Label(t("guide_act"), systemImage: "calendar") }
                 Button { editing.toggle() } label: { Label(t("reorder"), systemImage: "arrow.up.arrow.down") }
                 Button { share(l) } label: { Label(t("share_m3u"), systemImage: "square.and.arrow.up") }
                 if !l.isFav {
-                    Button { text = l.name; ask = .rename } label: { Label(t("rename"), systemImage: "pencil") }
+                    Button { text = l.name; ask = .rename(l.id) } label: { Label(t("rename"), systemImage: "pencil") }
                 }
-                Button(role: .destructive) { confirmDelete = true } label: { Label(t("delete"), systemImage: "trash") }
+                Button(role: .destructive) { deleting = l; confirmDelete = true } label: { Label(t("delete"), systemImage: "trash") }
             }
         } label: {
             Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(minWidth: 44, minHeight: 44)
@@ -310,10 +315,10 @@ struct ListsView: View {
         Task {
             switch a {
             case .newList: await app.newList(v)
-            case .rename: await app.rename(app.open, v)
-            case .link: await app.setSource(app.open, v)
-            case .guide: await app.setGuide(app.open, v)
-            case let .renameChannel(id): await app.renameChannel(id, in: app.open, to: v)
+            case let .rename(l): await app.rename(l, v)
+            case let .link(l): await app.setSource(l, v)
+            case let .guide(l): await app.setGuide(l, v)
+            case let .renameChannel(id, l): await app.renameChannel(id, in: l, to: v)
             }
         }
     }

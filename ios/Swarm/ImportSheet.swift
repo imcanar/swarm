@@ -9,7 +9,7 @@ struct ImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var link = ""
     @State private var text = ""
-    @State private var into = -1 // -1: a new list
+    @State private var into: ChannelList.ID? // nil: a new list
     @State private var picking = false
     @State private var busy = false
     @State private var problem: String?
@@ -65,7 +65,7 @@ struct ImportSheet: View {
                 }
             }
         }
-        .onAppear { into = app.current.map { $0.isFav ? -1 : app.open } ?? -1 }
+        .onAppear { into = app.current.flatMap { $0.isFav ? nil : $0.id } }
     }
 
     // MARK: Where the list comes from
@@ -105,14 +105,18 @@ struct ImportSheet: View {
 
         Section {
             Picker(t("import_into_label"), selection: $into) {
-                Text(t("as_new_list")).tag(-1)
-                ForEach(Array(app.lists.enumerated()), id: \.offset) { i, l in
-                    if !l.isFav { Text(l.name).tag(i) }
+                Text(t("as_new_list")).tag(ChannelList.ID?.none)
+                ForEach(app.lists) { l in
+                    if !l.isFav { Text(l.name).tag(Optional(l.id)) }
                 }
             }
         }
         .listRowBackground(Color.panel)
 
+        trouble
+    }
+
+    @ViewBuilder private var trouble: some View {
         if let problem {
             Section { Text(problem).foregroundStyle(Color.err) }.listRowBackground(Color.panel)
         }
@@ -121,6 +125,7 @@ struct ImportSheet: View {
     // MARK: What was found
 
     @ViewBuilder private func preview(_ f: FoundList) -> some View {
+        trouble // it could not be saved
         let c = f.channels
         Section {
             row(t("info_channels"), "\(c.count)")
@@ -132,7 +137,7 @@ struct ImportSheet: View {
         } header: {
             Text(f.name.map { t("found_named", $0) } ?? t("found"))
         } footer: {
-            Text(into >= 0 && app.lists.indices.contains(into) ? t("import_into", app.lists[into].name) : t("import_new"))
+            Text(into.flatMap(app.list).map { t("import_into", $0.name) } ?? t("import_new"))
         }
         .listRowBackground(Color.panel)
 
@@ -150,7 +155,7 @@ struct ImportSheet: View {
         .listRowBackground(Color.panel)
 
         Section {
-            Button(t("back")) { found = nil }
+            Button(t("back")) { found = nil; problem = nil }
         }
         .listRowBackground(Color.panel)
     }
@@ -208,19 +213,25 @@ struct ImportSheet: View {
     }
 
     private func restore(_ backup: String) async {
-        busy = true
-        let msg = await app.restoreBackup(backup)
-        busy = false
-        app.say(msg)
-        dismiss()
+        await finish { try await app.restore(backup) }
     }
 
     private func save(_ f: FoundList) async {
+        await finish { try await app.keep(f, into: into) }
+    }
+
+    /// Closes the sheet once saved. If it could not be, says so and stays,
+    /// with what was found: to try again, or into another list.
+    private func finish(_ save: () async throws -> String) async {
+        problem = nil
         busy = true
-        let msg = await app.keep(f, into: into >= 0 ? into : nil)
-        busy = false
-        app.say(msg)
-        dismiss()
+        defer { busy = false }
+        do {
+            app.say(try await save())
+            dismiss()
+        } catch {
+            problem = (error as? ListError)?.text ?? error.localizedDescription
+        }
     }
 }
 
