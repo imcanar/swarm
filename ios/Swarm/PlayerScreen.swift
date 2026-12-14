@@ -818,6 +818,8 @@ struct ChannelPanel: View {
                                             ChannelRow(channel: c, now: app.now[c.id], live: app.live[c.id], fav: false)
                                                 .contentShape(Rectangle())
                                                 .onTapGesture { play(c.id) }
+                                                .onAppear { app.appeared(c.id) }
+                                                .onDisappear { app.disappeared(c.id) }
                                                 .listRowBackground(c.id == current ? Color.accent.opacity(0.18) : Color.clear)
                                                 .listRowSeparatorTint(Color.line)
                                                 .id(c.id)

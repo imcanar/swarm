@@ -124,7 +124,7 @@ class ChannelPanel(
         bar.visibility = if (now != null) View.VISIBLE else View.GONE
         if (now != null) bar.progress = (now.progress(System.currentTimeMillis() / 1000.0) * 1000).toInt()
         Logos.show(a, c.logo, name, v.findViewById(R.id.logo), v.findViewById(R.id.initial))
-        val live = Lists.live[c.id]
+        val live = Lists.signal(c.id)
         v.findViewById<View>(R.id.dot).apply {
             visibility = if (live == null) View.GONE else View.VISIBLE
             setBackgroundResource(if (live?.on == true) R.drawable.dot_on else R.drawable.dot_off)

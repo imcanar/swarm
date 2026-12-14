@@ -56,6 +56,14 @@ object Lists {
         private set
     var liveChecking = false
         private set
+    private val drawn = HashMap<String, Long>() // when each channel was last on screen
+
+    /** [id]'s signal, for a row being drawn. Finding it out dials peers, so only the channels drawn lately are asked about. */
+    fun signal(id: String): Live? {
+        if (drawn.put(id, System.currentTimeMillis()) == null) liveSoon = true
+        return live[id]
+    }
+    private var liveSoon = false // a channel came on screen: ask at the next tick
 
     private var changes = 0 // a save's answer shows only if nothing changed since
     private var openGroups = mutableSetOf<String>()
@@ -311,19 +319,46 @@ object Lists {
      */
     fun update(i: Int) {
         val l = lists.getOrNull(i) ?: return
-        val src = l.source ?: return
+        if (l.source == null) return
         say(Msg(R.string.updating, listOf(l.name)))
+        download(l) { m, _ -> m?.let(::say) }
+    }
+
+    /**
+     * Updates every list that has a link, one after another, as after a backup:
+     * its channels are as old as the file. Only what changed is said, and a
+     * failure once; a list whose link fails stays as it is.
+     */
+    private fun updateAll() {
+        val left = ArrayDeque(lists.filter { it.source != null })
+        var failed: Msg? = null
+        fun next() {
+            val l = left.removeFirstOrNull() ?: return failed?.let(::say) ?: Unit
+            download(l) { m, u ->
+                if (u == null) failed = failed ?: m
+                else if (u.fresh + u.gone > 0) m?.let(::say)
+                next()
+            }
+        }
+        next()
+    }
+
+    /** Downloads [l]'s link and stores its channels. [then] gets a message, and what changed if it was stored. */
+    private fun download(l: ChannelList, then: (Msg?, Updated?) -> Unit) {
+        val src = l.source ?: return then(null, null)
         fetch(src) { r, err ->
-            if (r == null) return@fetch say(err ?: Msg(R.string.fetch_failed))
-            if (r.channels.isEmpty()) return@fetch say(Msg(R.string.update_empty))
+            if (r == null) return@fetch then(err ?: Msg(R.string.fetch_failed), null)
+            if (r.channels.isEmpty()) return@fetch then(Msg(R.string.update_empty), null)
             // The download takes a while: the list may have moved, or gone, since.
-            val same = { x: ChannelList -> x.name == l.name && x.source == src }
-            val at = if (lists.getOrNull(i)?.let(same) == true) i else lists.indexOfFirst(same)
-            if (at < 0) return@fetch
+            val at = lists.indexOfFirst { it.name == l.name && it.source == src }
+            if (at < 0) return@fetch then(null, null)
             val u = updated(lists, at, r.channels)
             val ls = lists.toMutableList()
             ls[at] = ls[at].copy(channels = u.channels, epg = ls[at].epg ?: r.epg)
-            save(ls) { ok -> if (ok) say(Msg(R.string.updated, listOf(l.name, u.fresh, u.gone, r.channels.size))) }
+            save(ls) { ok ->
+                // save says itself that it failed
+                if (ok) then(Msg(R.string.updated, listOf(l.name, u.fresh, u.gone, r.channels.size)), u) else then(null, null)
+            }
         }
     }
 
@@ -337,7 +372,7 @@ object Lists {
         }
     }
 
-    /** Joins a backup's lists to these: nothing here is lost. [then] gets a message. */
+    /** Joins a backup's lists to these, then updates the ones with a link. [then] gets a message. */
     fun restoreBackup(text: String, then: (Msg) -> Unit) {
         changes++ // a save still answering must not undo this
         val opened = current?.name
@@ -361,6 +396,7 @@ object Lists {
                 open = lists.indexOfFirst { it.name == opened }.takeIf { it >= 0 } ?: open.coerceIn(0, maxOf(0, lists.size - 1))
                 changed()
                 then(Msg(R.string.backup_done, listOf(r.optInt("added"), r.optInt("joined"), r.optInt("channels"))))
+                updateAll()
             }
         }
     }
@@ -429,14 +465,16 @@ object Lists {
             val l = get()
             val t = System.currentTimeMillis()
             val askGuide = guideBusy || t - guideAt >= 30_000
-            val askLive = liveBusy || t - liveAt >= 30_000
+            val askLive = liveBusy || liveSoon || t - liveAt >= 30_000
             if (askGuide) guideAt = t
             if (askLive) liveAt = t
+            if (askLive) liveSoon = false
+            drawn.values.removeAll { t - it > 15_000 }
             asking = true
             val epg = l?.epg
             val guideBody = if (askGuide && l != null && !epg.isNullOrEmpty())
                 JSONObject().put("guide", JSONObject().put("url", epg).put("channels", channelsJson(l.channels))).toString() else null
-            val ids = l?.channels?.map { it.id }?.take(2000) ?: emptyList() // all the core asks about (statusMaxAsk)
+            val ids = l?.channels?.map { it.id }?.filter { it in drawn } ?: emptyList()
             val liveBody = if (askLive && ids.isNotEmpty()) JSONObject().put("status", JSONArray(ids)).toString() else null
             val mine = chain
             reads.execute {
@@ -446,11 +484,11 @@ object Lists {
                     asking = false
                     if (watched !== get) return@post // another screen watches now: not for it
                     if (askGuide) guideBusy = applyGuide(l, g)
-                    if (askLive && liveBody != null) liveBusy = applyLive(ids, s)
+                    if (askLive) liveBusy = liveBody != null && applyLive(ids, s)
                     changed()
                     // Restarted while this was out: the new start is already waiting to ask (above);
                     // scheduling here too would run two ticks from then on.
-                    if (mine == chain) main.postDelayed(this, if (guideBusy || liveBusy) 2000 else 5000)
+                    if (mine == chain) main.postDelayed(this, if (guideBusy || liveBusy || liveSoon) 2000 else 5000)
                 }
             }
         }

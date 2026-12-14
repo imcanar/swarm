@@ -159,6 +159,8 @@ struct ListsView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { if !editing { app.playing = c.id } }
+        .onAppear { app.appeared(c.id) }
+        .onDisappear { app.disappeared(c.id) }
         .listRowBackground(Color.bg)
         .listRowSeparatorTint(Color.line)
         .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 8))

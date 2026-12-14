@@ -21,6 +21,9 @@ type SwarmConfig struct {
 	Tuning     Tuning
 	Peer       PeerConfig // InfoHash, PeerID and ExtHandshake are filled in
 	ExtraPeers []netip.AddrPort
+	// DHT also looks for peers in BitTorrent's DHT (dht.go): the trackers many
+	// channels name are gone.
+	DHT        bool
 	StartPiece int64 // > 0: continue from this piece instead of BufferDepth behind live
 	Reannounce time.Duration
 	Log        *slog.Logger
@@ -45,6 +48,10 @@ const (
 	// maxQueue bounds the peers waiting to be dialled: every announce brings
 	// hundreds, far more than dialling clears, so the oldest are let go.
 	maxQueue = 4096
+	// The DHT is asked again while fewer than dhtEnough peers are connected,
+	// dhtEvery apart: a lookup is some hundred questions.
+	dhtEnough = 3
+	dhtEvery  = time.Minute
 )
 
 func NewSwarm(cfg SwarmConfig) *Swarm {
@@ -170,6 +177,27 @@ func (s *Swarm) Run(ctx context.Context) error {
 		if n := len(s.cfg.Desc.Trackers); n > 0 && int(failed.Load()) == n && ctx.Err() == nil {
 			s.cfg.Log.Warn("announce failed on every tracker")
 		}
+	}
+	// The DHT is looked up beside the trackers, not after them: a channel
+	// whose trackers are dead starts as fast as any other.
+	if s.cfg.DHT {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			t := time.NewTicker(dhtEvery)
+			defer t.Stop()
+			for {
+				if s.connected.Load() < dhtEnough {
+					peers, err := FindPeers(ctx, s.cfg.Dialer, s.cfg.Desc.InfoHash, func(p []netip.AddrPort) { enqueue(p) })
+					s.cfg.Log.Debug("dht", "peers", len(peers), "err", err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
 	}
 	topUp := func() {
 		mu.Lock()

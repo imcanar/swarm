@@ -672,15 +672,23 @@ function paintGuide() {
   });
 }
 const guideTitle = id => guide.byId.get(id)?.t || "";
-// Whether each channel of the open list has anyone broadcasting it, asked of
-// the app (which asks the trackers apart) once a minute, every 3 s while
-// answers are coming.
+// Whether each channel of the open list on screen can be watched, asked of
+// the app (which looks for a peer that answers) once a minute, every 3 s
+// while answers are coming, and as the page is scrolled.
 let live = {list: null, at: 0, byId: new Map()}, liveTimer = null, infoShown = false;
+function onScreen() {
+  return [...rowsEl.querySelectorAll(".row[data-id]")].filter(row => {
+    const b = row.getBoundingClientRect();
+    return b.height && b.bottom > 0 && b.top < innerHeight;
+  }).map(row => row.dataset.id);
+}
+let scrolled;
+addEventListener("scroll", () => { clearTimeout(scrolled); scrolled = setTimeout(() => refreshLive(true), 300); }, true);
 async function refreshLive(force) {
   const l = lists[cur];
   if (!l || !l.channels.length) return;
-  if (!force && live.list === l && Date.now() - live.at < 60000) { paintLive(); return; }
-  const r = await ask({status: l.channels.map(c => c.id)});
+  if (!force && live.list === l && Date.now() - live.at < 60000 && onScreen().every(id => live.byId.has(id))) { paintLive(); return; }
+  const r = await ask({status: onScreen()});
   if (lists[cur] !== l) return;
   clearTimeout(liveTimer);
   if (live.list !== l) live.byId = new Map();
@@ -866,16 +874,16 @@ $("listnew").addEventListener("click", () => roomForList() && nameEditor(T.newLi
 }));
 // update downloads the list's link again and takes its channels as they are
 // there now, keeping a name given here to a channel the link leaves unnamed.
-async function update(l) {
-  say(f(T.updating, l.name));
+// quiet, as for many at once: only what changed is said. Answers why it failed.
+async function update(l, quiet) {
+  if (!quiet) say(f(T.updating, l.name));
   const btn = $("listupdate");
   btn.disabled = true;
   const r = await fetchList(l.source);
   btn.disabled = false;
   if (!lists.includes(l)) return; // deleted, or replaced by a backup, meanwhile
-  if (r.error) { say(r.error, true); return; }
-  const found = r.channels || [];
-  if (!found.length) { say(T.updateEmpty, true); return; }
+  const found = r.channels || [], bad = r.error || (found.length ? "" : T.updateEmpty);
+  if (bad) { if (!quiet) say(bad, true); return bad; }
   const before = new Map(l.channels.map(c => [c.id, c]));
   const now = new Set(found.map(c => c.id));
   const fresh = found.filter(c => !before.has(c.id)).length;
@@ -884,7 +892,15 @@ async function update(l) {
     logo: c.logo || before.get(c.id)?.logo || "", tvg: c.tvg || before.get(c.id)?.tvg || ""}));
   if (r.epg && !l.epg) l.epg = r.epg;
   stale(); render(); persist();
-  say(f(T.updated, l.name, fresh, gone, found.length));
+  if (!quiet || fresh + gone) say(f(T.updated, l.name, fresh, gone, found.length));
+}
+// updateAll updates every list that has a link, one after another, as after
+// a backup: its channels are as old as the file. A list whose link fails
+// stays as it is, and that is said once.
+async function updateAll() {
+  let bad = "";
+  for (const l of lists.filter(l => l.source)) if (lists.includes(l)) bad = await update(l, true) || bad;
+  if (bad) say(bad, true);
 }
 // guideCoverage says how much of a list of n channels the guide covers, and
 // why it shows nothing when it does not (from guideReply's info).
@@ -1280,6 +1296,7 @@ function restoreBackup(text) {
       msg = f(T.backupDone, r.added, r.joined, r.channels);
       const lost = had + r.added - lists.length; // the app keeps 200 lists at most
       if (lost > 0) msg += " " + f(T.backupLost, lost);
+      setTimeout(updateAll); // once this turn of the queue is over: it saves too
     }
     backupHelp.textContent = msg;
     return msg;

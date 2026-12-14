@@ -308,7 +308,7 @@ class ChannelsPage(
             bar.visibility = View.GONE
         }
         Logos.show(a, c.logo, title, v.findViewById(R.id.logo), v.findViewById(R.id.initial))
-        val live = Lists.live[c.id]
+        val live = Lists.signal(c.id)
         v.findViewById<View>(R.id.dot).apply {
             visibility = if (live == null) View.GONE else View.VISIBLE
             setBackgroundResource(if (live?.on == true) R.drawable.dot_on else R.drawable.dot_off)

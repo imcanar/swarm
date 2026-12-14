@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -10,22 +11,24 @@ import (
 	"canalpeer.com/core/route"
 )
 
-// Probing tells whether live channels have anyone in their swarm now, without
-// playing them: each channel's descriptor (the device's copies first, like
-// playing) and one BEP15 scrape per tracker, which counts a swarm's peers
-// without announcing, so nobody is told about this device.
+// Probing tells whether live channels can be watched now, without playing
+// them: it looks for each channel's peers as playing does (its trackers and
+// the DHT) until one answers the handshake. How many peers are listed tells
+// nothing: most left long ago, or hang up (measured: of 24 channels that
+// listed peers and did not play, none answered; all 10 that played did).
 
 const (
-	probeResolvers  = 8               // descriptors looked up at once
 	probeResolveFor = 8 * time.Second // per channel
-	probeScrapeFor  = 10 * time.Second
-	scrapeBatch     = 70 // infohashes in one scrape datagram
+	probeLookFor    = 8 * time.Second // per channel, its peers' answers aside
+	probeTrackers   = 8               // asked per channel
 )
 
 // ProbeJSON takes a JSON array of content ids and answers a JSON object from
-// each id to its swarm's peers now: 0 is nobody, -1 could not be told (an
-// unknown channel, a movie, or no tracker answered). Ids that are not valid
-// are left out. It blocks for up to about 20 s.
+// each id to the peers its swarm lists, when at least one answers: 0 is nobody
+// does, -1 could not be told (an unknown channel, a movie, or neither a
+// tracker nor the DHT answered). Ids that are not valid are left out. All are
+// checked at once, so it takes a few ids at a time; it blocks for up to about
+// 20 s.
 func ProbeJSON(cacheDir, idsJSON string) string {
 	var ids []string
 	json.Unmarshal([]byte(idsJSON), &ids)
@@ -37,16 +40,16 @@ func ProbeJSON(cacheDir, idsJSON string) string {
 
 type resolveFunc func(ctx context.Context, id string) (ace.Descriptor, error)
 
-type scrapeFunc func(ctx context.Context, d ace.Dialer, tracker string, hs [][20]byte) ([]int, error)
-
-var scrape scrapeFunc = ace.Scrape // tests replace it
+// lookup is how a channel's peers are found; tests replace its parts.
+var lookup = struct {
+	announce func(ctx context.Context, d ace.Dialer, tracker string, infohash, peerID [20]byte, port uint16, numWant int) ([]netip.AddrPort, error)
+	dht      func(ctx context.Context, d ace.Dialer, infohash [20]byte, found func([]netip.AddrPort)) ([]netip.AddrPort, error)
+}{ace.Announce, ace.FindPeers}
 
 func probe(ctx context.Context, resolve resolveFunc, d ace.Dialer, ids []string) map[string]int {
 	out := map[string]int{}
-	descs := map[string]ace.Descriptor{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, probeResolvers)
 	for _, raw := range ids {
 		id, err := Normalize(raw)
 		if err != nil {
@@ -62,50 +65,63 @@ func probe(ctx context.Context, resolve resolveFunc, d ace.Dialer, ids []string)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
 			rctx, cancel := context.WithTimeout(ctx, probeResolveFor)
-			defer cancel()
-			if desc, err := resolve(rctx, id); err == nil && desc.Torrent == nil && len(desc.Trackers) > 0 {
-				mu.Lock()
-				descs[id] = desc
-				mu.Unlock()
+			desc, err := resolve(rctx, id)
+			cancel()
+			if err != nil || desc.Torrent != nil {
+				return
 			}
+			n := probeOne(ctx, d, desc)
+			mu.Lock()
+			out[id] = n
+			mu.Unlock()
 		}()
 	}
 	wg.Wait()
+	return out
+}
 
-	// Every tracker is asked about its channels, scrapeBatch at a time.
-	byTracker := map[string][]string{}
-	for id, desc := range descs {
-		for _, t := range desc.Trackers {
-			byTracker[t] = append(byTracker[t], id)
+// probeOne answers for one channel what ProbeJSON does.
+func probeOne(ctx context.Context, d ace.Dialer, desc ace.Descriptor) int {
+	var mu sync.Mutex
+	listed, told := map[netip.AddrPort]bool{}, false
+	alive := ace.Alive(ctx, d, desc.InfoHash, func(ctx context.Context, add func([]netip.AddrPort)) {
+		ctx, cancel := context.WithTimeout(ctx, probeLookFor)
+		defer cancel()
+		got := func(peers []netip.AddrPort) {
+			mu.Lock()
+			told = true
+			for _, p := range peers {
+				listed[p] = true
+			}
+			mu.Unlock()
+			add(peers)
 		}
-	}
-	sctx, cancel := context.WithTimeout(ctx, probeScrapeFor)
-	defer cancel()
-	for t, all := range byTracker {
-		for start := 0; start < len(all); start += scrapeBatch {
-			part := all[start:min(start+scrapeBatch, len(all))]
+		var wg sync.WaitGroup
+		for _, t := range desc.Trackers[:min(len(desc.Trackers), probeTrackers)] {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				hs := make([][20]byte, len(part))
-				for i, id := range part {
-					hs[i] = descs[id].InfoHash
-				}
-				n, err := scrape(sctx, d, t, hs)
-				if err != nil {
-					return
-				}
-				mu.Lock()
-				defer mu.Unlock()
-				for i, id := range part {
-					out[id] = max(out[id], n[i]) // the trackers each know part of a swarm
+				// Port 0, as nobody can connect to this device: no one is sent here.
+				if peers, err := lookup.announce(ctx, d, t, desc.InfoHash, ace.NewPeerID(), 0, 100); err == nil {
+					got(peers)
 				}
 			}()
 		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := lookup.dht(ctx, d, desc.InfoHash, got); err == nil {
+				got(nil)
+			}
+		}()
+		wg.Wait()
+	})
+	switch {
+	case alive:
+		return len(listed)
+	case told:
+		return 0
 	}
-	wg.Wait()
-	return out
+	return -1
 }
