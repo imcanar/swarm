@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="airplay_title">Apple TV oder Fernseher mit AirPlay</string>
+    <string name="airplay_how">Öffne das Kontrollzentrum, tippe auf Bildschirmsynchronisierung und wähle den Fernseher. Das Video füllt den Fernseher, gesteuert wird weiter auf diesem iPhone.</string>
+    <string name="tv_playing">Wiedergabe auf dem Fernseher</string>
+    <string name="tv_playing_how">Wechsle hier den Kanal oder pausiere. Zum Beenden öffne das Kontrollzentrum und stoppe die Bildschirmsynchronisierung.</string>
+    <string name="send_denied">Swarm kann nicht nach Fernsehern suchen: Der Zugriff auf das lokale Netzwerk ist deaktiviert. Aktiviere ihn unter Einstellungen › Datenschutz &amp; Sicherheit › Lokales Netzwerk.</string>
+    <string name="send_none">Kein Fernseher mit geöffnetem Swarm in diesem WLAN. Öffne Swarm auf dem Fernseher oder nutze unten AirPlay.</string>
+    <string name="ns_local_network">Swarm sucht in deinem Netzwerk nach Fernsehern, um darauf einen Kanal wiederzugeben.</string>
+    <string name="err_unplayable">Swarm konnte dieses Video nicht öffnen. Versuche einen anderen Kanal.</string>
+    <string name="share_failed">Die Liste konnte nicht geteilt werden.</string>
+</resources>

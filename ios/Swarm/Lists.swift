@@ -439,11 +439,6 @@ final class AppModel: ObservableObject {
         await edit(id) { $0.channels.removeAll { $0.id == channel } }
     }
 
-    /// Adds a channel to list i, as the screen shows them now.
-    func add(_ c: ListChannel, to i: Int) async {
-        if lists.indices.contains(i) { await add(c, to: lists[i]) }
-    }
-
     /// Adds a channel to a list, unless it is there already.
     func add(_ c: ListChannel, to l: ChannelList) async {
         guard let l = list(l.id) else { return }

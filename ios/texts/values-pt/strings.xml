@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="airplay_title">Apple TV ou TV com AirPlay</string>
+    <string name="airplay_how">Abra a Central de controlo, toque em Projeção de ecrã e escolha a TV. O vídeo ocupa toda a TV e os controlos ficam neste telemóvel.</string>
+    <string name="tv_playing">A reproduzir na TV</string>
+    <string name="tv_playing_how">Mude de canal ou faça pausa a partir daqui. Para parar, abra a Central de controlo e pare a Projeção de ecrã.</string>
+    <string name="send_denied">O Swarm não pode procurar TVs: o acesso à rede local está desativado. Ative-o em Definições › Privacidade e segurança › Rede local.</string>
+    <string name="send_none">Nenhuma TV com o Swarm aberto nesta rede Wi-Fi. Abra o Swarm na TV ou use o AirPlay, aqui em baixo.</string>
+    <string name="ns_local_network">O Swarm procura TVs na sua rede para reproduzir um canal nelas.</string>
+    <string name="err_unplayable">O Swarm não conseguiu abrir este vídeo. Experimente outro canal.</string>
+    <string name="share_failed">Não foi possível partilhar a lista.</string>
+</resources>

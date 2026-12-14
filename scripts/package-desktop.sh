@@ -52,12 +52,24 @@ stage() { # copy sources to a neutral path
 	rsync -a core desktop --exclude build --exclude build.noindex "$BUILDDIR/"
 }
 
+# The icon as a PNG: with librsvg, or with macOS itself where that is missing.
+icon_png() { # size out.png
+	local svg=desktop/linux/swarm.svg
+	if command -v rsvg-convert >/dev/null; then
+		rsvg-convert -w "$1" -h "$1" "$svg" -o "$2"
+	elif [ "$(uname)" = Darwin ]; then
+		swift scripts/svg-png.swift "$1" "$1" "$svg" "$2"
+	else
+		echo "rsvg-convert is missing: install librsvg" >&2
+		exit 1
+	fi
+}
+
 icon_icns() { # out.icns
 	local set=$BUILDDIR/swarm.iconset; mkdir -p "$set"
-	local svg=desktop/linux/swarm.svg
 	for s in 16 32 128 256 512; do
-		rsvg-convert -w $s -h $s "$svg" -o "$set/icon_${s}x${s}.png"
-		rsvg-convert -w $((s*2)) -h $((s*2)) "$svg" -o "$set/icon_${s}x${s}@2x.png"
+		icon_png $s "$set/icon_${s}x${s}.png"
+		icon_png $((s*2)) "$set/icon_${s}x${s}@2x.png"
 	done
 	iconutil -c icns "$set" -o "$1"
 }
@@ -109,7 +121,7 @@ windows() {
 	(cd "$raw" && shasum -a 256 mpv.exe vulkan-1.dll THIRD-PARTY-NOTICES.txt) > "$bin/SHA256SUMS"
 	for f in mpv.exe vulkan-1.dll THIRD-PARTY-NOTICES.txt; do gzip -9 -n -c "$raw/$f" > "$bin/$f.gz"; done
 	local png=$BUILDDIR/icon.png
-	rsvg-convert -w 256 -h 256 desktop/linux/swarm.svg -o "$png"
+	icon_png 256 "$png"
 	(cd "$BUILDDIR/desktop" && go run github.com/tc-hib/go-winres@v0.3.3 simply \
 		--icon "$png" --manifest gui --product-name Swarm --file-version "$VERSION" --product-version "$VERSION" >/dev/null && \
 		GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui -X main.version=$VERSION -X main.build=$BUILD" -o "$BUILDDIR/win/Swarm.exe" .)

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The iPhone app's own texts, besides Android's (scripts/ios-strings.py
-     merges both). A language without a text here gets the English one. -->
+     merges both). Every language has every one of them: the script checks it. -->
 <resources>
     <string name="airplay_title">Apple TV or a TV with AirPlay</string>
     <string name="airplay_how">Open Control Center, tap Screen Mirroring and choose the TV. The video fills the TV and this phone keeps the controls.</string>

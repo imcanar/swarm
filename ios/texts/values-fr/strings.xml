@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="airplay_title">Apple TV ou TV avec AirPlay</string>
+    <string name="airplay_how">Ouvrez le centre de contrôle, touchez Recopie de l’écran et choisissez la TV. La vidéo remplit l’écran de la TV et ce téléphone garde les commandes.</string>
+    <string name="tv_playing">Lecture sur la TV</string>
+    <string name="tv_playing_how">Changez de chaîne ou mettez en pause depuis ce téléphone. Pour arrêter, ouvrez le centre de contrôle et arrêtez la recopie de l’écran.</string>
+    <string name="send_denied">Swarm ne peut pas chercher de TV : l’accès au réseau local est désactivé. Activez-le dans Réglages › Confidentialité et sécurité › Réseau local.</string>
+    <string name="send_none">Aucune TV avec Swarm ouvert sur ce réseau Wi-Fi. Ouvrez Swarm sur la TV, ou utilisez AirPlay ci-dessous.</string>
+    <string name="ns_local_network">Swarm cherche les TV de votre réseau pour y lire une chaîne.</string>
+    <string name="err_unplayable">Swarm n’a pas pu ouvrir cette vidéo. Essayez une autre chaîne.</string>
+    <string name="share_failed">La liste n’a pas pu être partagée.</string>
+</resources>

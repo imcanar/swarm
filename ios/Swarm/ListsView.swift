@@ -51,7 +51,7 @@ struct ListsView: View {
         }
         .sheet(isPresented: $importing) { ImportSheet() }
         .sheet(isPresented: $info) { ListInfoView() }
-        .sheet(item: $shared) { ShareSheet(items: [$0.url]) }
+        .sheet(item: $shared, onDismiss: clearShared) { ShareSheet(items: [$0.url]) }
         .alert(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             TextField(askPlaceholder(a), text: $text)
                 .autocorrectionDisabled()

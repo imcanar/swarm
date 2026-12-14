@@ -54,13 +54,19 @@ desktop-mac:
 VLCKIT := MobileVLCKit-3.3.17-21ce5c0e-cb1e02fb
 VLCKIT_SHA256 := fb2d38633fec6eb2ecbad56dc99ed765f3b416708fe48c50ca6a79f7a7012ac1
 
+# ios/Vendor/.sha256 says which one is there. Another pin, or a folder without
+# the stamp (nothing says what it holds), downloads it; the old one stays until
+# the new one is checked and unpacked.
 ios-vendor:
-	@test -d ios/Vendor/MobileVLCKit.xcframework || { \
-	  mkdir -p ios/Vendor && cd ios/Vendor && \
+	@test -d ios/Vendor/MobileVLCKit.xcframework && test "$$(cat ios/Vendor/.sha256 2>/dev/null)" = "$(VLCKIT_SHA256)" || { \
+	  echo "ios/Vendor does not say it holds $(VLCKIT): downloading it" && \
+	  rm -rf ios/Vendor/new && mkdir -p ios/Vendor/new && cd ios/Vendor/new && \
 	  curl -sSfLO https://download.videolan.org/pub/cocoapods/prod/$(VLCKIT).tar.xz && \
 	  echo "$(VLCKIT_SHA256)  $(VLCKIT).tar.xz" | shasum -a 256 -c && \
 	  tar -xJf $(VLCKIT).tar.xz --strip-components 1 MobileVLCKit-binary/MobileVLCKit.xcframework MobileVLCKit-binary/COPYING.txt && \
-	  rm $(VLCKIT).tar.xz; }
+	  cd .. && rm -rf .sha256 MobileVLCKit.xcframework COPYING.txt && \
+	  mv new/MobileVLCKit.xcframework new/COPYING.txt . && rm -rf new && \
+	  echo "$(VLCKIT_SHA256)" > .sha256; }
 
 ios-framework: snapshot
 	rm -rf $(BUILDDIR)-ios && mkdir -p $(BUILDDIR)-ios
