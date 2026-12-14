@@ -47,7 +47,7 @@ class MainActivity : Activity() {
             setSpan(StyleSpan(Typeface.BOLD), 0, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         findViewById<TextView>(R.id.version).apply {
-            text = getString(R.string.version, versionLabel)
+            text = getString(R.string.version, BuildConfig.VERSION_NAME)
             setOnClickListener { openNotes() }
         }
         val gear = findViewById<View>(R.id.settings_button)

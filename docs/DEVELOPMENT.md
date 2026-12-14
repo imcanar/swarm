@@ -105,8 +105,8 @@ from HEAD (a clean tree, with the version's notes dated), and
 the app finds the newest `Swarm-*-ios.ipa` there and links to it; installing
 it is the viewer's own step again. `scripts/package-ios.sh test` packages the
 working tree as `dist/Swarm-<version>-ios-test.ipa`, to try on a device. The
-build number (`ios/BUILD_NUMBER`, the last one used) goes up with every package and
-shows next to the version: "1.0.0 (7)".
+build number (`ios/BUILD_NUMBER`, the last one used) goes up with every package;
+no screen shows it.
 
 The texts are Android's: `scripts/ios-strings.py` (run by `make ios-project`)
 writes the `Localizable.strings` from `android/.../values*/strings.xml`. Send
@@ -124,8 +124,7 @@ make android-apk      # debug build: android/app/build/outputs/apk/debug/
 ```
 
 The build number (`android/BUILD_NUMBER`, the last one used) goes up with every
-`make android-apk` and `make android-release`, and shows next to the version:
-"1.0.0 (7)". The `versionCode` does not carry it: it stays the version alone,
+`make android-apk` and `make android-release`; no screen shows it. The `versionCode` does not carry it: it stays the version alone,
 which is what the update check compares.
 
 ### Release

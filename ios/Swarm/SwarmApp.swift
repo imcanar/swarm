@@ -78,13 +78,6 @@ func normalize(_ s: String) -> String? {
 
 let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
-/// The version as the viewer sees it, with its build number (package-ios.sh
-/// counts them in ios/BUILD_NUMBER), so two builds of one version are told apart: "1.0.0 (7)".
-let appVersionLabel: String = {
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    return build.isEmpty ? appVersion : "\(appVersion) (\(build))"
-}()
-
 /// A text in the viewer's language. The texts are Android's own
 /// (scripts/ios-strings.py), under the same names.
 func t(_ key: String, _ args: CVarArg...) -> String {

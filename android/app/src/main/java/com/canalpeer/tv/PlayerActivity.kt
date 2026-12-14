@@ -885,7 +885,7 @@ class PlayerActivity : Activity() {
             Overlay.NONE -> statusView.visibility = View.GONE
         }
         val bufferedMs = st.queuedMs + (player?.totalBufferedDuration ?: 0L)
-        infoView.text = getString(R.string.info, st.peers, cuts.count, bufferedMs / 1000, versionLabel) +
+        infoView.text = getString(R.string.info, st.peers, cuts.count, bufferedMs / 1000, BuildConfig.VERSION_NAME) +
             " · ↑ %.1f Mbps".format(st.upBps * 8 / 1e6) + via +
             if (videoDecoder.isEmpty()) "" else "\n$videoDecoder"
         settings.refresh() // the "in use now" line follows the route

@@ -357,12 +357,12 @@ struct SettingsView: View {
     }
 }
 
-/// What changed in this version, once after each update (a new version or
-/// a new build of it) and never on a fresh install; nil for nothing to show.
+/// What changed in this version, once after each update and never on a
+/// fresh install; nil for nothing to show.
 func notesToShow() -> Notes? {
     let seen = UserDefaults.standard.string(forKey: "notes_seen")
-    UserDefaults.standard.set(appVersionLabel, forKey: "notes_seen") // "1.0.0 (5)"
-    guard let seen, seen != appVersionLabel else { return nil }
+    UserDefaults.standard.set(appVersion, forKey: "notes_seen")
+    guard let seen, seen != appVersion else { return nil }
     let n = Notes.current()
     return n.items.isEmpty ? nil : n
 }
@@ -432,7 +432,7 @@ struct WhatsNewSheet: View {
                     Image("Mark").resizable().frame(width: 52, height: 52).accessibilityHidden(true)
                         .padding(.bottom, 6)
                     Text(t("whats_new_title")).font(.outfit(.largeTitle, .bold)).foregroundStyle(Color.ink)
-                    Text("Swarm \(appVersionLabel)").font(.outfit(.subheadline)).foregroundStyle(Color.muted)
+                    Text("Swarm \(appVersion)").font(.outfit(.subheadline)).foregroundStyle(Color.muted)
                 }
                 if notes.items.isEmpty {
                     Text(t("no_notes")).font(.outfit(.body)).foregroundStyle(Color.muted)
@@ -485,7 +485,7 @@ struct VersionLine: View {
     var body: some View {
         Button { notes = Notes.current() } label: {
             HStack(spacing: 4) {
-                Text(t("version", appVersionLabel))
+                Text(t("version", appVersion))
                 Image(systemName: "info.circle").imageScale(.small)
             }
             .font(.outfit(.footnote))

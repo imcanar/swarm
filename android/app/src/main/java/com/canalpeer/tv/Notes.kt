@@ -5,15 +5,12 @@ import android.content.Context
 import java.util.Locale
 import mobile.Mobile
 
-/** The version as the viewer sees it, with its build number, so two builds of one version are told apart. */
-val versionLabel = "${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_NUMBER})"
-
 /**
- * The notes show once after each update, a new version or a new build of it, and
- * never on a fresh install. [seen] is the label that last ran here, null before
- * builds had one; [updated], whether this install replaced another.
+ * The notes show once after each update and never on a fresh install. [seen] is the
+ * version that last ran here ("1.0.1 (3)" up to 1.0.1), null before it was stored;
+ * [updated], whether this install replaced another.
  */
-fun showNotes(seen: String?, label: String, updated: Boolean) = seen != label && (seen != null || updated)
+fun showNotes(seen: String?, version: String, updated: Boolean) = seen != version && (seen != null || updated)
 
 // Not "notes_seen", which held a versionCode, an Int.
 private const val NOTES_SEEN = "notes_seen_build"
@@ -22,10 +19,10 @@ private const val NOTES_SEEN = "notes_seen_build"
 fun Activity.offerNotes() {
     val prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
     val seen = prefs.getString(NOTES_SEEN, null)
-    if (seen == versionLabel) return
-    prefs.edit().putString(NOTES_SEEN, versionLabel).apply()
+    if (seen == BuildConfig.VERSION_NAME) return
+    prefs.edit().putString(NOTES_SEEN, BuildConfig.VERSION_NAME).apply()
     val info = packageManager.getPackageInfo(packageName, 0)
-    if (showNotes(seen, versionLabel, info.firstInstallTime != info.lastUpdateTime) && notes().isNotEmpty()) openNotes()
+    if (showNotes(seen, BuildConfig.VERSION_NAME, info.firstInstallTime != info.lastUpdateTime) && notes().isNotEmpty()) openNotes()
 }
 
 /** This version's notes, from core/changelog (the same text as the site and GitHub), in Spanish or English. */
@@ -34,7 +31,7 @@ private fun notes() = Mobile.notes(BuildConfig.VERSION_NAME, if (Locale.getDefau
 /** This version's notes: after an update, and whenever the viewer taps the version. */
 fun Activity.openNotes() {
     val lines = notes().lines().filter { it.isNotEmpty() }
-    dialog().setTitle(getString(R.string.whats_new, versionLabel))
+    dialog().setTitle(getString(R.string.whats_new, BuildConfig.VERSION_NAME))
         .setMessage(if (lines.isEmpty()) getString(R.string.no_notes) else lines.joinToString("\n\n") { "• $it" })
         .setPositiveButton(R.string.got_it, null)
         .show()

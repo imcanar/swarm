@@ -245,7 +245,7 @@ struct PlayerScreen: View {
                 }
                 Spacer()
                 if info {
-                    Text(t("info", model.peers, model.cuts, model.bufferedMs / 1000, appVersionLabel)
+                    Text(t("info", model.peers, model.cuts, model.bufferedMs / 1000, appVersion)
                         + String(format: " · ↑ %.1f Mbps", Double(model.upBps) * 8 / 1e6)
                         + (model.warp ? " · " + t("via_warp") : "")
                         + (model.pipPossible ? " · PiP ✓" : " · PiP ✗"))

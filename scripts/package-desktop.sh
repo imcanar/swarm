@@ -16,8 +16,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat VERSION) # shared by every app
 # The build number counts the packaged builds (desktop/BUILD_NUMBER holds the
-# last one used): the app shows it next to the version, "1.0.0 (7)", as the
-# iPhone does. It goes up once per successful run of this script.
+# last one used); no screen shows it. It goes up once per successful run of this script.
 BUILD=$(( $(cat desktop/BUILD_NUMBER) + 1 ))
 MPV_VERSION=v0.41.0
 MPV_MAC_SHA=5c96f9b21355fc0a11d2e2161ad65f33031070e9fb3f6bd9865fb459b94587e6
