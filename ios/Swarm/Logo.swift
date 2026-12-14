@@ -1,4 +1,5 @@
 import CryptoKit
+import ImageIO
 import Mobile
 import SwiftUI
 
@@ -122,7 +123,7 @@ actor LogoStore {
     private static func download(_ link: String, _ file: URL) -> Loaded {
         guard wanted.has(link) else { return .skipped }
         var err: NSError?
-        guard let data = MobileLogo(link, &err), err == nil, let img = UIImage(data: data),
+        guard let data = MobileLogo(link, &err), err == nil, let img = small(data) ?? UIImage(data: data),
               let png = shrink(img)?.pngData() else {
             return stored(file, fresh: false).map(Loaded.png) ?? .failed
         }
@@ -132,6 +133,16 @@ actor LogoStore {
 
     private static func name(_ link: String) -> String {
         SHA256.hash(data: Data(link.utf8)).prefix(10).map { String(format: "%02x", $0) }.joined() + ".png"
+    }
+
+    /// The picture read already small: whole, a big one takes tens of
+    /// megabytes, and six download at once. Nil if ImageIO cannot read it.
+    private static func small(_ data: Data) -> UIImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: px] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, options).map { UIImage(cgImage: $0) }
     }
 
     /// The picture fitted in a px × px square, drawn once at that size.
