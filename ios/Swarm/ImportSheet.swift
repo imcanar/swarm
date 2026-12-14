@@ -54,7 +54,7 @@ struct ImportSheet: View {
                 // A list is a few megabytes at most (the core takes 8 MB): bigger is something else.
                 switch await readPicked(url, max: 8 << 20) {
                 case .unreadable: problem = t("file_unreadable"); busy = false
-                case .tooBig: problem = t("fetch_too_big"); busy = false
+                case .tooBig: problem = t("file_too_big"); busy = false
                 case let .text(opened, backup: true):
                     // A backup's lists come in at once, whole: names, groups, logos, guides.
                     await restore(opened)

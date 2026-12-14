@@ -236,6 +236,7 @@
     <string name="backup_done">Fertig: %1$d Listen hinzugefügt, %2$d mit deinen zusammengeführt, %3$d neue Kanäle.</string>
     <string name="source_code">Swarms Code auf GitHub</string>
     <string name="file_unreadable">Diese Datei konnte nicht gelesen werden.</string>
+    <string name="file_too_big">Diese Datei ist zu groß für eine Kanalliste.</string>
     <string name="lists_full">Es passen keine weiteren Listen hinein (höchstens 200): Lösche zuerst eine.</string>
     <string name="guide_cant_open">der Link lässt sich nicht öffnen</string>
     <string name="guide_bad_zip">der Programmführer ist eine kaputte Zip-Datei</string>

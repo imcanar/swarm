@@ -236,6 +236,7 @@
     <string name="backup_done">C\'est fait : %1$d listes ajoutées, %2$d jointes aux vôtres, %3$d nouvelles chaînes.</string>
     <string name="source_code">Le code de Swarm sur GitHub</string>
     <string name="file_unreadable">Ce fichier n\'a pas pu être lu.</string>
+    <string name="file_too_big">Ce fichier est trop gros pour être une liste de chaînes.</string>
     <string name="lists_full">Il n\'y a plus de place pour d\'autres listes (200 au plus) : supprimez-en une d\'abord.</string>
     <string name="guide_cant_open">le lien ne peut pas être ouvert</string>
     <string name="guide_bad_zip">le guide est un fichier zip abîmé</string>
