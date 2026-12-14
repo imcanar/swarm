@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="airplay_title">Apple TV o TV con AirPlay</string>
+    <string name="airplay_how">Apri Centro di Controllo, tocca Duplica schermo e scegli la TV. Il video riempie la TV e i controlli restano su questo telefono.</string>
+    <string name="tv_playing">In riproduzione sulla TV</string>
+    <string name="tv_playing_how">Cambia canale o metti in pausa da qui. Per interrompere, apri Centro di Controllo e interrompi Duplica schermo.</string>
+    <string name="send_denied">Swarm non può cercare le TV: l’accesso alla rete locale è disattivato. Attivalo in Impostazioni › Privacy e sicurezza › Rete locale.</string>
+    <string name="send_none">Nessuna TV con Swarm aperto su questa rete Wi-Fi. Apri Swarm sulla TV o usa AirPlay qui sotto.</string>
+    <string name="ns_local_network">Swarm cerca le TV sulla tua rete per riprodurvi un canale.</string>
+</resources>
