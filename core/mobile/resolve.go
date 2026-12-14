@@ -78,7 +78,7 @@ func openMirror(key, sealed []byte) ([]byte, error) {
 type resolveChain struct {
 	cacheDir  string   // "" keeps nothing
 	builtIn   *archive // shipped inside the app; nil for none
-	probing   bool     // a movie in the copies comes without its torrent (archive.peek)
+	probing   bool     // only to check its signal: no movie's torrent (archive.peek), no network for an id in unknowns
 	site      string
 	mirrors   []string      // copies of the site's archive (siteMirrors), read when the site is not
 	mirrorKey []byte        // unseals them
@@ -94,12 +94,20 @@ func (rc resolveChain) resolve(ctx context.Context, id string) (ace.Descriptor, 
 		if d, ok := rc.fromCopies(id); ok {
 			return d, nil
 		}
+		notFound := fmt.Errorf("%w: %s is not in the channel archive", ace.ErrNotFound, id)
+		if rc.probing && unknowns.has(id) {
+			return ace.Descriptor{}, notFound
+		}
 		for _, m := range rc.mirrors {
-			if d, err := rc.fromMirror(ctx, m, id); err == nil {
+			d, err := rc.fromMirror(ctx, m, id)
+			if err == nil {
 				return d, nil
 			}
+			if rc.probing && errors.Is(err, errNotListed) {
+				unknowns.add(id)
+			}
 		}
-		return ace.Descriptor{}, fmt.Errorf("%w: %s is not in the channel archive", ace.ErrNotFound, id)
+		return ace.Descriptor{}, notFound
 	}
 	// Movies live apart: sync reports every live channel the site lacks, and the
 	// site has no use for movies.
@@ -119,7 +127,13 @@ func (rc resolveChain) resolve(ctx context.Context, id string) (ace.Descriptor, 
 	if d, ok := rc.fromCopies(id); ok {
 		return d, nil
 	}
+	if rc.probing && unknowns.has(id) {
+		return ace.Descriptor{}, ace.ErrNotFound
+	}
 	d, err := rc.race(ctx, id)
+	if rc.probing && errors.Is(err, ace.ErrNotFound) {
+		unknowns.add(id)
+	}
 	if err == nil && path != "" {
 		if d.Torrent != nil {
 			path = moviePath
@@ -127,6 +141,36 @@ func (rc resolveChain) resolve(ctx context.Context, id string) (ace.Descriptor, 
 		keep(path, d)
 	}
 	return d, err
+}
+
+// unknownFor is how long the signal check takes "no such channel" for an
+// answer: lists carry dead links, and it comes back to each every few minutes.
+// Playing one always asks, and so does the check once a copy knows it.
+const unknownFor = time.Hour
+
+// unknowns are the ids nobody knew, not the ones that failed on the network.
+var unknowns = unknownIDs{at: map[string]time.Time{}}
+
+type unknownIDs struct {
+	sync.Mutex
+	at map[string]time.Time
+}
+
+func (u *unknownIDs) add(id string) {
+	u.Lock()
+	defer u.Unlock()
+	u.at[id] = time.Now()
+}
+
+func (u *unknownIDs) has(id string) bool {
+	u.Lock()
+	defer u.Unlock()
+	at, ok := u.at[id]
+	if ok && time.Since(at) > unknownFor {
+		delete(u.at, id)
+		return false
+	}
+	return ok
 }
 
 // viaHosts asks the AceStream hosts alone, through d: the retry through WARP
@@ -225,8 +269,10 @@ func (rc resolveChain) fromMirror(ctx context.Context, url, id string) (ace.Desc
 	if d, ok := a.find(id); ok {
 		return d, nil
 	}
-	return ace.Descriptor{}, fmt.Errorf("mirror: %s not listed", id)
+	return ace.Descriptor{}, fmt.Errorf("mirror: %s %w", id, errNotListed)
 }
+
+var errNotListed = errors.New("not listed")
 
 // mirrorTTL is how long a mirror's copy answers the lookups after the one
 // that downloaded it: while the site is blocked every channel the device does

@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -205,6 +208,73 @@ func TestMirrorCopyIsIndexed(t *testing.T) {
 	a, err := rc.mirrorCopy(context.Background(), m.URL)
 	if err != nil || a.index == nil {
 		t.Fatalf("no index kept: %v", err)
+	}
+}
+
+// The signal check asks the network once an hour about a channel nobody knows;
+// playing it always asks.
+func TestProbingRemembersTheUnknown(t *testing.T) {
+	ih := infohashPrefix + strings.Repeat("cd", 20)
+	forget := func() {
+		unknowns.Lock()
+		defer unknowns.Unlock()
+		clear(unknowns.at)
+	}
+	forget()
+	t.Cleanup(forget)
+	var asked, down atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if down.Load() != 0 {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer site.Close()
+	rc := resolveChain{cacheDir: t.TempDir(), site: site.URL, client: site.Client(), probing: true,
+		direct: func(context.Context, string) (ace.Descriptor, error) { return ace.Descriptor{}, errors.New("blocked") }}
+	ctx := context.Background()
+	resolve := func(rc resolveChain, want int32) {
+		t.Helper()
+		if _, err := rc.resolve(ctx, otherID); err == nil {
+			t.Fatal("found")
+		}
+		if n := asked.Swap(0); n != want {
+			t.Fatalf("the site was asked %d times, want %d", n, want)
+		}
+	}
+	// The network failing is no answer.
+	down.Store(1)
+	resolve(rc, 1)
+	down.Store(0)
+	resolve(rc, 1)
+	resolve(rc, 0)
+	playing := rc
+	playing.probing = false
+	resolve(playing, 1)
+	// An hour later.
+	unknowns.Lock()
+	unknowns.at[otherID] = time.Now().Add(-unknownFor - time.Second)
+	unknowns.Unlock()
+	resolve(rc, 1)
+	// A copy that learns the channel answers at once.
+	if err := deviceCopy(filepath.Join(rc.cacheDir, "descriptors", "all.json.gz")).replace(gz(t, batch{Items: []entry{{Seq: 1, CID: otherID, Desc: testChannel("new", 1)}}})); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := rc.resolve(ctx, otherID); err != nil || d.Name != "new" {
+		t.Fatalf("once a copy has it: %+v %v", d, err)
+	}
+
+	// An infohash is only looked for in the mirrors: one that fails is no answer.
+	rc.mirrors, rc.mirrorKey = []string{site.URL + "/mirror"}, testKey
+	rc.resolve(ctx, ih)
+	if unknowns.has(ih) {
+		t.Fatal("remembered after the mirror failed")
+	}
+	rc.mirrors = []string{mirror(t, gz(t, batch{Items: []entry{{Seq: 1, CID: testID, Desc: testChannel("one", 1)}}})).URL}
+	if _, err := rc.resolve(ctx, ih); !errors.Is(err, ace.ErrNotFound) || !unknowns.has(ih) {
+		t.Fatalf("not remembered: %v", err)
 	}
 }
 
