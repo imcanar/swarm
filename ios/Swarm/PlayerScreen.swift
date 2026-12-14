@@ -6,6 +6,7 @@ import SwiftUI
 
 private let seekStepMs: Int64 = 5_000
 private let liveMs: Int64 = 13_000 // the core never jumps nearer than ~12 s to the edge
+private let maxMisses = 10 // times VLC may give up on a stream it has never played
 
 struct PlayerScreen: View {
     let id: String
@@ -82,6 +83,8 @@ struct PlayerScreen: View {
                 sending = false
                 model.stop()
                 model.onTV(false)
+                model.giveBackAudio()
+                UIApplication.shared.isIdleTimerDisabled = false // nothing to watch here: the phone may lock
                 sentTo = to
             }
         }
@@ -135,6 +138,7 @@ struct PlayerScreen: View {
             }
             check(3)
         }
+        .onReceive(app.links) { open($0) }
         .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended, or its window was closed
     }
 
@@ -169,6 +173,21 @@ struct PlayerScreen: View {
         guard !all.isEmpty else { return }
         let i = all.firstIndex { $0.id == current } ?? (step > 0 ? -1 : 0)
         zap(to: all[((i + step) % all.count + all.count) % all.count].id)
+    }
+
+    /// A link opened while this screen is up: its channel plays here, even after
+    /// one sent to a TV, which plays on.
+    private func open(_ id: String) {
+        settings = false
+        sending = false
+        audio = false
+        model.leavePip()
+        if sentTo != nil {
+            sentTo = nil
+            current = "" // the link may be for the very channel sent
+            model.onTV(tv.connected)
+        }
+        zap(to: id)
     }
 
     private func zap(to next: String) {
@@ -342,6 +361,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     private var lastTime: Int64 = -1 // the player's clock at the last poll
     private var everReady = false // the picture has moved at least once
     private var stalledAt: Date? // since when the picture stands still, unpaused
+    private var misses = 0 // times VLC gave up on this channel before it ever played
     private var cutCounted = false
     private var seeking = false // the viewer jumped: the stall that follows is theirs, not a cut
     private var audioChoice: Int32? // kept across reopens, which reset the player's own
@@ -351,8 +371,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     // that thread must not touch the player, which the main thread changes.
     private let mediaLock = NSLock()
     private var mediaNow: VLCMedia?
-    /// Sessions stop here, one after another: a stop waits for the swarm to close.
-    private static let stops = DispatchQueue(label: "swarm.session-stop", qos: .userInitiated)
+    /// Sessions stop here, side by side: a stop waits for its swarm to close, and
+    /// one waiting its turn would go on downloading beside the new channel.
+    private static let stops = DispatchQueue(label: "swarm.session-stop", qos: .userInitiated, attributes: .concurrent)
 
     override init() {
         // The player draws into the sink, whose layer can leave the app in
@@ -390,6 +411,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     /// The screen closed: this player's window must never open again. A new
     /// screen makes its own; an old one left able to start would compete with it.
     func close() {
+        giveBackAudio()
         pipWatch = nil
         guard let c = pipController else { return }
         c.canStartPictureInPictureAutomaticallyFromInline = false
@@ -398,10 +420,25 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         pipController = nil
     }
 
+    /// The picture goes back from its window into the app, which a link just opened.
+    func leavePip() {
+        guard pip else { return }
+        restoring = true // not closed by the viewer: the stream goes on
+        pipController?.stopPictureInPicture()
+    }
+
     /// iOS opens the window only for an app playing sound: the session is
     /// turned on again whenever the player starts, as VLC turns it off when it stops.
     private func activateAudio() {
         try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// VLC hands the sound back when it stops, but only if it ever played: after
+    /// a channel that never did, the music it interrupted is told here to go on.
+    /// On the main thread, so it never lands after the next player's activateAudio.
+    func giveBackAudio() {
+        guard !everReady else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// Sends the pictures to the TV too, or stops. On the TV, leaving the app
@@ -425,7 +462,11 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     func start(_ id: String, title: String? = nil) {
-        if session != nil { stop() } // one session at a time, whatever calls this twice
+        if session != nil { // one session at a time, whatever calls this twice
+            stop()
+            reset() // else the new one counts as already open, and never is
+            positionMs = 0
+        }
         self.id = id
         if let title { self.title = title }
         let o = MobileOptions()
@@ -435,12 +476,10 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         o.vpn = vpnMode
         var err: NSError?
         session = MobileStart(o, &err)
-        guard session != nil, err == nil else {
-            overlay = t("err_network")
-            return
-        }
+        guard session != nil, err == nil else { return fail(t("err_network")) }
         vlc.delegate = self
         activateAudio()
+        pipController?.invalidatePlaybackState()
         // .common: it keeps ticking while a finger is on the screen (the movie bar, a list).
         let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(tick, forMode: .common)
@@ -463,6 +502,21 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         openedAt += 1
     }
 
+    /// The channel cannot play: everything stops, the screen says why and the
+    /// phone may lock. With the app away nobody can read it, and its window
+    /// would stay open in black: the player ends, as leaving would have ended it.
+    private func fail(_ text: String) {
+        stop()
+        opened = false // nothing to pause, jump in or reopen
+        giveBackAudio()
+        overlay = text
+        UIApplication.shared.isIdleTimerDisabled = false
+        // The window may be about to open on this: it opens only for a playing picture.
+        pipController?.invalidatePlaybackState()
+        if UIApplication.shared.applicationState == .background { ended = true }
+        if pip { pipController?.stopPictureInPicture() }
+    }
+
     private func setMedia(_ m: VLCMedia?) {
         mediaLock.lock()
         mediaNow = m
@@ -470,6 +524,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     // What the last session showed and how it cut say nothing of the next one.
+    // A movie goes on where it was: positionMs stays.
     func restart() {
         stop()
         reset()
@@ -497,6 +552,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         stalledAt = nil
         lastTime = -1
         shownMs = 0
+        misses = 0
         cuts = 0
         paused = false
         overlay = t("resolving")
@@ -536,34 +592,35 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
 
     private func poll() {
         guard let s = session, let st = s.status() else { return }
-        // VLC turns Auto-Lock back on whenever it pauses or stops: a paused
-        // channel would lock the phone, and the locked app would end it.
-        UIApplication.shared.isIdleTimerDisabled = true
         peers = st.peers
         bufferedMs = st.queuedMs
         upBps = st.upBps
         warp = st.outbound == "warp"
         vod = st.vod
         if st.phase == "failed" {
-            timer?.invalidate()
-            overlay = switch st.err {
+            let text = switch st.err {
             case "not_found": t("err_not_found")
             case "no_peers": t("err_no_peers")
             case "no_space": t("err_no_space")
             case "vpn": t("err_vpn")
             default: t("err_network")
             }
-            return
+            return fail(text)
         }
+        // VLC turns Auto-Lock back on whenever it pauses or stops: a paused
+        // channel would lock the phone, and the locked app would end it.
+        UIApplication.shared.isIdleTimerDisabled = true
         if st.phase == "playing" && !opened {
             opened = true
-            open(s.url())
+            open(s.url(), startMs: positionMs) // only a movie restarted on another route has one
             nowPlaying()
         }
         let time = Int64(vlc.time.intValue)
         if vlc.isPlaying { shownMs = time }
         if vod {
-            positionMs = time
+            // Until it moves the clock says 0, or the last stream's time: the
+            // place to resume at must outlast that.
+            if everReady && time > 0 { positionMs = time }
             durationMs = Int64(vlc.media?.length.intValue ?? 0)
         }
         // The picture stands still when the player's clock does: VLC reports
@@ -580,6 +637,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
         lastTime = time
         let stalledMs = stalledAt.map { Int64(Date().timeIntervalSince($0) * 1000) } ?? 0
+        if st.phase == "playing" && cannotPlay(st, stalledMs) { return fail(t("err_unplayable")) }
         // Not for sub-second hiccups: the message would alarm more than the blip.
         if stalledMs > 2_000 && everReady && !seeking && !cutCounted {
             cutCounted = true
@@ -587,6 +645,16 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         }
         audio()
         overlay = message(st, stalledMs)
+    }
+
+    /// The data arrives and VLC makes nothing of it, only while nothing has
+    /// played: after that it is a cut, and the channel is always tried again.
+    /// A slow channel is never this: VLC waits for its data without an error,
+    /// neither leaving it in the core nor getting through this much of it.
+    private func cannotPlay(_ st: MobileStatus, _ stalledMs: Int64) -> Bool {
+        if everReady { return false }
+        if misses >= maxMisses { return true }
+        return stalledMs > 60_000 && (st.queuedMs > 20_000 || (vlc.media?.numberOfReadBytesOnInput ?? 0) > 64 << 20)
     }
 
     private func message(_ st: MobileStatus, _ stalledMs: Int64) -> String? {
@@ -641,7 +709,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         return behind
     }
 
-    // Never leave the viewer on an error: resume the local stream at what was on screen.
+    // Never leave the viewer on an error: resume the local stream at what was on
+    // screen. A channel that never played is given up on after a while (poll).
     func mediaPlayerStateChanged(_ aNotification: Notification) {
         // A late event of the channel before (VLC stops it on a queue of its
         // own) says nothing of this one, which has not opened yet.
@@ -654,13 +723,14 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             if !paused { pipController?.invalidatePlaybackState() }
         }
         guard vlc.state == .error || vlc.state == .ended else { return }
-        if vod && vlc.state == .ended {
+        if vod && vlc.state == .ended && everReady { // one that never played did not end
             ended = true
             return
         }
         let gen = openedAt
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.openedAt == gen, !self.paused, let s = self.session else { return }
+            if !self.everReady { self.misses += 1 } // here, once per try: one failure can bring two events
             // A movie is a file, with no live edge to move in the core.
             if self.vod { self.open(s.url(), startMs: self.positionMs) } else { self.reopen() }
         }
@@ -790,7 +860,9 @@ extension PlayerModel: AVPictureInPictureSampleBufferPlaybackDelegate {
         CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
     }
 
-    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool { paused }
+    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool {
+        paused || session == nil // nothing plays after a failure
+    }
 
     func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions) {}
 
