@@ -2,7 +2,6 @@ package mobile
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -27,12 +26,12 @@ import (
 // builtInDescriptors is the site's archive as of the build: make snapshot
 // writes descriptors.snapshot.json.gz, which git ignores. A build without it
 // carries the empty descriptors.json.gz, the only one in the repo.
-var builtInDescriptors = func() []byte {
-	if b, err := builtInFS.ReadFile("descriptors.snapshot.json.gz"); err == nil {
-		return b
+var builtInDescriptors = func() *archive {
+	b, err := builtInFS.ReadFile("descriptors.snapshot.json.gz")
+	if err != nil {
+		b, _ = builtInFS.ReadFile("descriptors.json.gz")
 	}
-	b, _ := builtInFS.ReadFile("descriptors.json.gz")
-	return b
+	return &archive{gz: b}
 }()
 
 //go:embed descriptors*.json.gz
@@ -77,8 +76,9 @@ func openMirror(key, sealed []byte) ([]byte, error) {
 // then on the site, then on the AceStream hosts. A content id's descriptor
 // never changes, so whatever is found is kept for good.
 type resolveChain struct {
-	cacheDir  string // "" keeps nothing
-	builtIn   []byte // gzipped batch shipped inside the app
+	cacheDir  string   // "" keeps nothing
+	builtIn   *archive // shipped inside the app; nil for none
+	probing   bool     // a movie in the copies comes without its torrent (archive.peek)
 	site      string
 	mirrors   []string      // copies of the site's archive (siteMirrors), read when the site is not
 	mirrorKey []byte        // unseals them
@@ -218,11 +218,11 @@ func (rc resolveChain) race(ctx context.Context, id string) (ace.Descriptor, err
 
 // fromMirror looks a channel up in a mirror's copy of the site's archive.
 func (rc resolveChain) fromMirror(ctx context.Context, url, id string) (ace.Descriptor, error) {
-	gz, err := rc.mirrorCopy(ctx, url)
+	a, err := rc.mirrorCopy(ctx, url)
 	if err != nil {
 		return ace.Descriptor{}, err
 	}
-	if d, ok := findIn(gz, id); ok {
+	if d, ok := a.find(id); ok {
 		return d, nil
 	}
 	return ace.Descriptor{}, fmt.Errorf("mirror: %s not listed", id)
@@ -239,17 +239,17 @@ var mirrorCopies = struct {
 	m map[string]*mirrorFetch // by URL
 }{m: map[string]*mirrorFetch{}}
 
-// mirrorFetch is one download of a mirror's copy; gz and err are set before
+// mirrorFetch is one download of a mirror's copy; copy and err are set before
 // done closes.
 type mirrorFetch struct {
 	done chan struct{}
-	gz   []byte
+	copy *archive
 	err  error
 }
 
 // mirrorCopy is fetchMirror shared: callers at the same time wait for one
 // download, and a good copy is kept mirrorTTL. A failure is not kept.
-func (rc resolveChain) mirrorCopy(ctx context.Context, url string) ([]byte, error) {
+func (rc resolveChain) mirrorCopy(ctx context.Context, url string) (*archive, error) {
 	mirrorCopies.Lock()
 	f := mirrorCopies.m[url]
 	if f == nil {
@@ -258,7 +258,7 @@ func (rc resolveChain) mirrorCopy(ctx context.Context, url string) ([]byte, erro
 		go func() {
 			// Not the first caller's to cancel: the others wait for it too.
 			// fetchMirror bounds it.
-			f.gz, f.err = rc.fetchMirror(context.WithoutCancel(ctx), url)
+			f.copy, f.err = rc.fetchMirror(context.WithoutCancel(ctx), url)
 			close(f.done)
 			keepFor := mirrorTTL
 			if f.err != nil {
@@ -270,20 +270,23 @@ func (rc resolveChain) mirrorCopy(ctx context.Context, url string) ([]byte, erro
 				if mirrorCopies.m[url] == f {
 					delete(mirrorCopies.m, url)
 				}
+				if f.copy != nil {
+					f.copy.forget()
+				}
 			})
 		}()
 	}
 	mirrorCopies.Unlock()
 	select {
 	case <-f.done:
-		return f.gz, f.err
+		return f.copy, f.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
 // fetchMirror downloads a mirror's archive: the gzipped batch, served as is.
-func (rc resolveChain) fetchMirror(ctx context.Context, url string) ([]byte, error) {
+func (rc resolveChain) fetchMirror(ctx context.Context, url string) (*archive, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -307,20 +310,10 @@ func (rc resolveChain) fetchMirror(ctx context.Context, url string) ([]byte, err
 	if err != nil {
 		return nil, fmt.Errorf("mirror: %w", err)
 	}
-	if _, err := readBatch(body); err != nil {
+	if err := checkArchive(body); err != nil {
 		return nil, fmt.Errorf("mirror: %w", err)
 	}
-	return body, nil
-}
-
-// lastSeq is the newest entry of an archive, 0 when it does not parse.
-func lastSeq(gz []byte) int64 {
-	b, _ := readBatch(gz)
-	var n int64
-	for _, e := range b.Items {
-		n = max(n, e.Seq)
-	}
-	return n
+	return &archive{gz: body}, nil
 }
 
 func (rc resolveChain) fromSite(ctx context.Context, id string) (ace.Descriptor, error) {
@@ -366,55 +359,26 @@ func keep(path string, d ace.Descriptor) {
 	writeFile(path, b)
 }
 
-// batch is the site's descriptor archive, also the format of the copy built
-// into the app and of the device's copy of the site's (all.json.gz).
-type batch struct {
-	Items []entry `json:"items"`
-	Next  int64   `json:"next"`
-}
-
-type entry struct {
-	Seq  int64          `json:"seq"`
-	CID  string         `json:"cid"`
-	Desc ace.Descriptor `json:"d"`
-}
-
-func readBatch(gz []byte) (batch, error) {
-	var b batch
-	zr, err := gzip.NewReader(bytes.NewReader(gz))
-	if err != nil {
-		return b, err
+// fromCopies looks a channel up in the device's copy of the site's archive,
+// then in the one built into the app.
+func (rc resolveChain) fromCopies(id string) (ace.Descriptor, bool) {
+	var copies []*archive
+	if rc.cacheDir != "" {
+		copies = append(copies, deviceCopy(filepath.Join(rc.cacheDir, "descriptors", "all.json.gz")))
 	}
-	err = json.NewDecoder(zr).Decode(&b)
-	return b, err
-}
-
-// ponytail: decodes the whole copy per miss (~1 ms for a thousand channels);
-// index it once if it grows past tens of thousands.
-func findIn(gz []byte, id string) (ace.Descriptor, bool) {
-	ih, byInfohash := strings.CutPrefix(id, infohashPrefix)
-	b, _ := readBatch(gz)
-	for _, e := range b.Items {
-		match := e.CID == id
-		if byInfohash {
-			match = hex.EncodeToString(e.Desc.InfoHash[:]) == ih
+	if rc.builtIn != nil {
+		copies = append(copies, rc.builtIn)
+	}
+	for _, a := range copies {
+		look := a.find
+		if rc.probing {
+			look = a.peek
 		}
-		if match && usable(e.Desc) {
-			return e.Desc, true
+		if d, ok := look(id); ok {
+			return d, true
 		}
 	}
 	return ace.Descriptor{}, false
-}
-
-func (rc resolveChain) fromCopies(id string) (ace.Descriptor, bool) {
-	if rc.cacheDir != "" {
-		if gz, err := os.ReadFile(filepath.Join(rc.cacheDir, "descriptors", "all.json.gz")); err == nil {
-			if d, ok := findIn(gz, id); ok {
-				return d, true
-			}
-		}
-	}
-	return findIn(rc.builtIn, id)
 }
 
 // report asks the site to resolve a channel this device found without it, so
@@ -446,11 +410,15 @@ func (rc resolveChain) sync(ctx context.Context) error {
 		return err
 	}
 
-	b, _ := readBatch(all)
-	known := make(map[string]bool, len(b.Items))
-	for _, e := range b.Items {
+	known := map[string]bool{}
+	eachEntry(bytes.NewReader(all), func(raw []byte) bool {
+		var e struct {
+			CID string `json:"cid"`
+		}
+		json.Unmarshal(raw, &e)
 		known[e.CID] = true
-	}
+		return true
+	})
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	for _, f := range files {
 		id := strings.TrimSuffix(filepath.Base(f), ".json")
@@ -475,7 +443,7 @@ func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, al
 	// Only for a copy that reads: a torn one must be downloaded again, not
 	// kept by a 304.
 	if tag, err := os.ReadFile(tagPath); err == nil && len(tag) > 0 {
-		if _, err := readBatch(all); err == nil {
+		if checkArchive(all) == nil {
 			req.Header.Set("If-None-Match", string(tag))
 		}
 	}
@@ -494,10 +462,10 @@ func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, al
 		if resp.Header.Get("Content-Encoding") != "gzip" {
 			return all, errors.New("sync: archive not gzipped")
 		}
-		if _, err := readBatch(body); err != nil {
+		if err := checkArchive(body); err != nil {
 			return all, fmt.Errorf("sync: %w", err)
 		}
-		if err := writeFile(allPath, body); err != nil {
+		if err := deviceCopy(allPath).replace(body); err != nil {
 			return all, err
 		}
 		all = body
@@ -511,20 +479,20 @@ func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, al
 // syncMirrors takes the newest mirror copy that is ahead of the device's: a
 // mirror that lags must never roll it back.
 func (rc resolveChain) syncMirrors(ctx context.Context, allPath string) {
-	have, _ := os.ReadFile(allPath)
-	best, bestSeq := []byte(nil), lastSeq(have)
+	have := deviceCopy(allPath)
+	best, bestSeq := (*archive)(nil), have.lastSeq()
 	for _, m := range rc.mirrors {
-		gz, err := rc.mirrorCopy(ctx, m)
+		a, err := rc.mirrorCopy(ctx, m)
 		if err != nil {
 			log.Print("descriptor mirror: ", err)
 			continue
 		}
-		if n := lastSeq(gz); n > bestSeq {
-			best, bestSeq = gz, n
+		if n := a.lastSeq(); n > bestSeq {
+			best, bestSeq = a, n
 		}
 	}
 	if best != nil {
-		writeFile(allPath, best)
+		have.replace(best.gz)
 	}
 }
 

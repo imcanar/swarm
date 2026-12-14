@@ -118,7 +118,13 @@ const (
 	thirdID = "0000000000000000000000000000000000000002"
 )
 
-func gz(t *testing.T, v any) []byte {
+// batch is the archive as the site serves it.
+type batch struct {
+	Items []entry `json:"items"`
+	Next  int64   `json:"next"`
+}
+
+func gz(t testing.TB, v any) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
@@ -130,7 +136,7 @@ func gz(t *testing.T, v any) []byte {
 func TestResolveFromBuiltInCopy(t *testing.T) {
 	want := ace.Descriptor{Name: "Canal", InfoHash: [20]byte{7}, Trackers: []string{"udp://t:1/announce"}, ChunkLength: 16384, PieceLength: 16384, Bitrate: 1}
 	rc := resolveChain{
-		builtIn: gz(t, batch{Items: []entry{{Seq: 3, CID: testID, Desc: want}}, Next: 3}),
+		builtIn: &archive{gz: gz(t, batch{Items: []entry{{Seq: 3, CID: testID, Desc: want}}, Next: 3})},
 		site:    "http://127.0.0.1:1", client: http.DefaultClient,
 		direct: func(context.Context, string) (ace.Descriptor, error) { return ace.Descriptor{}, errors.New("blocked") },
 	}
@@ -401,7 +407,7 @@ func TestResolveByInfohashFromCopies(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1) }))
 	defer site.Close()
 	rc := resolveChain{
-		builtIn: gz(t, batch{Items: []entry{{Seq: 1, CID: testID, Desc: inCopy}}, Next: 1}),
+		builtIn: &archive{gz: gz(t, batch{Items: []entry{{Seq: 1, CID: testID, Desc: inCopy}}, Next: 1})},
 		site:    site.URL, mirrors: []string{m.URL}, mirrorKey: testKey, client: http.DefaultClient,
 		direct: func(context.Context, string) (ace.Descriptor, error) {
 			asked.Add(1)
@@ -426,7 +432,7 @@ func TestResolveByInfohashFromCopies(t *testing.T) {
 func TestDescriptorWithoutLengthsIsNotUsed(t *testing.T) {
 	id := strings.Repeat("ab", 20)
 	bad := ace.Descriptor{Name: "broken", Trackers: []string{"udp://t:1/announce"}}
-	if _, ok := findIn(gz(t, batch{Items: []entry{{Seq: 1, CID: id, Desc: bad}}}), id); ok {
+	if _, ok := (&archive{gz: gz(t, batch{Items: []entry{{Seq: 1, CID: id, Desc: bad}}})}).find(id); ok {
 		t.Fatal("the archive's copy was used")
 	}
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

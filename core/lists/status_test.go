@@ -58,3 +58,29 @@ func TestStatusReply(t *testing.T) {
 		t.Error("asked again while fresh")
 	}
 }
+
+// A channel that could not be told is asked about less often than the rest.
+func TestStatusRetriesTheUnknownLater(t *testing.T) {
+	on, unknown := strings.Repeat("a", 40), strings.Repeat("c", 40)
+	asked := make(chan []string, 4)
+	at := time.Now().Add(-statusFresh - time.Second)
+	statuses.Lock()
+	old := statuses.probe
+	statuses.m = map[string]*statusEntry{on: {state: "on", peers: 1, at: at}, unknown: {peers: -1, at: at}}
+	statuses.queued, statuses.queue = map[string]bool{}, nil
+	statuses.probe = func(_ string, ids []string) map[string]int { asked <- ids; return nil }
+	statuses.Unlock()
+	t.Cleanup(func() { statuses.Lock(); statuses.probe = old; statuses.Unlock() })
+
+	statusOf("", []string{on, unknown})
+	if ids := <-asked; len(ids) != 1 || ids[0] != on {
+		t.Fatalf("after statusFresh asked %q", ids)
+	}
+	statuses.Lock()
+	statuses.m[unknown] = &statusEntry{peers: -1, at: time.Now().Add(-statusRetry - time.Second)}
+	statuses.Unlock()
+	statusOf("", []string{unknown})
+	if ids := <-asked; len(ids) != 1 || ids[0] != unknown {
+		t.Fatalf("after statusRetry asked %q", ids)
+	}
+}
