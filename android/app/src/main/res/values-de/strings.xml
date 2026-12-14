@@ -251,4 +251,24 @@
     <string name="reorder_tv">OK auf einem Kanal nimmt ihn auf; Hoch und Runter verschieben ihn; OK legt ihn ab. Zurück zum Beenden.</string>
     <string name="no_file_picker">Dieses Gerät hat keine Dateiauswahl. Importiere stattdessen aus einem Link.</string>
     <string name="no_share">Keine App hier kann es teilen.</string>
+
+    <string name="sharing">Teilen mit anderen</string>
+    <string name="sharing_normal">Normal</string>
+    <string name="sharing_normal_help">Wie jeder Peer: Du gibst weiter, was du empfängst. So laufen die Kanäle für alle weiter.</string>
+    <string name="sharing_limited">Begrenzt</string>
+    <string name="sharing_limited_help">Lädt höchstens 1 Mbit/s hoch, für langsame oder begrenzte Verbindungen.</string>
+    <string name="sharing_off">Nicht teilen</string>
+    <string name="sharing_off_help">Lädt nichts hoch. Andere Peers sehen weiterhin deine IP-Adresse.</string>
+    <string name="stats">Nutzungsstatistik</string>
+    <string name="stats_on">An</string>
+    <string name="stats_off">Aus</string>
+    <string name="stats_on_help">Meldet canalpeer.com, wann die App geöffnet wird und welcher Kanal startet, mit einer zufälligen Installationskennung.</string>
+    <string name="stats_off_help">Sendet keine Statistik.</string>
+    <string name="updates">Updates</string>
+    <string name="updates_check">Nach Updates suchen</string>
+    <string name="updates_help">Swarm sucht bei jedem Start nach einer neuen Version.</string>
+    <string name="updates_checking">Suche läuft…</string>
+    <string name="updates_latest">Keine neuere Version: Du hast die %s.</string>
+    <string name="updates_offline">GitHub ist nicht erreichbar. Prüfe die Verbindung oder versuche es mit eingeschaltetem VPN.</string>
+    <string name="backup_saved">In Downloads gespeichert: %s</string>
 </resources>

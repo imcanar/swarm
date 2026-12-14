@@ -24,4 +24,16 @@ class SettingsTest {
         assertEquals(true, row.choose(2))
         assertEquals(listOf(2), sets)
     }
+
+    @Test fun sharingMatchesTheDesktop() {
+        assertEquals(listOf(0L, 125L, -1L), uploadModes.map(::uploadKbps))
+        assertEquals(0L, uploadKbps("weird"))
+        assertEquals(0, uploadModeIndex("weird"))
+    }
+
+    @Test fun aBackupNeverGoesOverAnother() {
+        val there = setOf("swarm-lists.json", "swarm-lists (1).json")
+        assertEquals("swarm-lists (2).json", freeName("swarm-lists.json") { it in there })
+        assertEquals("a.json", freeName("a.json") { false })
+    }
 }

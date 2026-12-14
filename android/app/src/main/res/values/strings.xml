@@ -252,4 +252,24 @@
     <string name="reorder_tv">OK on a channel picks it up; Up and Down move it; OK leaves it. Back when done.</string>
     <string name="no_file_picker">This device has no file picker. Import from a link instead.</string>
     <string name="no_share">No app here can share it.</string>
+
+    <string name="sharing">Sharing with others</string>
+    <string name="sharing_normal">Normal</string>
+    <string name="sharing_normal_help">Like any peer: you pass on what you receive, which keeps channels going for everyone.</string>
+    <string name="sharing_limited">Limited</string>
+    <string name="sharing_limited_help">Uploads at most 1 Mbit/s, for a slow or metered connection.</string>
+    <string name="sharing_off">Don\'t share</string>
+    <string name="sharing_off_help">Uploads nothing. Other peers still see your IP address.</string>
+    <string name="stats">Usage statistics</string>
+    <string name="stats_on">On</string>
+    <string name="stats_off">Off</string>
+    <string name="stats_on_help">Tells canalpeer.com when the app opens and which channel starts playing, with a random install id.</string>
+    <string name="stats_off_help">Sends no statistics.</string>
+    <string name="updates">Updates</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_help">Swarm looks for a new version each time it opens.</string>
+    <string name="updates_checking">Checking…</string>
+    <string name="updates_latest">There is no newer version: you have %s.</string>
+    <string name="updates_offline">GitHub could not be reached. Check the connection, or try with the VPN on.</string>
+    <string name="backup_saved">Saved in Downloads: %s</string>
 </resources>
