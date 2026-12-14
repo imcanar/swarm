@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Puts a download box at the top of a release's notes, above GitHub's
-# alphabetical asset list: one row per platform, linking the file people
-# install. The version files and the zip that Windows self-updaters fetch
+# Puts the Downloader tip for TVs and a download box at the top of a release's
+# notes, above GitHub's alphabetical asset list: one row per platform, linking
+# the file people install. The version files and the zip that Windows self-updaters fetch
 # stay out of it. A platform this release has no file for links the newest
 # release that has one (the iPhone keeps its own version). Run again, it
 # replaces its own box.
@@ -39,9 +39,13 @@ linux=$x64
 
 box=$(
 	echo '<!-- downloads -->'
+	if [ -n "$apk" ]; then
+		echo '> [!TIP]'
+		echo '> **📺 Fire TV · Android TV:** in the **Downloader** app, type **`9900840`** to install Swarm. It always gets the latest `Swarm-android.apk`.'
+		echo
+	fi
 	echo '| | Download |'
 	echo '|---|---|'
-	[ -n "$apk" ] && row '📺 **Fire TV · Android TV**' 'In the **Downloader** app, type **`9900840`**'
 	row '🤖 **Android**' "$apk"
 	row '🍎 **iPhone · iPad**' "${ipa:+$ipa · install it with Sideloadly or AltStore}"
 	row '💻 **Mac**' "$mac"
@@ -50,7 +54,7 @@ box=$(
 	echo '<!-- /downloads -->'
 )
 
-# The notes without a previous box, nor the Downloader tip that came before it.
+# The notes without a previous box, nor a Downloader tip outside it (1.0.0).
 notes=$(gh release view "$tag" -R "$repo" --json body -q .body | python3 -I -c '
 import re, sys
 s = sys.stdin.read()
