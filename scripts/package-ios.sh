@@ -60,7 +60,23 @@ build() {
 release() {
 	test -z "$(git status --porcelain)" || { echo "commit or stash first: releases build from HEAD" >&2; exit 1; }
 	(cd core && go run ./cmd/changelog ready "$VERSION")
-	build "dist/Swarm-$VERSION-ios.ipa"
+	local ipa=dist/Swarm-$VERSION-ios.ipa commit
+	commit=$(git rev-parse HEAD)
+	build "$ipa"
+	# What publish checks: the commit this very file was built from.
+	echo "$commit $(shasum -a 256 "$ipa" | cut -d' ' -f1)" > "$ipa.commit"
+}
+
+# from_head fails unless the .ipa is the one `release` built from what HEAD
+# holds. Only ios/BUILD_NUMBER may have changed since: building writes it.
+from_head() { # ipa
+	local commit sha
+	[ -f "$1.commit" ] || { echo "$1 does not say what it was built from: run release again" >&2; exit 1; }
+	read -r commit sha < "$1.commit"
+	[ "$sha" = "$(shasum -a 256 "$1" | cut -d' ' -f1)" ] ||
+		{ echo "$1 is not the file release built: run release again" >&2; exit 1; }
+	git diff --quiet "$commit" HEAD -- . ':(exclude)ios/BUILD_NUMBER' ||
+		{ echo "$1 was built from $commit and HEAD is not the same: run release again" >&2; exit 1; }
 }
 
 test_build() { build "dist/Swarm-$VERSION-ios-test.ipa"; }
@@ -70,6 +86,7 @@ publish() {
 	# only (HomeView.swift, releasesAPI): the .ipa goes into the release of its version.
 	local f=Swarm-$VERSION-ios.ipa repo=imcanar/swarm tag=v$VERSION
 	[ -f "dist/$f" ] || { echo "dist/$f missing: run release first" >&2; exit 1; }
+	from_head "dist/$f"
 	GH_TOKEN=$(gh auth token --user "${repo%%/*}")
 	export GH_TOKEN
 	local assets
