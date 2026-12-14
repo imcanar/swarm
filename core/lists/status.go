@@ -26,8 +26,8 @@ type statusEntry struct {
 	at    time.Time
 }
 
-// keep is how long the answer stands. One that could not be told stands for
-// longer: asking about a channel nobody knows goes to the network every time.
+// keep is how long the answer stands: longer for one that could not be told,
+// as asking again goes past the trackers to whoever may know the channel.
 func (e *statusEntry) keep() time.Duration {
 	if e.state == "" {
 		return statusRetry
