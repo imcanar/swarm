@@ -43,12 +43,28 @@ struct RootView: View {
             PlayerScreen(id: ch.id).environmentObject(app)
         }
         .onOpenURL { url in
-            if let id = normalize(url.absoluteString) { app.playing = id }
+            if let id = normalize(url.absoluteString) { Task { await play(id) } }
         }
         .sheet(item: $notes) { WhatsNewSheet(notes: $0) }
         // Without lists yet, the tab to paste a link in comes first.
         .onAppear { if app.lists.isEmpty { tab = .watch } }
-        .task { notes = notesToShow() }
+        .task { if app.playing == nil { notes = notesToShow() } } // else at the next start
+    }
+
+    /// Plays a link's channel. The player cannot open over a sheet (a list's, the
+    /// share sheet, the notes), so whatever is up closes first.
+    @MainActor private func play(_ id: String) async {
+        // The player may be on another channel than the one it opened with: it decides.
+        if app.playing != nil { return app.links.send(id) }
+        notes = nil // it may be about to show
+        let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }?.keyWindow?.rootViewController
+        // Again while it is there: one still opening ignores the first call.
+        for _ in 0..<20 where root?.presentedViewController != nil {
+            root?.dismiss(animated: false)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        app.playing = id
     }
 }
 

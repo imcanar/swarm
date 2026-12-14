@@ -1,3 +1,4 @@
+import Combine
 import Mobile
 import SwiftUI
 
@@ -157,6 +158,8 @@ final class AppModel: ObservableObject {
     }
     /// The channel playing, nil when none.
     @Published var playing: String?
+    /// Channels from links opened while the player is up, which changes to them.
+    let links = PassthroughSubject<String, Never>()
     /// The open list's guide: what each channel shows now, by id.
     @Published private(set) var now: [String: OnNow] = [:]
     @Published private(set) var guideInfo: GuideInfo?

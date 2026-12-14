@@ -138,6 +138,7 @@ struct PlayerScreen: View {
             }
             check(3)
         }
+        .onReceive(app.links) { open($0) }
         .onChange(of: model.ended) { if $0 { dismiss() } } // the movie ended, or its window was closed
     }
 
@@ -172,6 +173,21 @@ struct PlayerScreen: View {
         guard !all.isEmpty else { return }
         let i = all.firstIndex { $0.id == current } ?? (step > 0 ? -1 : 0)
         zap(to: all[((i + step) % all.count + all.count) % all.count].id)
+    }
+
+    /// A link opened while this screen is up: its channel plays here, even after
+    /// one sent to a TV, which plays on.
+    private func open(_ id: String) {
+        settings = false
+        sending = false
+        audio = false
+        model.leavePip()
+        if sentTo != nil {
+            sentTo = nil
+            current = "" // the link may be for the very channel sent
+            model.onTV(tv.connected)
+        }
+        zap(to: id)
     }
 
     private func zap(to next: String) {
@@ -402,6 +418,13 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if c.isPictureInPictureActive { c.stopPictureInPicture() }
         c.delegate = nil
         pipController = nil
+    }
+
+    /// The picture goes back from its window into the app, which a link just opened.
+    func leavePip() {
+        guard pip else { return }
+        restoring = true // not closed by the viewer: the stream goes on
+        pipController?.stopPictureInPicture()
     }
 
     /// iOS opens the window only for an app playing sound: the session is
