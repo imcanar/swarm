@@ -1,8 +1,10 @@
 package com.canalpeer.tv
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
@@ -37,6 +39,17 @@ fun readText(b: ByteArray): String {
         }
     }
 }
+
+data class FileManager(val pkg: String, val activity: String, val label: String, val app: String) {
+    val component get() = ComponentName(pkg, activity)
+}
+
+/**
+ * One entry per app: Total Commander has two, and the one that does not carry the app's
+ * own name answers with a file:// path, which Swarm may not read.
+ */
+fun onePerApp(all: List<FileManager>): List<FileManager> =
+    all.groupBy { it.pkg }.values.map { of -> of.firstOrNull { it.label == it.app } ?: of.first() }
 
 /** Import a list: from a link, a pasted text or a file; or a backup's lists. */
 class ImportActivity : Activity() {
@@ -106,19 +119,41 @@ class ImportActivity : Activity() {
     }
 
     private fun openFile() {
-        // A TV asks the apps that open files: Fire TV's own picker shows Recent, and the
-        // remote cannot reach its side menu, where Downloads is. File managers such as
-        // X-plore answer GET_CONTENT; with none installed it is the system's picker again.
-        val doc = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        val get = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-        val pick = if (!touchDevice(packageManager) && packageManager.queryIntentActivities(get, 0).isNotEmpty()) {
-            Intent.createChooser(get, getString(R.string.open_file))
-        } else doc
+        if (!touchDevice(packageManager)) {
+            val managers = fileManagers()
+            if (managers.size == 1) return pick(get().setComponent(managers[0].component))
+            if (managers.size > 1) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.open_file)
+                    .setItems(managers.map { it.label }.toTypedArray()) { _, i -> pick(get().setComponent(managers[i].component)) }
+                    .show()
+                return
+            }
+        }
+        pick(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"))
+    }
+
+    private fun get() = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+
+    private fun pick(intent: Intent) {
         try {
-            startActivityForResult(pick, REQ_FILE)
+            startActivityForResult(intent, REQ_FILE)
         } catch (e: ActivityNotFoundException) {
             Lists.say(getString(R.string.no_file_picker)) // Fire TV has no document picker
         }
+    }
+
+    // The file managers (X-plore, Total Commander) a TV can open a file with. Asked by name,
+    // not through the system's chooser: on a Fire TV the system's own picker outranks them
+    // there and opens alone, and it stops answering the remote at the first key.
+    private fun fileManagers(): List<FileManager> {
+        val pm = packageManager
+        val system = listOf(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+            Intent("android.provider.action.PICK_IMAGES"))
+            .flatMap { pm.queryIntentActivities(it, 0) }.map { it.activityInfo.packageName }.toSet()
+        return onePerApp(pm.queryIntentActivities(get(), 0).map { it.activityInfo }.filter { it.exported && it.packageName !in system }.map {
+            FileManager(it.packageName, it.name, it.loadLabel(pm).toString(), it.applicationInfo.loadLabel(pm).toString())
+        })
     }
 
     @Deprecated("Deprecated in Java")
