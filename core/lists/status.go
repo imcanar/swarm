@@ -6,16 +6,17 @@ import (
 	"time"
 )
 
-// Whether each channel of a list has anyone broadcasting it now, for the
-// green and red marks of the launcher and the player's panel. Asked of the
-// trackers in the background (Probe: a scrape, so nobody is told
-// about this device), never more than once every statusFresh per channel.
+// Whether each channel of a list can be watched now, for the green and red
+// marks of the launcher and the player's panel. Found out in the background
+// (Probe looks for a peer that answers), never more than once every
+// statusFresh per channel. Each check dials real peers: the apps ask only
+// about the channels on screen, not about a whole list.
 
 const (
-	statusFresh   = 3 * time.Minute
-	statusRetry   = 5 * time.Minute // after it could not be told
-	statusBatch   = 60              // channels per probe: answers show as each batch ends
-	statusMaxAsk  = 2000            // channels one request may ask about
+	statusFresh   = 5 * time.Minute
+	statusRetry   = 10 * time.Minute // after it could not be told
+	statusBatch   = 4                // channels per probe: answers show as each batch ends
+	statusMaxAsk  = 2000             // channels one request may ask about
 	statusWorkers = 2
 )
 
@@ -45,8 +46,9 @@ var statuses = struct {
 	probe   func(dir string, ids []string) map[string]int // tests replace it
 }{m: map[string]*statusEntry{}, queued: map[string]bool{}, probe: probeChannels}
 
-// Probe asks the trackers about channels, as mobile.ProbeJSON: each id's
-// swarm's peers now, 0 nobody, -1 not known. The mobile package sets it.
+// Probe checks channels, as mobile.ProbeJSON: the peers each id's swarm lists
+// when one of them answers, 0 when none does, -1 not known. The mobile
+// package sets it.
 var Probe func(dir, idsJSON string) string
 
 func probeChannels(dir string, ids []string) map[string]int {
@@ -120,6 +122,19 @@ func statusWorker(dir string, batch []string) {
 		statuses.queue = statuses.queue[n:]
 		statuses.Unlock()
 	}
+}
+
+// statusSeen answers what is known of each id and asks nothing.
+func statusSeen(ids []string) map[string]string {
+	statuses.Lock()
+	defer statuses.Unlock()
+	st := map[string]string{}
+	for _, id := range ids {
+		if e := statuses.m[id]; e != nil {
+			st[id] = e.state
+		}
+	}
+	return st
 }
 
 // statusVersion changes whenever answers arrive.

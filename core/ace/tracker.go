@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"net/netip"
 	"net/url"
@@ -98,44 +97,6 @@ func dialablePeer(ap netip.AddrPort) bool {
 func PublicAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	return a.IsGlobalUnicast() && !a.IsPrivate() && !(a.Is4() && a.As4()[0] == 0)
-}
-
-// Scrape asks one udp:// tracker (BEP15 scrape) how many peers each infohash
-// has, seeders plus leechers, without announcing: nobody is told about us.
-func Scrape(ctx context.Context, d Dialer, trackerURL string, infohashes [][20]byte) ([]int, error) {
-	if len(infohashes) == 0 || len(infohashes) > 70 { // 70 fill one datagram
-		return nil, fmt.Errorf("scrape: %d infohashes", len(infohashes))
-	}
-	conn, host, connID, err := trackerConnect(ctx, d, trackerURL, 2)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
-	defer stop()
-	txn := randUint32()
-	req := binary.BigEndian.AppendUint64(nil, connID)
-	req = binary.BigEndian.AppendUint32(req, actionScrape)
-	req = binary.BigEndian.AppendUint32(req, txn)
-	for _, h := range infohashes {
-		req = append(req, h[:]...)
-	}
-	resp, err := udpRoundTrip(ctx, conn, req, txn, 2)
-	if err != nil {
-		return nil, fmt.Errorf("scrape %s: %w", host, err)
-	}
-	// action(4) txn(4), then seeders(4) completed(4) leechers(4) per infohash
-	if binary.BigEndian.Uint32(resp[0:4]) != actionScrape || len(resp) < 8+12*len(infohashes) {
-		return nil, fmt.Errorf("scrape %s: short response", host)
-	}
-	n := make([]int, len(infohashes))
-	for i := range n {
-		b := resp[8+12*i:]
-		// Summed in 64 bits: two uint32 overflow an int on 32-bit ARM.
-		sum := int64(binary.BigEndian.Uint32(b[0:4])) + int64(binary.BigEndian.Uint32(b[8:12]))
-		n[i] = int(min(sum, math.MaxInt32))
-	}
-	return n, nil
 }
 
 // trackerConnect dials a udp:// tracker and gets a connection id (BEP15),

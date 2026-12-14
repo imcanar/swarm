@@ -383,6 +383,7 @@ func (s *Session) run(ctx context.Context, id string) {
 			Desc:       desc,
 			Tuning:     tuningFor(desc.Bitrate, desc.PieceLength, coreBufferSeconds),
 			Peer:       ace.PeerConfig{UploadLimit: uploadLimit},
+			DHT:        true,
 			StartPiece: startPiece,
 			Out: func(b []byte) {
 				s.pipe.Write(b)

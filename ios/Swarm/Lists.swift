@@ -205,6 +205,20 @@ final class AppModel: ObservableObject {
     /// Signal by channel id, for whatever list was asked last.
     @Published private(set) var live: [String: Live] = [:]
     @Published private(set) var liveChecking = false
+    /// The channels whose rows are on screen: finding out a signal dials
+    /// peers, so only theirs are asked about.
+    private var drawn: [String: Int] = [:]
+    private var liveSoon = false // a channel came on screen: ask at the next turn
+
+    func appeared(_ id: String) {
+        drawn[id, default: 0] += 1
+        if live[id] == nil { liveSoon = true }
+    }
+
+    func disappeared(_ id: String) {
+        guard let n = drawn[id] else { return }
+        drawn[id] = n > 1 ? n - 1 : nil
+    }
     /// A short message at the bottom of the screen.
     @Published var toast: String?
     /// The groups the viewer opened, by list name and group key.
@@ -502,14 +516,16 @@ final class AppModel: ObservableObject {
 
     /// Downloads a list's link again and takes its channels as they are there
     /// now, keeping a name or logo given here to a channel the link leaves without.
-    func update(_ id: ChannelList.ID) async {
-        guard let l = list(id), let src = l.source else { return }
-        say(t("updating", l.name))
+    /// quiet, as for many at once: only what changed is said. Returns why it failed.
+    @discardableResult
+    func update(_ id: ChannelList.ID, quiet: Bool = false) async -> String? {
+        guard let l = list(id), let src = l.source else { return nil }
+        if !quiet { say(t("updating", l.name)) }
         do {
             let r = try await fetch(src)
-            guard !r.channels.isEmpty else { return say(t("update_empty")) }
+            guard !r.channels.isEmpty else { throw ListError(t("update_empty")) }
             // The download takes a while: the list may have gone, or have another link, since.
-            guard list(id)?.source == src else { return }
+            guard list(id)?.source == src else { return nil }
             let ids = Set(r.channels.map(\.id))
             var fresh = 0, gone = 0
             let now = await edit(id) { l in
@@ -523,13 +539,25 @@ final class AppModel: ObservableObject {
                 }
                 if l.epg == nil { l.epg = r.epg }
             }
-            guard let l = now?.first(where: { $0.id == id }) else { return }
-            say(t("updated", l.name, Int64(fresh), Int64(gone), Int64(l.channels.count)))
+            guard let l = now?.first(where: { $0.id == id }) else { return nil }
+            if !quiet || fresh + gone > 0 { say(t("updated", l.name, Int64(fresh), Int64(gone), Int64(l.channels.count))) }
+            return nil
         } catch is CancellationError {
-            // The screen that asked went away: nothing to say.
+            return nil // the screen that asked went away: nothing to say
         } catch {
-            say((error as? ListError)?.text ?? error.localizedDescription)
+            let why = (error as? ListError)?.text ?? error.localizedDescription
+            if !quiet { say(why) }
+            return why
         }
+    }
+
+    /// Updates every list that has a link, one after another, as after a
+    /// backup: its channels are as old as the file. A list whose link fails
+    /// stays as it is, and that is said once.
+    private func updateAll() async {
+        var bad: String?
+        for l in lists where l.source != nil { bad = await update(l.id, quiet: true) ?? bad }
+        if let bad { say(bad) }
     }
 
     // MARK: Backup
@@ -580,6 +608,7 @@ final class AppModel: ObservableObject {
             let error = await task.value?.error
             throw ListError(error?.hasPrefix("That file is not") ?? true ? t("backup_bad") : t("lists_not_saved"))
         }
+        Task { await updateAll() } // its own: the screen that imported closes now
         return t("backup_done", Int64(r.added ?? 0), Int64(r.joined ?? 0), Int64(r.channels ?? 0))
     }
 
@@ -616,10 +645,14 @@ final class AppModel: ObservableObject {
             let l = list()
             let now = Date()
             let askGuide = guideBusy || now.timeIntervalSince(guideAt) >= 30
-            let askLive = liveBusy || now.timeIntervalSince(liveAt) >= 30
+            let askLive = liveBusy || liveSoon || now.timeIntervalSince(liveAt) >= 30
             if askGuide { guideAt = now; guideBusy = await refreshGuide(l) }
             if Task.isCancelled { return }
-            if askLive { liveAt = now; liveBusy = await refreshLive(l?.channels.map(\.id) ?? []) }
+            if askLive {
+                liveAt = now
+                liveSoon = false
+                liveBusy = await refreshLive(l?.channels.map(\.id).filter { drawn[$0] != nil } ?? [])
+            }
             try? await Task.sleep(nanoseconds: guideBusy || liveBusy ? 2_000_000_000 : 5_000_000_000)
         }
     }

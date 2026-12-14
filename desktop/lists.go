@@ -104,6 +104,9 @@ func liveStates(dir string, ids []string) map[string]string {
 	return st
 }
 
+// liveSeen is the same for the channels already checked, asking nothing.
+func liveSeen(ids []string) map[string]string { return lists.Seen(ids) }
+
 // backupFolder is where a backup is saved: the Downloads folder, else home.
 func backupFolder() string {
 	home, err := os.UserHomeDir()

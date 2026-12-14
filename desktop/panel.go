@@ -16,6 +16,7 @@ import (
 const (
 	panelMaxItems = 2000
 	panelEvery    = 30 * time.Second // what is on changes: sent again
+	panelLiveNear = 20               // channels either side of the one playing whose signal is checked
 )
 
 type panelItem struct {
@@ -70,9 +71,9 @@ func channelPanel(dir, id string, now time.Time) panelData {
 	for _, c := range l.Channels {
 		ids = append(ids, c.ID)
 	}
-	live := liveStates(dir, ids)
 	// As the launcher shows them: a group's channels together, one name each.
 	order, groups := groupOrder(l.Channels)
+	live := panelLive(dir, ids, order, id)
 	for _, i := range order {
 		c := l.Channels[i]
 		if len(p.Items) == panelMaxItems {
@@ -85,6 +86,18 @@ func channelPanel(dir, id string, now time.Time) panelData {
 		p.Items = append(p.Items, panelItem{ID: c.ID, Name: name, Group: groups[strings.ToLower(strings.TrimSpace(c.Group))], Logo: logoFile(dir, c.Logo), Now: showsAt(g, c, now), Live: live[c.ID]})
 	}
 	return p
+}
+
+// panelLive is the signal of the list's channels, asking only about the ones
+// around the channel playing, which is where the panel opens.
+func panelLive(dir string, ids []string, order []int, id string) map[string]string {
+	at := max(0, slices.IndexFunc(order, func(i int) bool { return ids[i] == id }))
+	var near []string
+	for _, i := range order[max(0, at-panelLiveNear):min(len(order), at+panelLiveNear)] {
+		near = append(near, ids[i])
+	}
+	liveStates(dir, near)
+	return liveSeen(ids)
 }
 
 // neighbour is the channel step places after id in the panel's list

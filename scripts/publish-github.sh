@@ -36,7 +36,13 @@ if assets=$(gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' 
 	gh release upload "$tag" -R "$repo" "$@"
 else
 	notes=$(cd core && go run ./cmd/changelog notes "$version")
-	gh release create "$tag" -R "$repo" --target master --title "Swarm $version" --notes "$notes" "$@"
+	# The apps ask the newest release for their version file, and a version may
+	# come out on some platforms only: the others keep the file of the release
+	# before, in from the start, until this version is published for them too.
+	carried=$(mktemp -d)
+	gh release download -R "$repo" -D "$carried" -p desktop.json -p latest.json # the latest release's
+	gh release create "$tag" -R "$repo" --target master --title "Swarm $version" --notes "$notes" "$@" "$carried"/*.json
+	rm -r "$carried"
 	# The whole history, in English, where it has always been.
 	put CHANGELOG.md "changelog $version" "$(cd core && go run ./cmd/changelog markdown)"
 fi
