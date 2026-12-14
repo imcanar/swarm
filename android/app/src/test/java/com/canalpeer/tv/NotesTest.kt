@@ -5,14 +5,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotesTest {
-    // Versions before this one stored no label: an update from them still shows the notes.
-    @Test fun afterAnUpdate() = assertTrue(showNotes(seen = null, label = "1.0.0 (2)", updated = true))
+    // The first versions stored nothing: an update from them still shows the notes.
+    @Test fun afterAnUpdate() = assertTrue(showNotes(seen = null, version = "1.0.2", updated = true))
 
-    @Test fun notOnAFreshInstall() = assertFalse(showNotes(seen = null, label = "1.0.0 (2)", updated = false))
+    @Test fun notOnAFreshInstall() = assertFalse(showNotes(seen = null, version = "1.0.2", updated = false))
 
-    @Test fun onlyOncePerBuild() = assertFalse(showNotes(seen = "1.0.0 (2)", label = "1.0.0 (2)", updated = true))
+    @Test fun onlyOncePerVersion() = assertFalse(showNotes(seen = "1.0.2", version = "1.0.2", updated = true))
 
-    @Test fun againForTheNextBuild() = assertTrue(showNotes(seen = "1.0.0 (2)", label = "1.0.0 (3)", updated = true))
+    // Up to 1.0.1 the version was stored with a build number.
+    @Test fun afterOneWithABuildNumber() = assertTrue(showNotes(seen = "1.0.1 (3)", version = "1.0.2", updated = true))
 
-    @Test fun againForTheNextVersion() = assertTrue(showNotes(seen = "1.0.0 (3)", label = "1.0.1 (4)", updated = true))
+    @Test fun againForTheNextVersion() = assertTrue(showNotes(seen = "1.0.2", version = "1.0.3", updated = true))
 }

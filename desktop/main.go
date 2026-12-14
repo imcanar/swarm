@@ -25,16 +25,8 @@ import (
 var version = "0.0.0"
 
 // build counts the packaged builds (desktop/BUILD_NUMBER), set with
-// -X main.build by scripts/package-desktop.sh; empty for go run and tests.
+// -X main.build by scripts/package-desktop.sh. No screen shows it.
 var build = ""
-
-// displayVersion is the version as the viewer sees it: "1.0.0 (5)".
-func displayVersion() string {
-	if build == "" {
-		return version
-	}
-	return version + " (" + build + ")"
-}
 
 func main() {
 	if selfTest(os.Args, version) { // the version before this one checking it runs
@@ -148,18 +140,18 @@ func app() int {
 		}
 	}
 	tvs := newTVFinder() // Send to TV: browses the LAN once the player first asks
-	// What's new opens by itself once per new version or build, as on the
+	// What's new opens by itself once per new version, as on the
 	// iPhone; the version line opens it again.
 	allNotes := changelog.Notes(version, uiLang, "desktop")
-	showNotes := len(allNotes) > 0 && (notes != nil || notesDue(data, displayVersion()))
+	showNotes := len(allNotes) > 0 && (notes != nil || notesDue(data, version))
 	play := func(link string, links <-chan string) ending {
-		return playOnce(bin, mpvOptions, link, links, conf, script, data, displayVersion(), up, tvs)
+		return playOnce(bin, mpvOptions, link, links, conf, script, data, version, up, tvs)
 	}
 	var launch launchFunc
 	if open := webViewOpener(data); open != nil {
 		view := func() launcherView {
 			text, url := up.banner()
-			v := launcherView{Version: version, Build: build, Lang: uiLang, Banner: text,
+			v := launcherView{Version: version, Lang: uiLang, Banner: text,
 				AllNotes: allNotes, ShowNotes: showNotes}
 			if url != "" {
 				v.BannerAction = "download"

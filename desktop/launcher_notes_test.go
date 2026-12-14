@@ -42,21 +42,12 @@ func TestNoteItems(t *testing.T) {
 	}
 }
 
-func TestVersionLabel(t *testing.T) {
-	if got := versionLabel("1.0.0", "5"); got != "1.0.0 (5)" {
-		t.Errorf("with a build: %q", got)
-	}
-	if got := versionLabel("1.0.0", ""); got != "1.0.0" {
-		t.Errorf("without one: %q", got)
-	}
-}
-
-// The version line opens this version's notes: a button, with its build.
+// The version line opens this version's notes: a button.
 func TestLauncherWhatsNew(t *testing.T) {
 	notesShown.Store(false)
 	defer notesShown.Store(false)
-	page := launcherHTML(launcherView{Version: "1.0.0", Build: "5", AllNotes: []string{"Mac: the player. Opens <faster>."}})
-	for _, want := range []string{`<button class="linkbtn ver" id="ver"`, "Version 1.0.0 (5)", "Swarm 1.0.0 (5)",
+	page := launcherHTML(launcherView{Version: "1.0.0", AllNotes: []string{"Mac: the player. Opens <faster>."}})
+	for _, want := range []string{`<button class="linkbtn ver" id="ver"`, "Version 1.0.0", "Swarm 1.0.0",
 		`role="dialog"`, `aria-modal="true"`, ">What&#39;s new<", ">Got it<", "<b>The player</b>", "Opens &lt;faster&gt;."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("launcher page lacks %q", want)

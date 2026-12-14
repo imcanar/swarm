@@ -12,9 +12,8 @@ shopt -s inherit_errexit 2>/dev/null || true
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 VERSION=$(cat ios/VERSION)
-# The build number counts the builds (ios/BUILD_NUMBER holds the last one): the app
-# shows it next to the version, "1.0.0 (7)", so two builds of one version are
-# told apart. It goes up with every package, test or release.
+# The build number counts the builds (ios/BUILD_NUMBER holds the last one): no
+# screen shows it, but iOS wants one in every app. It goes up with every package, test or release.
 BUILD=$(( $(cat ios/BUILD_NUMBER) + 1 ))
 export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
 ARCHIVE=ios/build/Swarm.xcarchive

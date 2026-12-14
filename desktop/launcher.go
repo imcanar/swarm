@@ -31,7 +31,6 @@ var launcherTmpl = template.Must(template.New("launcher").Parse(launcherPage))
 // launcherView is what the launcher shows besides its fixed content.
 type launcherView struct {
 	Version      string
-	Build        string        // the build's number, shown as "1.0.0 (5)"; "" shows the version alone
 	Lang         string        // the words' language: "es", or English otherwise
 	Banner       string        // update line; empty hides it
 	BannerAction string        // "download": the viewer fetches the update themselves
@@ -63,27 +62,17 @@ func launcherHTML(v launcherView) string {
 	var b bytes.Buffer
 	launcherTmpl.Execute(&b, struct {
 		launcherView
-		VersionLabel                        string
 		NoteItems                           []noteItem
 		AutoNotes                           bool
 		Mark                                template.HTML
 		FontRegular, FontSemiBold, FontBold string
 		T                                   map[string]string
-	}{v, versionLabel(v.Version, v.Build), noteItems(notes), auto, template.HTML(markSVG),
+	}{v, noteItems(notes), auto, template.HTML(markSVG),
 		base64.StdEncoding.EncodeToString(fontRegular),
 		base64.StdEncoding.EncodeToString(fontSemiBold),
 		base64.StdEncoding.EncodeToString(fontBold),
 		launcherText(v.Lang)})
 	return b.String()
-}
-
-// versionLabel is the version as the launcher shows it: "1.0.0 (5)" with a
-// build number, as the iPhone does.
-func versionLabel(version, build string) string {
-	if build = strings.TrimSpace(build); build != "" {
-		return version + " (" + build + ")"
-	}
-	return version
 }
 
 // noteItem is one line of What's new: a short title when the note starts
