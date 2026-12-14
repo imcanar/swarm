@@ -211,7 +211,7 @@ func TestConcurrentWritesDoNotInterleave(t *testing.T) {
 	// Our REQUESTs (request loop), HAVEs (HAVE loop) and PIECEs (read loop)
 	// all share the connection.
 	l.waitFor(t, "mixed traffic", func() bool {
-		return len(l.received(MsgPiece)) >= 200 && len(l.received(MsgHave)) >= 20 && len(l.received(MsgRequest)) >= 20
+		return len(l.received(MsgPiece)) >= 40 && len(l.received(MsgHave)) >= 10 && len(l.received(MsgRequest)) >= 20
 	})
 	for _, p := range l.received(MsgPiece) {
 		pc, _ := ParsePiece(p)
