@@ -236,9 +236,11 @@ fun updated(old: List<ChannelList>, i: Int, now: List<ListChannel>): Updated {
 /** A list as an M3U file, to share. */
 fun m3u(l: ChannelList): String {
     fun q(s: String) = s.replace("\"", "'")
-    return "#EXTM3U\n" + l.channels.joinToString("\n") { c ->
-        var info = "#EXTINF:-1"
-        c.group?.takeIf { it.isNotEmpty() }?.let { info += " group-title=\"${q(it)}\"" }
+    // A comma would end the guide's link: M3U files name several with them.
+    val guide = l.epg?.takeIf { it.isNotEmpty() }?.let { " url-tvg=\"${q(it).replace(",", "%2C")}\"" } ?: ""
+    return "#EXTM3U$guide\n" + l.channels.joinToString("\n") { c ->
+        // The group always: without one, a channel reads back in the group of the one before.
+        var info = "#EXTINF:-1 group-title=\"${q(c.group ?: "")}\""
         c.logo?.takeIf { it.isNotEmpty() }?.let { info += " tvg-logo=\"${q(it)}\"" }
         c.tvg?.takeIf { it.isNotEmpty() }?.let { info += " tvg-id=\"${q(it)}\"" }
         // The name after the comma ends at the next one when read back: none in it.

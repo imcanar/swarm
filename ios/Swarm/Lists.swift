@@ -101,6 +101,33 @@ func isWebLink(_ s: String) -> Bool {
     return (scheme == "http" || scheme == "https") && s.count <= 2048
 }
 
+/// A list as an M3U, to share: every app's lists read it back as it was.
+func m3u(_ l: ChannelList) -> String {
+    let q = { (s: String) in s.replacingOccurrences(of: "\"", with: "'") }
+    // A comma would end the guide's link: M3U files name several with them.
+    let guide = l.epg.map { " url-tvg=\"\(q($0).replacingOccurrences(of: ",", with: "%2C"))\"" } ?? ""
+    return "#EXTM3U\(guide)\n" + l.channels.map { c in
+        // The group always: without one, a channel reads back in the group of the one before.
+        var info = "#EXTINF:-1 group-title=\"\(q(c.group ?? ""))\""
+        if let l = c.logo, !l.isEmpty { info += " tvg-logo=\"\(q(l))\"" }
+        if let v = c.tvg, !v.isEmpty { info += " tvg-id=\"\(q(v))\"" }
+        // The name after the comma ends at the next one when read back: none in it.
+        let name = c.name.replacingOccurrences(of: ", ", with: " - ").replacingOccurrences(of: ",", with: " ")
+        return info + "," + name + "\n" + aceLink(c.id)
+    }.joined(separator: "\n") + "\n"
+}
+
+/// The list in a file other players open, named as the list; nil if it could not be written.
+func m3uFile(_ l: ChannelList) async -> URL? {
+    let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
+    var name = l.name.components(separatedBy: bad).joined(separator: "-")
+        .trimmingCharacters(in: CharacterSet.whitespaces.union(["."])) // a file that starts with a dot is hidden
+    while name.utf8.count > 200 { name.removeLast() } // a file's name takes 255 bytes
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "swarm" : name) + ".m3u")
+    do { try Data(m3u(l).utf8).write(to: url, options: .atomic) } catch { return nil }
+    return url
+}
+
 /// The host a link points to, to show where a list comes from.
 func host(_ link: String?) -> String? {
     guard let link, let h = URL(string: link)?.host else { return nil }
@@ -460,21 +487,6 @@ final class AppModel: ObservableObject {
         } catch {
             say((error as? ListError)?.text ?? error.localizedDescription)
         }
-    }
-
-    /// The list as an M3U, to share.
-    func m3u(_ i: Int) -> String {
-        guard lists.indices.contains(i) else { return "" }
-        let q = { (s: String) in s.replacingOccurrences(of: "\"", with: "'") }
-        return "#EXTM3U\n" + lists[i].channels.map { c in
-            var info = "#EXTINF:-1"
-            if let g = c.group, !g.isEmpty { info += " group-title=\"\(q(g))\"" }
-            if let l = c.logo, !l.isEmpty { info += " tvg-logo=\"\(q(l))\"" }
-            if let v = c.tvg, !v.isEmpty { info += " tvg-id=\"\(q(v))\"" }
-            // The name after the comma ends at the next one when read back: none in it.
-            let name = c.name.replacingOccurrences(of: ", ", with: " - ").replacingOccurrences(of: ",", with: " ")
-            return info + "," + name + "\n" + aceLink(c.id)
-        }.joined(separator: "\n") + "\n"
     }
 
     // MARK: Backup

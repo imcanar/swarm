@@ -12,7 +12,7 @@ struct ListsView: View {
     @State private var ask: Ask?
     @State private var text = ""
     @State private var confirmDelete = false
-    @State private var shareText: ShareText?
+    @State private var shared: ShareFile?
 
     /// Which text an alert asks for.
     enum Ask: Identifiable {
@@ -48,7 +48,7 @@ struct ListsView: View {
         }
         .sheet(isPresented: $importing) { ImportSheet() }
         .sheet(isPresented: $info) { ListInfoView() }
-        .sheet(item: $shareText) { ShareSheet(items: [$0.text]) }
+        .sheet(item: $shared) { ShareSheet(items: [$0.url]) }
         .alert(askTitle, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), presenting: ask) { a in
             TextField(askPlaceholder(a), text: $text)
                 .autocorrectionDisabled()
@@ -247,7 +247,7 @@ struct ListsView: View {
                 }
                 Button { text = l.epg ?? ""; ask = .guide } label: { Label(t("guide_act"), systemImage: "calendar") }
                 Button { editing.toggle() } label: { Label(t("reorder"), systemImage: "arrow.up.arrow.down") }
-                Button { shareText = ShareText(text: app.m3u(app.open)) } label: { Label(t("share_m3u"), systemImage: "square.and.arrow.up") }
+                Button { share(l) } label: { Label(t("share_m3u"), systemImage: "square.and.arrow.up") }
                 if !l.isFav {
                     Button { text = l.name; ask = .rename } label: { Label(t("rename"), systemImage: "pencil") }
                 }
@@ -258,6 +258,12 @@ struct ListsView: View {
         }
         .foregroundStyle(Color.accent)
         .accessibilityLabel(t("list_options"))
+    }
+
+    private func share(_ l: ChannelList) {
+        Task {
+            if let url = await m3uFile(l) { shared = ShareFile(url: url) } else { app.say(t("share_failed")) }
+        }
     }
 
     // MARK: Asking for a text
@@ -361,11 +367,6 @@ struct ProgressBar: View {
             }
         }
     }
-}
-
-struct ShareText: Identifiable {
-    let text: String
-    var id: String { text }
 }
 
 /// The system's share sheet.

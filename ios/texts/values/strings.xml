@@ -10,4 +10,5 @@
     <string name="send_none">No TV with Swarm open on this Wi-Fi. Open Swarm on the TV, or use AirPlay below.</string>
     <!-- iOS's question before the app first looks for TVs (InfoPlist.strings). -->
     <string name="ns_local_network">Swarm looks for TVs on your network to play a channel on them.</string>
+    <string name="share_failed">The list could not be shared.</string>
 </resources>

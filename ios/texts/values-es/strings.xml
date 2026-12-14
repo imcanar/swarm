@@ -7,4 +7,5 @@
     <string name="send_denied">Swarm no puede buscar teles: tiene la Red local desactivada. Actívala en Ajustes › Privacidad y seguridad › Red local.</string>
     <string name="send_none">No hay ninguna tele con Swarm abierto en esta wifi. Abre Swarm en la tele, o usa AirPlay, aquí debajo.</string>
     <string name="ns_local_network">Swarm busca teles en tu red para poner un canal en ellas.</string>
+    <string name="share_failed">No se ha podido compartir la lista.</string>
 </resources>
