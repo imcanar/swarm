@@ -4,6 +4,7 @@
     <string name="airplay_how">Abre el Centro de control, toca Duplicar pantalla y elige la tele. El vídeo ocupa toda la tele y este móvil se queda con los controles.</string>
     <string name="tv_playing">Viéndose en la tele</string>
     <string name="tv_playing_how">Cambia de canal o pausa desde aquí. Para dejar de verlo en la tele, abre el Centro de control y detén Duplicar pantalla.</string>
+    <string name="err_unplayable">Swarm no ha podido abrir este vídeo. Prueba con otro canal.</string>
     <string name="send_denied">Swarm no puede buscar teles: tiene la Red local desactivada. Actívala en Ajustes › Privacidad y seguridad › Red local.</string>
     <string name="send_none">No hay ninguna tele con Swarm abierto en esta wifi. Abre Swarm en la tele, o usa AirPlay, aquí debajo.</string>
     <string name="ns_local_network">Swarm busca teles en tu red para poner un canal en ellas.</string>
