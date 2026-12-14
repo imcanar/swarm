@@ -501,6 +501,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     }
 
     // What the last session showed and how it cut say nothing of the next one.
+    // A movie goes on where it was: positionMs stays.
     func restart() {
         stop()
         reset()
@@ -588,13 +589,15 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         UIApplication.shared.isIdleTimerDisabled = true
         if st.phase == "playing" && !opened {
             opened = true
-            open(s.url())
+            open(s.url(), startMs: positionMs) // only a movie restarted on another route has one
             nowPlaying()
         }
         let time = Int64(vlc.time.intValue)
         if vlc.isPlaying { shownMs = time }
         if vod {
-            positionMs = time
+            // Until it moves the clock says 0, or the last stream's time: the
+            // place to resume at must outlast that.
+            if everReady && time > 0 { positionMs = time }
             durationMs = Int64(vlc.media?.length.intValue ?? 0)
         }
         // The picture stands still when the player's clock does: VLC reports
