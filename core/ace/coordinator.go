@@ -416,6 +416,10 @@ func (c *Coordinator) WantedBy(src string, peerMin, peerMax int64, limit int) []
 		front = max(front, peerMin)
 	}
 	now := c.now()
+	// Peers poll at a steady pace: without a head start for the others, one
+	// that never delivers can be first to ask again every time, and starve
+	// the peers that would.
+	others := c.sessions() > 1
 	var want []ChunkRef
 	for pi := front; pi <= hi && len(want) < limit; pi++ {
 		if c.reasm.Complete(pi) {
@@ -442,6 +446,9 @@ func (c *Coordinator) WantedBy(src string, peerMin, peerMax int64, limit int) []
 			if ok && now.Sub(a.at) < c.tune.AssignCooldown {
 				continue // recently handed to another peer; let it try
 			}
+			if ok && a.src == src && others && c.solo[pi] == nil && now.Sub(a.at) < c.tune.AssignCooldown*3/2 {
+				continue // src did not deliver it: the others choose first
+			}
 			if a.src != src {
 				a.prev = a.src
 			}
@@ -460,6 +467,15 @@ func (c *Coordinator) WantedBy(src string, peerMin, peerMax int64, limit int) []
 		}
 	}
 	return want
+}
+
+// sessions is how many connected peers have claimed an edge.
+func (c *Coordinator) sessions() int {
+	n := 0
+	for _, s := range c.peerEdge {
+		n += len(s)
+	}
+	return n
 }
 
 // Stats is a snapshot for status reporting.
