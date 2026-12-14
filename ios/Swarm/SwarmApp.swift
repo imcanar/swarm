@@ -9,6 +9,7 @@ struct SwarmApp: App {
     init() {
         // Plays with the silent switch on, like any video app.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        clearShared() // what a closed app could not delete
         MobileSetVpn(vpnMode, dataDir) // before anything goes out
         MobileReportOpen("ios", appVersion, vpnMode, dataDir)
         MobileSync(cacheDir)
@@ -51,6 +52,18 @@ let dataDir: String = {
     try? dir.setResourceValues(values)
     return dir.path
 }()
+
+/// Deletes the files written to be shared (a backup, a list as .m3u): they hold
+/// the lists' links, which may carry a password.
+func clearShared() {
+    let tmp = FileManager.default.temporaryDirectory
+    for f in (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? [] {
+        let name = f.lastPathComponent
+        if name.hasSuffix(".m3u") || name.hasPrefix("swarm-lists-") && name.hasSuffix(".json") {
+            try? FileManager.default.removeItem(at: f)
+        }
+    }
+}
 
 /// How the app reaches the network: "auto" (direct, WARP if nothing connects), "on" or "off".
 let vpnModeKey = "vpn_mode"

@@ -228,7 +228,7 @@ struct SettingsTab: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .sheet(item: $exported) { ShareSheet(items: [$0.url]) }
+        .sheet(item: $exported, onDismiss: clearShared) { ShareSheet(items: [$0.url]) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText, .data]) { result in
             guard case let .success(url) = result else { return }
             Task {
