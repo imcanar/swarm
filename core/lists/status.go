@@ -26,6 +26,15 @@ type statusEntry struct {
 	at    time.Time
 }
 
+// keep is how long the answer stands. One that could not be told stands for
+// longer: asking about a channel nobody knows goes to the network every time.
+func (e *statusEntry) keep() time.Duration {
+	if e.state == "" {
+		return statusRetry
+	}
+	return statusFresh
+}
+
 var statuses = struct {
 	sync.Mutex
 	m       map[string]*statusEntry
@@ -65,7 +74,7 @@ func statusOf(dir string, ids []string) (known map[string]statusEntry, pending b
 		if e != nil {
 			known[id] = *e
 		}
-		stale := e == nil || now.Sub(e.at) > statusFresh || (e.state == "" && now.Sub(e.at) > statusRetry)
+		stale := e == nil || now.Sub(e.at) > e.keep()
 		if stale && !statuses.queued[id] {
 			statuses.queued[id] = true
 			statuses.queue = append(statuses.queue, id)

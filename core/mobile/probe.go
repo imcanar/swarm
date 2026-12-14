@@ -29,7 +29,9 @@ const (
 func ProbeJSON(cacheDir, idsJSON string) string {
 	var ids []string
 	json.Unmarshal([]byte(idsJSON), &ids)
-	b, _ := json.Marshal(probe(context.Background(), newChain(cacheDir).resolve, route.Dialer(), ids))
+	rc := newChain(cacheDir)
+	rc.probing = true
+	b, _ := json.Marshal(probe(context.Background(), rc.resolve, route.Dialer(), ids))
 	return string(b)
 }
 
