@@ -1,5 +1,29 @@
 [
   {
+    "version": "1.0.3",
+    "date": "2026-12-14",
+    "en": [
+      "Channels that found nobody now play: Swarm also looks for who is broadcasting them in the DHT network, not only through their trackers, many of which are gone.",
+      "The green dot tells the truth: it shows only when someone answers on that channel, not when there is just a count of people.",
+      "Importing a backup updates the lists that have a link, so the channels are today's.",
+      "A channel no longer waits for a peer that never delivers: the others take over.",
+      "Android: on a TV, opening a list file goes straight to your file manager, as Fire TV's own picker gets stuck with the remote.",
+      "Android: Settings now has sharing with others, usage statistics, the backup of the lists, updates and what Swarm is.",
+      "Android: on a TV, the backup of the lists is saved in Downloads.",
+      "Android: on a TV, the icon shows the name too."
+    ],
+    "es": [
+      "Canales que no encontraban a nadie ahora se ven: Swarm busca a quien los emite también en la red DHT, y no solo por sus trackers, muchos de ellos ya caídos.",
+      "El punto verde dice la verdad: solo sale cuando alguien responde en ese canal, no cuando hay un simple recuento de gente.",
+      "Al importar una copia se actualizan las listas que tienen enlace, así que los canales son los de hoy.",
+      "Un canal ya no se queda esperando a un par que nunca entrega: los demás toman el relevo.",
+      "Android: en la tele, abrir un archivo de lista va directo a tu explorador de archivos, porque el de Fire TV se queda atascado con el mando.",
+      "Android: en Ajustes están ahora compartir con otros, las estadísticas de uso, la copia de las listas, las actualizaciones y qué es Swarm.",
+      "Android: en la tele, la copia de las listas se guarda en Descargas.",
+      "Android: en la tele, el icono lleva también el nombre."
+    ]
+  },
+  {
     "version": "1.0.2",
     "date": "2026-12-14",
     "en": [
