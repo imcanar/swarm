@@ -355,8 +355,9 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     // that thread must not touch the player, which the main thread changes.
     private let mediaLock = NSLock()
     private var mediaNow: VLCMedia?
-    /// Sessions stop here, one after another: a stop waits for the swarm to close.
-    private static let stops = DispatchQueue(label: "swarm.session-stop", qos: .userInitiated)
+    /// Sessions stop here, side by side: a stop waits for its swarm to close, and
+    /// one waiting its turn would go on downloading beside the new channel.
+    private static let stops = DispatchQueue(label: "swarm.session-stop", qos: .userInitiated, attributes: .concurrent)
 
     override init() {
         // The player draws into the sink, whose layer can leave the app in
