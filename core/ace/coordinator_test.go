@@ -588,3 +588,33 @@ func TestCoordinatorRealignsAfterGap(t *testing.T) {
 		t.Fatalf("%d packets, %d off the grid", n, bad)
 	}
 }
+
+// A peer that never delivers must not win every chunk again when its cooldown
+// ends, whatever the phase between its polls and those of a peer that does.
+func TestSilentPeerDoesNotStarveAnother(t *testing.T) {
+	const silent, good = "1.1.1.1:1", "2.2.2.2:1"
+	const poll = 400 // ms, PeerConfig's default
+	for offset := 0; offset < poll; offset += 50 {
+		c := NewCoordinator(func([]byte) {}, testPieceLen, testChunkLen, PieceSigLen, DefaultTuning())
+		start := time.Now()
+		now := start
+		c.now = func() time.Time { return now }
+		for ms := 0; ms < 30_000; ms += 10 {
+			now = start.Add(time.Duration(ms) * time.Millisecond)
+			edge := int64(5040 + ms/1000) // a piece a second
+			c.NoteEdge(silent, edge)
+			c.NoteEdge(good, edge)
+			if ms%poll == 0 {
+				c.WantedBy(silent, 5000, edge, 128)
+			}
+			if ms%poll == offset {
+				for _, r := range c.WantedBy(good, 5000, edge, 128) {
+					c.Take(good, Piece{Index: r.Piece, Chunk: r.Chunk, Data: make([]byte, testChunkLen)})
+				}
+			}
+		}
+		if st := c.Stats(); st.Edge-st.Front > 5 || st.Skips > 0 {
+			t.Errorf("polls %d ms apart: playback at %d, live edge %d, %d skips", offset, st.Front, st.Edge, st.Skips)
+		}
+	}
+}
