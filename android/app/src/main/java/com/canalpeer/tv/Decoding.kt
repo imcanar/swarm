@@ -1,6 +1,7 @@
 package com.canalpeer.tv
 
 import android.content.Context
+import mobile.Mobile
 
 /**
  * The order to try video decoders in: the device's hardware first, software if it
@@ -34,6 +35,22 @@ var Context.vpnMode: String
 private const val ENGINE = "engine"
 
 /** Engine mode: list apps play 127.0.0.1:6878 through Swarm, under [EngineService]. */
+/** What this device passes on to other peers: one of [uploadModes]. */
+var Context.uploadMode: String
+    get() = getSharedPreferences("settings", Context.MODE_PRIVATE).getString("upload", null) ?: "normal"
+    set(value) = getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("upload", value).apply()
+
+/** Whether canalpeer.com is told that the app opened and which channel starts. */
+var Context.statsOn: Boolean
+    get() = getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("stats", true)
+    set(value) = getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("stats", value).apply()
+
+/** Hands the core the choices it keeps for the process: before the first report, which the viewer may have turned off. */
+fun Context.applySharing() {
+    Mobile.setUpload(uploadKbps(uploadMode))
+    Mobile.setStats(statsOn)
+}
+
 var Context.engineOn: Boolean
     get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENGINE, false)
     set(on) = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENGINE, on).apply()

@@ -251,4 +251,24 @@
     <string name="reorder_tv">OK sur une chaîne la prend ; Haut et Bas la déplacent ; OK la pose. Retour pour finir.</string>
     <string name="no_file_picker">Cet appareil n\'a pas de sélecteur de fichiers. Importez depuis un lien.</string>
     <string name="no_share">Aucune appli ici ne peut le partager.</string>
+
+    <string name="sharing">Partage avec les autres</string>
+    <string name="sharing_normal">Normal</string>
+    <string name="sharing_normal_help">Comme tout pair : vous retransmettez ce que vous recevez, ce qui fait vivre les chaînes pour tous.</string>
+    <string name="sharing_limited">Limité</string>
+    <string name="sharing_limited_help">Envoie au plus 1 Mbit/s, pour une connexion lente ou limitée.</string>
+    <string name="sharing_off">Ne pas partager</string>
+    <string name="sharing_off_help">N\'envoie rien. Les autres pairs voient toujours votre adresse IP.</string>
+    <string name="stats">Statistiques d\'utilisation</string>
+    <string name="stats_on">Activées</string>
+    <string name="stats_off">Désactivées</string>
+    <string name="stats_on_help">Indique à canalpeer.com quand l\'application s\'ouvre et quelle chaîne démarre, avec un identifiant d\'installation aléatoire.</string>
+    <string name="stats_off_help">N\'envoie aucune statistique.</string>
+    <string name="updates">Mises à jour</string>
+    <string name="updates_check">Rechercher des mises à jour</string>
+    <string name="updates_help">Swarm cherche une nouvelle version à chaque ouverture.</string>
+    <string name="updates_checking">Recherche…</string>
+    <string name="updates_latest">Aucune version plus récente : vous avez la %s.</string>
+    <string name="updates_offline">Impossible de joindre GitHub. Vérifiez la connexion ou essayez avec le VPN activé.</string>
+    <string name="backup_saved">Enregistrée dans Téléchargements : %s</string>
 </resources>

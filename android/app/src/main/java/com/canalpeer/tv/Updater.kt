@@ -99,13 +99,16 @@ object Updater {
         return true
     }
 
-    /** Calls back on the main thread with a newer release, or never: no network bothers nobody. */
-    fun check(activity: Activity, onNewer: (Release) -> Unit): Thread {
+    /**
+     * Calls back on the main thread with a newer release. No network bothers nobody, unless
+     * the viewer asked: [onNone] gets whether the releases were reached, when there is none.
+     */
+    fun check(activity: Activity, onNone: (Boolean) -> Unit = {}, onNewer: (Release) -> Unit): Thread {
         hook(activity.application) // from onCreate: this screen's own resume is seen
-        return thread { checkNow(activity, onNewer) }
+        return thread { checkNow(activity, onNone, onNewer) }
     }
 
-    private fun checkNow(activity: Activity, onNewer: (Release) -> Unit) {
+    private fun checkNow(activity: Activity, onNone: (Boolean) -> Unit, onNewer: (Release) -> Unit) {
         val bodies = arrayOfNulls<String>(LATEST.size)
         LATEST.mapIndexed { i, url ->
             thread {
@@ -117,7 +120,7 @@ object Updater {
             }
         }.forEach { it.join() }
         val latest = pickLatest(bodies.toList())
-        if (latest != null && latest.code > BuildConfig.VERSION_CODE) activity.runOnUiThread { onNewer(latest) }
+        activity.runOnUiThread { if (latest != null && latest.code > BuildConfig.VERSION_CODE) onNewer(latest) else onNone(latest != null) }
     }
 
     private fun hook(app: Application) {

@@ -2,6 +2,7 @@ package com.canalpeer.tv
 
 import android.app.Activity
 import android.view.Gravity
+import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -11,20 +12,41 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 
-/** One setting: a title, its options, a help line for the chosen one. All indexes point into [options]. */
+/**
+ * One setting: a title, its options, a help line for the chosen one. All indexes point into [options].
+ * With [act], the options are buttons instead: nothing is chosen, OK runs one. [note], when it has
+ * something to say, replaces the help line.
+ */
 data class SettingRow(
     val title: Int,
     val options: List<Int>,
     val help: (Int) -> Int,
     val get: () -> Int,
     val set: (Int) -> Unit,
+    val act: ((Int) -> Unit)? = null,
+    val note: () -> String? = { null },
 )
+
+/** A row of buttons, with a line of help under them. */
+fun actionRow(title: Int, buttons: List<Int>, help: Int, note: () -> String? = { null }, act: (Int) -> Unit) =
+    SettingRow(title, buttons, { help }, { 0 }, {}, act, note)
 
 private val ARROWS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)
 
 val vpnModes = listOf("auto", "on", "off")
 
 fun vpnModeIndex(mode: String): Int = vpnModes.indexOf(mode).coerceAtLeast(0)
+
+val uploadModes = listOf("normal", "limited", "off")
+
+fun uploadModeIndex(mode: String): Int = uploadModes.indexOf(mode).coerceAtLeast(0)
+
+/** A sharing choice in the core's terms: kB/s, 0 for no limit, negative for nothing. Limited is 1 Mbit/s, as on the desktop. */
+fun uploadKbps(mode: String): Long = when (mode) {
+    "off" -> -1
+    "limited" -> 125
+    else -> 0
+}
 
 /** Applies option [i] only if it differs from the current one, so an edge press doesn't re-fire the side effects. */
 fun SettingRow.choose(i: Int): Boolean = (i != get()).also { if (it) set(i) }
@@ -51,6 +73,18 @@ fun Activity.settingRows(onVpn: (String) -> Unit, onDecoding: (Boolean) -> Unit,
         { if (it == 1) R.string.engine_on_help else R.string.engine_off_help },
         { engineIndex(engineOn) },
         { engineOn = engineOnAt(it); if (engineOn) EngineService.start(this, ask = true, onAsk) else EngineService.stop(this) },
+    ),
+    SettingRow(
+        R.string.sharing, listOf(R.string.sharing_normal, R.string.sharing_limited, R.string.sharing_off),
+        { listOf(R.string.sharing_normal_help, R.string.sharing_limited_help, R.string.sharing_off_help)[it] },
+        { uploadModeIndex(uploadMode) },
+        { uploadMode = uploadModes[it]; applySharing() },
+    ),
+    SettingRow(
+        R.string.stats, listOf(R.string.stats_on, R.string.stats_off),
+        { if (it == 1) R.string.stats_off_help else R.string.stats_on_help },
+        { if (statsOn) 0 else 1 },
+        { statsOn = it == 0; applySharing() },
     ),
 )
 
@@ -107,9 +141,9 @@ class SettingsPanel(
         if (!isOpen) return
         shown.forEachIndexed { r, row ->
             val sel = row.get()
-            options[r].forEachIndexed { i, b -> b.setTextColor(ContextCompat.getColor(activity, if (i == sel) R.color.accent else R.color.text)) }
+            if (row.act == null) options[r].forEachIndexed { i, b -> b.setTextColor(ContextCompat.getColor(activity, if (i == sel) R.color.accent else R.color.text)) }
             panel.findViewWithTag<View>("row$r").apply {
-                findViewById<TextView>(R.id.setting_help).setText(row.help(sel))
+                findViewById<TextView>(R.id.setting_help).text = row.note() ?: activity.getString(row.help(sel))
                 findViewById<TextView>(R.id.setting_extra).apply {
                     val line = if (r == 0) extra() else null
                     text = line
@@ -119,7 +153,7 @@ class SettingsPanel(
         }
     }
 
-    /** Up/Down between rows (and the ✕ over them), Left/Right change the value now, Back closes. True when the key was used. */
+    /** Up/Down between rows (and the ✕ over them), Left/Right change the value now (or move between buttons), Back closes. True when the key was used. */
     fun onKey(keyCode: Int): Boolean {
         if (!isOpen) return false
         val r = options.indexOfFirst { row -> row.any { it.isFocused } }.coerceAtLeast(0)
@@ -131,11 +165,15 @@ class SettingsPanel(
             KeyEvent.KEYCODE_BACK -> close()
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (r == 0 && keyCode == KeyEvent.KEYCODE_DPAD_UP) closeButton.requestFocus() else {
                 val to = nextIndex(r, shown.size, if (keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
-                options[to][shown[to].get()].requestFocus()
+                if (to != r) options[to][shown[to].get()].requestFocus()
+                // The whole row: the remote cannot scroll to the help under the last button.
+                panel.findViewWithTag<View>("row$to").let { it.requestRectangleOnScreen(Rect(0, 0, it.width, it.height)) }
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val row = shown[r]
-                choose(r, nextIndex(row.get(), row.options.size, if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1))
+                val delta = if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                if (row.act == null) choose(r, nextIndex(row.get(), row.options.size, delta))
+                else options[r][nextIndex(options[r].indexOfFirst { it.isFocused }.coerceAtLeast(0), row.options.size, delta)].requestFocus()
             }
             else -> return false
         }
@@ -165,10 +203,11 @@ class SettingsPanel(
                     textSize = 15f
                     typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.outfit)
                     stateListAnimator = null
-                    background = ContextCompat.getDrawable(activity, R.drawable.recent_row_bg)
+                    background = ContextCompat.getDrawable(activity, if (row.act == null) R.drawable.recent_row_bg else R.drawable.banner_bg)
+                    if (row.act != null) setTextColor(ContextCompat.getColor(activity, R.color.accent))
                     minimumWidth = 0
                     setPadding(0, 0, 0, 0)
-                    setOnClickListener { choose(r, i) }
+                    setOnClickListener { row.act?.invoke(i) ?: choose(r, i) }
                     bar.addView(this, LinearLayout.LayoutParams(0, (48 * activity.resources.displayMetrics.density).toInt(), 1f).apply { if (i > 0) marginStart = (8 * activity.resources.displayMetrics.density).toInt() })
                 }
             }

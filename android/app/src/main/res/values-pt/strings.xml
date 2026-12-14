@@ -251,4 +251,24 @@
     <string name="reorder_tv">OK num canal pega nele; Cima e Baixo movem-no; OK larga-o. Voltar para terminar.</string>
     <string name="no_file_picker">Este dispositivo não tem seletor de ficheiros. Importe de um link.</string>
     <string name="no_share">Nenhuma app aqui o pode partilhar.</string>
+
+    <string name="sharing">Partilhar com outros</string>
+    <string name="sharing_normal">Normal</string>
+    <string name="sharing_normal_help">Como qualquer par: reenvia o que recebe, e assim os canais continuam a funcionar para todos.</string>
+    <string name="sharing_limited">Limitado</string>
+    <string name="sharing_limited_help">Envia no máximo 1 Mbit/s, para uma ligação lenta ou com dados limitados.</string>
+    <string name="sharing_off">Não partilhar</string>
+    <string name="sharing_off_help">Não envia nada. Os outros pares continuam a ver o seu endereço IP.</string>
+    <string name="stats">Estatísticas de utilização</string>
+    <string name="stats_on">Ativadas</string>
+    <string name="stats_off">Desativadas</string>
+    <string name="stats_on_help">Avisa canalpeer.com quando a app abre e que canal começa a ser reproduzido, com um identificador de instalação aleatório.</string>
+    <string name="stats_off_help">Não envia estatísticas.</string>
+    <string name="updates">Atualizações</string>
+    <string name="updates_check">Procurar atualizações</string>
+    <string name="updates_help">O Swarm procura uma nova versão sempre que abre.</string>
+    <string name="updates_checking">A procurar…</string>
+    <string name="updates_latest">Não há nenhuma versão mais recente: tem a %s.</string>
+    <string name="updates_offline">Não foi possível contactar o GitHub. Verifique a ligação ou tente com a VPN ativada.</string>
+    <string name="backup_saved">Guardada em Transferências: %s</string>
 </resources>

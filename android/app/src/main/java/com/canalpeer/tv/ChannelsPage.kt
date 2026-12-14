@@ -1,5 +1,11 @@
 package com.canalpeer.tv
 
+import android.provider.MediaStore
+import android.os.Environment
+import android.os.Build
+import android.content.pm.PackageManager
+import android.content.ContentValues
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -545,14 +551,52 @@ class ChannelsPage(
             .setNegativeButton(R.string.cancel, null).show()
     }
 
-    private fun exportBackup() {
+    /** The lists in a file: where the viewer says on a phone, in Downloads on a TV, whose picker does not answer the remote. */
+    fun exportBackup() {
+        if (tv) return saveToDownloads()
         val create = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/json").putExtra(Intent.EXTRA_TITLE, "swarm-lists.json")
+            .setType("application/json").putExtra(Intent.EXTRA_TITLE, BACKUP_FILE)
         try {
             a.startActivityForResult(create, REQ_BACKUP)
         } catch (e: ActivityNotFoundException) {
-            Lists.say(a.getString(R.string.no_file_picker)) // Fire TV has no document picker
+            Lists.say(a.getString(R.string.no_file_picker))
         }
+    }
+
+    private fun saveToDownloads() {
+        // Up to Android 9 the folder needs the storage permission; later, a file of one's own does not.
+        if (Build.VERSION.SDK_INT < 29 && a.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            return a.requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_BACKUP)
+        }
+        Lists.exportBackup { text ->
+            val name = if (text == null) null else try { writeDownload(text) } catch (e: Exception) { null }
+            Lists.say(if (name == null) a.getString(R.string.backup_failed) else a.getString(R.string.backup_saved, name))
+        }
+    }
+
+    /** Never over an earlier backup. Returns the file's name. */
+    private fun writeDownload(text: String): String? {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, BACKUP_FILE)
+                put(MediaStore.Downloads.MIME_TYPE, "application/json")
+            }
+            val r = a.contentResolver
+            val uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            r.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: return null
+            return r.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: BACKUP_FILE
+        }
+        @Suppress("DEPRECATION")
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+        val f = freeName(BACKUP_FILE) { File(dir, it).exists() }.let { File(dir, it) }
+        f.writeText(text)
+        return f.name
+    }
+
+    /** The answer to the storage permission: the backup goes on, or says it could not be made. */
+    fun onPermission(req: Int, granted: Boolean) {
+        if (req != REQ_BACKUP) return
+        if (granted) saveToDownloads() else Lists.say(a.getString(R.string.backup_failed))
     }
 
     /** The activity hands back the file picked for a backup. */
@@ -572,7 +616,14 @@ class ChannelsPage(
 
     companion object {
         const val REQ_BACKUP = 41
+        private const val BACKUP_FILE = "swarm-lists.json"
     }
+}
+
+/** [name], or "name (1).ext", "name (2).ext"… : the first one not [taken]. */
+fun freeName(name: String, taken: (String) -> Boolean): String {
+    val dot = name.lastIndexOf('.').let { if (it < 0) name.length else it }
+    return generateSequence(0) { it + 1 }.map { if (it == 0) name else name.substring(0, dot) + " ($it)" + name.substring(dot) }.first { !taken(it) }
 }
 
 /** What a list has: how many channels are named, have logos, guide ids; its guide and its signal. */

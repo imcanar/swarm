@@ -3,6 +3,7 @@ package com.canalpeer.tv
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
@@ -34,12 +35,14 @@ class MainActivity : Activity() {
     private lateinit var channels: ChannelsPage
     private var onLists = false
     private var started = false
+    private var updateNote: String? = null // what the last "Check for updates" found
     private val onEngine = { settings.refresh() } // the setting went back to Off behind the panel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         Mobile.setVpn(vpnMode, historyDir()) // before anything goes out, the update check included
+        applySharing() // before the report
         Mobile.reportOpen(if (touchDevice(packageManager)) "android" else "android-tv", BuildConfig.VERSION_NAME, vpnMode, historyDir())
         input = findViewById(R.id.input)
         error = findViewById(R.id.error)
@@ -52,7 +55,7 @@ class MainActivity : Activity() {
         }
         val gear = findViewById<View>(R.id.settings_button)
         settings = SettingsPanel(this, findViewById(android.R.id.content),
-            { settingRows(onVpn = { Mobile.setVpn(it, historyDir()) }, onDecoding = {}) },
+            { settingRows(onVpn = { Mobile.setVpn(it, historyDir()) }, onDecoding = {}) + appRows() },
             { if (Mobile.vpnInUse()) getString(R.string.vpn_in_use) else null })
         gear.setOnClickListener { settings.open(returnTo = gear) }
         channels = ChannelsPage(this, findViewById(R.id.lists_page), ::play) { from -> settings.open(returnTo = from) }
@@ -76,31 +79,58 @@ class MainActivity : Activity() {
         }
         // On a TV the remote starts in the field; on a phone that would pop the keyboard up.
         if (!touchDevice(packageManager) && !onLists) input.requestFocus()
-        Updater.check(this) { release ->
-            val banner = findViewById<TextView>(R.id.banner)
-            val offerText = getString(R.string.update_banner, release.name)
-            var busy = false
-            banner.text = offerText
-            banner.visibility = View.VISIBLE
-            // The APK is ~80 MB, minutes on a TV: the banner shows the download.
-            val onProgress = { pct: Int ->
-                busy = true
-                banner.text = if (pct < 0) getString(R.string.update_downloading)
-                    else getString(R.string.update_downloading_pct, pct)
-            }
-            val onDone = { opened: Boolean ->
-                busy = false
-                banner.text = if (opened) getString(R.string.update_installer) else offerText
-            }
-            // Recreated (a rotation) while it downloads: this banner follows that download.
-            if (Updater.follow(onProgress, onDone)) busy = true
-            banner.setOnClickListener {
-                if (busy) return@setOnClickListener
-                Updater.offer(this, release, onProgress, onDone)
-            }
-        }
+        Updater.check(this) { offerUpdate(it) }
         Mobile.sync(cacheDir.absolutePath)
         offerNotes()
+    }
+
+    // The settings that are about the app, not about what plays: here only, not over the player.
+    private fun appRows() = listOf(
+        actionRow(R.string.backup_title, listOf(R.string.backup_export, R.string.backup_import), R.string.backup_help) {
+            if (it == 0) channels.exportBackup() else startActivity(Intent(this, ImportActivity::class.java))
+        },
+        actionRow(R.string.updates, listOf(R.string.updates_check), R.string.updates_help, { updateNote }) { checkForUpdate() },
+        actionRow(R.string.about, listOf(R.string.whats_new_title), R.string.about_text,
+            { getString(R.string.about_text) + "\n" + getString(R.string.version, BuildConfig.VERSION_NAME) + " · github.com/imcanar/swarm" }) { openNotes() },
+    )
+
+    private fun checkForUpdate() {
+        fun say(s: String) {
+            updateNote = s
+            settings.refresh()
+        }
+        say(getString(R.string.updates_checking))
+        Updater.check(this, onNone = { reached ->
+            say(if (reached) getString(R.string.updates_latest, BuildConfig.VERSION_NAME) else getString(R.string.updates_offline))
+        }) {
+            say(getString(R.string.update_banner, it.name))
+            offerUpdate(it)
+            findViewById<View>(R.id.banner).performClick() // the viewer asked: no need to find the banner
+        }
+    }
+
+    private fun offerUpdate(release: Release) {
+        val banner = findViewById<TextView>(R.id.banner)
+        val offerText = getString(R.string.update_banner, release.name)
+        var busy = false
+        banner.text = offerText
+        banner.visibility = View.VISIBLE
+        // The APK is ~80 MB, minutes on a TV: the banner shows the download.
+        val onProgress = { pct: Int ->
+            busy = true
+            banner.text = if (pct < 0) getString(R.string.update_downloading)
+                else getString(R.string.update_downloading_pct, pct)
+        }
+        val onDone = { opened: Boolean ->
+            busy = false
+            banner.text = if (opened) getString(R.string.update_installer) else offerText
+        }
+        // Recreated (a rotation) while it downloads: this banner follows that download.
+        if (Updater.follow(onProgress, onDone)) busy = true
+        banner.setOnClickListener {
+            if (busy) return@setOnClickListener
+            Updater.offer(this, release, onProgress, onDone)
+        }
     }
 
     // The panel takes the remote's keys (and Back) while it is open.
@@ -119,6 +149,11 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         channels.onResult(requestCode, resultCode == RESULT_OK, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        channels.onPermission(requestCode, grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
     // The tabs: a bar at the bottom on a phone, a rail on the left on a TV, where
