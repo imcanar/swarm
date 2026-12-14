@@ -297,11 +297,13 @@ func shortId(_ id: String) -> String {
 }
 
 /// The settings, in the launcher and over the player: the VPN, as on Android
-/// (the decoder choice there is Android's own). inUse: this app goes through WARP now.
+/// (the decoder choice there is Android's own). inUse: this app goes through
+/// WARP as the screen opens; it then follows the core, as the tunnel comes and goes.
 struct SettingsView: View {
     let inUse: Bool
     let onVpn: (String) -> Void
     @AppStorage(vpnModeKey) private var mode = "auto"
+    @State private var inUseNow: Bool?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -318,14 +320,23 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(t("vpn_\(mode)_help")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                if inUse {
+                if inUseNow ?? inUse {
                     Text(t("vpn_in_use")).font(.outfit(.footnote)).foregroundStyle(Color.accent)
                 }
             }
             .padding(24)
             }
         }
-        .onChange(of: mode) { onVpn($0) }
+        .onChange(of: mode) {
+            onVpn($0)
+            inUseNow = MobileVpnInUse()
+        }
+        .task {
+            while !Task.isCancelled {
+                inUseNow = MobileVpnInUse()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
         .presentationDetents([.medium, .large])
     }
 }
