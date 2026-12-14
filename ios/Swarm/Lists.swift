@@ -375,10 +375,14 @@ final class AppModel: ObservableObject {
     func setGuide(_ id: ChannelList.ID, _ link: String) async {
         let l = link.trimmingCharacters(in: .whitespaces)
         guard l.isEmpty || isWebLink(l) else { return say(t("fetch_bad_link")) } // the core would drop it
+        // Another guide: what the old one says goes now, before the new one
+        // is asked. The same one saved again keeps its programmes.
+        if current?.id == id, l != current?.epg ?? "" {
+            now = [:]
+            guideInfo = nil
+            guideError = nil
+        }
         guard await edit(id, { $0.epg = l.isEmpty ? nil : l }) != nil else { return }
-        now = [:]
-        guideInfo = nil
-        guideError = nil
         say(t(l.isEmpty ? "guide_removed" : "guide_saved"))
     }
 
@@ -649,7 +653,10 @@ final class AppModel: ObservableObject {
     /// Asks which channels are on; true while some are being asked.
     private func refreshLive(_ ids: [String]) async -> Bool {
         struct Req: Encodable { let status: [String] }
-        guard !ids.isEmpty else { return false }
+        guard !ids.isEmpty else {
+            liveChecking = false
+            return false
+        }
         let data = await core(Req(status: Array(ids.prefix(2000)))) // all the core asks about (statusMaxAsk)
         guard let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         var m = live
