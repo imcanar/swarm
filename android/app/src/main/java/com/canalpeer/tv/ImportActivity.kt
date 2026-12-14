@@ -137,7 +137,7 @@ class ImportActivity : Activity() {
                 val b = contentResolver.openInputStream(uri)?.use { it.readNBytesCompat(MAX_FILE + 1) }
                 when {
                     b == null -> Msg(R.string.file_unreadable)
-                    b.size > MAX_FILE -> Msg(R.string.fetch_too_big)
+                    b.size > MAX_FILE -> Msg(R.string.file_too_big)
                     else -> {
                         val t = readText(b)
                         read = t
@@ -146,7 +146,7 @@ class ImportActivity : Activity() {
                     }
                 }
             } catch (e: OutOfMemoryError) {
-                Msg(R.string.fetch_too_big)
+                Msg(R.string.file_too_big)
             } catch (e: Exception) {
                 Msg(R.string.file_unreadable)
             }

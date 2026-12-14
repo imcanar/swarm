@@ -1,4 +1,5 @@
 import Mobile
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -7,14 +8,23 @@ struct RootView: View {
     @StateObject private var app = AppModel()
     @State private var tab = Tab.lists
     @State private var notes: Notes?
+    @StateObject private var updates = UpdateCheck()
+    @Environment(\.scenePhase) private var phase
 
     enum Tab { case lists, watch, settings }
 
     var body: some View {
         TabView(selection: $tab) {
-            ListsView()
-                .tabItem { Label(t("lists_tab"), systemImage: "list.bullet.rectangle") }
-                .tag(Tab.lists)
+            // The notice takes its own room under the lists, where most viewers stay.
+            VStack(spacing: 0) {
+                ListsView()
+                if let update = updates.found {
+                    UpdateBanner(update: update).padding(.horizontal, 16).padding(.vertical, 8)
+                }
+            }
+            .background(Color.bg.ignoresSafeArea())
+            .tabItem { Label(t("lists_tab"), systemImage: "list.bullet.rectangle") }
+            .tag(Tab.lists)
             HomeView()
                 .tabItem { Label(t("watch_tab"), systemImage: "play.circle") }
                 .tag(Tab.watch)
@@ -27,6 +37,7 @@ struct RootView: View {
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarColorScheme(.dark, for: .tabBar)
         .environmentObject(app)
+        .environmentObject(updates)
         .overlay(alignment: .bottom) {
             if let toast = app.toast {
                 Text(toast).font(.outfit(.callout)).foregroundStyle(Color.text).multilineTextAlignment(.center)
@@ -43,12 +54,29 @@ struct RootView: View {
             PlayerScreen(id: ch.id).environmentObject(app)
         }
         .onOpenURL { url in
-            if let id = normalize(url.absoluteString) { app.playing = id }
+            if let id = normalize(url.absoluteString) { Task { await play(id) } }
         }
         .sheet(item: $notes) { WhatsNewSheet(notes: $0) }
         // Without lists yet, the tab to paste a link in comes first.
         .onAppear { if app.lists.isEmpty { tab = .watch } }
-        .task { notes = notesToShow() }
+        .task { if app.playing == nil { notes = notesToShow() } } // else at the next start
+        .task(id: phase) { if phase == .active { await updates.watch() } }
+    }
+
+    /// Plays a link's channel. The player cannot open over a sheet (a list's, the
+    /// share sheet, the notes), so whatever is up closes first.
+    @MainActor private func play(_ id: String) async {
+        // The player may be on another channel than the one it opened with: it decides.
+        if app.playing != nil { return app.links.send(id) }
+        notes = nil // it may be about to show
+        let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }?.keyWindow?.rootViewController
+        // Again while it is there: one still opening ignores the first call.
+        for _ in 0..<20 where root?.presentedViewController != nil {
+            root?.dismiss(animated: false)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        app.playing = id
     }
 }
 
@@ -56,9 +84,9 @@ struct RootView: View {
 /// tap, or pick one of the channels this device played.
 struct HomeView: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var updates: UpdateCheck
     @State private var input = ""
     @State private var bad = false
-    @State private var update: Update?
     @State private var recent: [Recent] = []
     @FocusState private var focused: Bool
 
@@ -74,14 +102,7 @@ struct HomeView: View {
                         .padding(.bottom, 32)
                     VStack(spacing: 12) {
                         form
-                        if let update {
-                            Link(destination: update.url) {
-                                Text(t("update_banner", update.version))
-                                    .font(.outfit(.subheadline)).foregroundStyle(Color.text)
-                                    .padding(12).frame(maxWidth: .infinity)
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1))
-                            }
-                        }
+                        if let update = updates.found { UpdateBanner(update: update) }
                         if !recent.isEmpty { recentList }
                         VersionLine().padding(.top, 20)
                     }
@@ -95,11 +116,7 @@ struct HomeView: View {
         .onTapGesture { focused = false }
         // The player may have just added a channel to the list.
         .onChange(of: app.playing) { if $0 == nil { recent = recents() } }
-        // Only here, never in the middle of a channel.
-        .task {
-            recent = recents()
-            update = await checkOnce()
-        }
+        .task { recent = recents() }
     }
 
     @ViewBuilder private var form: some View {
@@ -171,9 +188,9 @@ struct HomeView: View {
             .contentShape(Rectangle())
             .onTapGesture { app.playing = e.id }
             .contextMenu {
-                ForEach(Array(app.lists.enumerated()), id: \.offset) { i, l in
+                ForEach(app.lists) { l in
                     if !l.isFav {
-                        Button { Task { await app.add(ch, to: i) } } label: {
+                        Button { Task { await app.add(ch, to: l) } } label: {
                             Label(t("save_to", l.name), systemImage: "plus")
                         }
                     }
@@ -198,6 +215,7 @@ struct HomeView: View {
 /// The Settings tab: the VPN, the backup of the lists, and what this app is.
 struct SettingsTab: View {
     @EnvironmentObject private var app: AppModel
+    @EnvironmentObject private var updates: UpdateCheck
     @State private var exported: ShareFile?
     @State private var picking = false
     @State private var backupNote: String?
@@ -212,6 +230,7 @@ struct SettingsTab: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
                         Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                        if let update = updates.found { UpdateBanner(update: update) }
                         VersionLine()
                         Link(destination: repoURL) {
                             Label(t("source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
@@ -225,7 +244,7 @@ struct SettingsTab: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .sheet(item: $exported) { ShareSheet(items: [$0.url]) }
+        .sheet(item: $exported, onDismiss: clearShared) { ShareSheet(items: [$0.url]) }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json, .plainText, .data]) { result in
             guard case let .success(url) = result else { return }
             Task {
@@ -294,11 +313,13 @@ func shortId(_ id: String) -> String {
 }
 
 /// The settings, in the launcher and over the player: the VPN, as on Android
-/// (the decoder choice there is Android's own). inUse: this app goes through WARP now.
+/// (the decoder choice there is Android's own). inUse: this app goes through
+/// WARP as the screen opens; it then follows the core, as the tunnel comes and goes.
 struct SettingsView: View {
     let inUse: Bool
     let onVpn: (String) -> Void
     @AppStorage(vpnModeKey) private var mode = "auto"
+    @State private var inUseNow: Bool?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -315,14 +336,23 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(t("vpn_\(mode)_help")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                if inUse {
+                if inUseNow ?? inUse {
                     Text(t("vpn_in_use")).font(.outfit(.footnote)).foregroundStyle(Color.accent)
                 }
             }
             .padding(24)
             }
         }
-        .onChange(of: mode) { onVpn($0) }
+        .onChange(of: mode) {
+            onVpn($0)
+            inUseNow = MobileVpnInUse()
+        }
+        .task {
+            while !Task.isCancelled {
+                inUseNow = MobileVpnInUse()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
         .presentationDetents([.medium, .large])
     }
 }
@@ -475,9 +505,9 @@ struct Update {
 
 /// Where Swarm's code lives, linked from Settings.
 let repoURL = URL(string: "https://github.com/imcanar/swarm")!
-/// Where Swarm's releases are published: the latest few, as a release may
-/// carry only the other apps (the iPhone app has a version of its own).
-let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases?per_page=15")!
+/// Where Swarm's releases are published: as many as GitHub gives at once, as a
+/// release may carry only the other apps (the iPhone app has a version of its own).
+let releasesAPI = URL(string: "https://api.github.com/repos/imcanar/swarm/releases?per_page=100")!
 
 private struct Release: Decodable {
     let assets: [Asset]
@@ -487,13 +517,32 @@ private struct Release: Decodable {
     }
 }
 
-/// The published version when it is newer than this one; nil when not, or when
-/// GitHub is unreachable (the app works the same without it).
-func newerVersion() async -> Update? {
-    var request = URLRequest(url: releasesAPI, cachePolicy: .reloadIgnoringLocalCacheData)
+/// The session the update check goes out with: the app's own route, as Android's
+/// Updater. While WARP is wanted that is the core's local SOCKS proxy, which is
+/// given GitHub's name and not an address (no DNS query leaves outside WARP)
+/// and refuses rather than go direct. nil when WARP must be used and cannot be.
+private func updateSession() -> URLSession? {
+    let config = URLSessionConfiguration.ephemeral
+    let proxy = MobileProxyAddr() // "127.0.0.1:<port>", or "" to go direct
+    if proxy.isEmpty { return vpnMode == "on" ? nil : URLSession(configuration: config) }
+    guard let n = proxy.split(separator: ":").last.flatMap({ UInt16($0) }), let port = NWEndpoint.Port(rawValue: n) else { return nil }
+    if #available(iOS 17, *) {
+        config.proxyConfigurations = [ProxyConfiguration(socksv5Proxy: .hostPort(host: "127.0.0.1", port: port))]
+    } else {
+        config.connectionProxyDictionary = ["SOCKSEnable": 1, "SOCKSProxy": "127.0.0.1", "SOCKSPort": Int(n)]
+    }
+    return URLSession(configuration: config)
+}
+
+/// The published version when it is newer than this one, nil when not. Throws
+/// when GitHub gave no answer (the app works the same without it).
+func newerVersion() async throws -> Update? {
+    guard let session = updateSession() else { throw URLError(.cannotConnectToHost) }
+    defer { session.finishTasksAndInvalidate() }
+    var request = URLRequest(url: releasesAPI)
     request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-    guard let (data, _) = try? await URLSession.shared.data(for: request),
-          let releases = try? JSONDecoder().decode([Release].self, from: data) else { return nil }
+    let (data, _) = try await session.data(for: request)
+    let releases = try JSONDecoder().decode([Release].self, from: data) // past its limit GitHub answers something else
     // The version is the .ipa's own (Swarm-1.2.3-ios.ipa), not the release's tag.
     let ipas: [Update] = releases.flatMap(\.assets).compactMap { a in
         guard a.name.hasPrefix("Swarm-"), a.name.hasSuffix("-ios.ipa") else { return nil }
@@ -505,10 +554,40 @@ func newerVersion() async -> Update? {
     return newest
 }
 
-/// Asks once per launch: the home screen appears again at every tab change.
-@MainActor private var updateCheck: Task<Update?, Never>?
+/// Looks for a newer version while the app is in front: twice a day, as iOS
+/// keeps an app open for days, and a quarter of an hour after a failure
+/// (GitHub answers 60 questions an hour to a whole network).
+@MainActor final class UpdateCheck: ObservableObject {
+    @Published private(set) var found: Update?
+    private var next = Date.distantPast
 
-@MainActor func checkOnce() async -> Update? {
-    if updateCheck == nil { updateCheck = Task { await newerVersion() } }
-    return await updateCheck!.value
+    func watch() async {
+        while !Task.isCancelled {
+            if Date() >= next {
+                next = Date(timeIntervalSinceNow: 15 * 60)
+                // Apart from this loop, which ends each time the app leaves the front.
+                Task {
+                    do {
+                        found = try await newerVersion()
+                        next = Date(timeIntervalSinceNow: 12 * 3600)
+                    } catch {} // asked again later
+                }
+            }
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+    }
+}
+
+/// "Swarm 1.2.3 is available", which opens its .ipa.
+struct UpdateBanner: View {
+    let update: Update
+
+    var body: some View {
+        Link(destination: update.url) {
+            Text(t("update_banner", update.version))
+                .font(.outfit(.subheadline)).foregroundStyle(Color.text)
+                .padding(12).frame(maxWidth: .infinity)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.accent, lineWidth: 1))
+        }
+    }
 }

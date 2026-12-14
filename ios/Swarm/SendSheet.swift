@@ -20,6 +20,8 @@ private final class TVFinder: ObservableObject {
     private var timeout: DispatchWorkItem?
 
     func start() {
+        denied = false
+        gaveUp = false
         let b = NWBrowser(for: .bonjour(type: "_canalpeer._tcp", domain: nil), using: .tcp)
         b.browseResultsChangedHandler = { [weak self] results, _ in
             self?.tvs = results.compactMap { r in
@@ -31,6 +33,8 @@ private final class TVFinder: ObservableObject {
             // Local Network denied: the browser waits forever with this error.
             if case let .waiting(err) = state, case let .dns(code) = err, code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) {
                 self?.denied = true
+            } else if case .ready = state {
+                self?.denied = false
             }
         }
         b.start(queue: .main)
@@ -87,6 +91,7 @@ struct SendSheet: View {
     @StateObject private var finder = TVFinder()
     @State private var busy = false
     @State private var failed: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -148,6 +153,12 @@ struct SendSheet: View {
         .presentationDetents([.medium, .large])
         .onAppear { finder.start() }
         .onDisappear { finder.stop() }
+        // Back from Settings, maybe with Local Network on: a refused search does not try again by itself.
+        .onChange(of: scenePhase) { phase in
+            guard phase == .active, finder.denied else { return }
+            finder.stop()
+            finder.start()
+        }
     }
 }
 

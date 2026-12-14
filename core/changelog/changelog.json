@@ -1,5 +1,25 @@
 [
   {
+    "version": "1.0.2",
+    "date": "",
+    "en": [
+      "Lists shared as M3U keep their guide, and channels in no group stay in none.",
+      "iPhone: restoring a backup while you change a list no longer loses either, and big lists open and save without hitches.",
+      "iPhone: a channel that cannot play says so and stops, instead of loading forever or leaving a black floating window, and the phone can lock again.",
+      "iPhone: a movie keeps its place when WARP changes, and a link always opens its channel, whatever is on screen.",
+      "iPhone: the notice of a new version shows in every tab, and looking for it goes through WARP when WARP is on.",
+      "iPhone: every text is now in French, German, Italian and Portuguese too."
+    ],
+    "es": [
+      "Las listas compartidas en M3U conservan su guía, y los canales sin grupo siguen sin grupo.",
+      "iPhone: restaurar una copia mientras cambias una lista ya no pierde ninguna de las dos cosas, y las listas grandes se abren y se guardan sin tirones.",
+      "iPhone: un canal que no se puede ver lo dice y se para, en vez de quedarse cargando o dejar una ventana flotante en negro, y el móvil vuelve a poder bloquearse.",
+      "iPhone: una película sigue por donde iba al cambiar WARP, y un enlace siempre abre su canal, tengas lo que tengas en pantalla.",
+      "iPhone: el aviso de versión nueva se ve en todas las pestañas, y al buscarla se usa WARP si está activado.",
+      "iPhone: todos los textos están también en francés, alemán, italiano y portugués."
+    ]
+  },
+  {
     "version": "1.0.1",
     "date": "2026-12-14",
     "en": [

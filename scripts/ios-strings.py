@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Writes the iPhone app's Localizable.strings from Android's strings.xml, so
 every text has one copy and both apps say the same in the same languages,
-plus the iPhone app's own texts (ios/texts/values*/strings.xml). A language
-without one of those gets its English text: a missing key would show as the
-key itself."""
+plus the iPhone app's own texts (ios/texts/values*/strings.xml). It stops when a
+language lacks one of those, as Android's StringsTest does with Android's."""
 import pathlib
 import re
 import xml.etree.ElementTree as ET
@@ -29,7 +28,9 @@ for xml in sorted((root / "android/app/src/main/res").glob("values*/strings.xml"
     dup = texts.keys() & own_en.keys()
     assert not dup, f"ios/texts repeats Android's {sorted(dup)}"
     own = read(root / "ios/texts" / xml.parent.name / "strings.xml")
-    texts.update({k: own.get(k, v) for k, v in own_en.items()})
+    diff = own.keys() ^ own_en.keys()
+    assert not diff, f"ios/texts/{xml.parent.name} and ios/texts/values differ in {sorted(diff)}"
+    texts.update(own)
     lines = []
     for name, v in texts.items():
         v = re.sub(r"%(\d+\$)?s", r"%\1@", v)  # Foundation's formats: %@ for text,

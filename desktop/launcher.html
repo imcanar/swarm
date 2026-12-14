@@ -999,7 +999,10 @@ menu.addEventListener("click", e => {
   if (act === "export") {
     menu.hidden = true;
     const q = s => s.replace(/"/g, "'");
-    copyText("#EXTM3U\n" + l.channels.map(c => "#EXTINF:-1" + (c.group ? ' group-title="' + q(c.group) + '"' : "") + "," +
+    // A comma would end the guide's link: M3U files name several with them.
+    const guide = l.epg ? ' url-tvg="' + q(l.epg).replace(/,/g, "%2C") + '"' : "";
+    // The group always: without one, a channel reads back in the group of the one before.
+    copyText("#EXTM3U" + guide + "\n" + l.channels.map(c => '#EXTINF:-1 group-title="' + q(c.group || "") + '",' +
       (c.name || shortId(c.id)) + "\n" + linkOf(c.id)).join("\n") + "\n");
     say(l.channels.length ? f(T.copied, l.name) : T.nothingToCopy);
   }

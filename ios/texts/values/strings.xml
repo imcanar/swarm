@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The iPhone app's own texts, besides Android's (scripts/ios-strings.py
-     merges both). A language without a text here gets the English one. -->
+     merges both). Every language has every one of them: the script checks it. -->
 <resources>
     <string name="airplay_title">Apple TV or a TV with AirPlay</string>
     <string name="airplay_how">Open Control Center, tap Screen Mirroring and choose the TV. The video fills the TV and this phone keeps the controls.</string>
     <string name="tv_playing">Playing on the TV</string>
     <string name="tv_playing_how">Change channel or pause from here. To stop, open Control Center and stop Screen Mirroring.</string>
+    <string name="err_unplayable">Swarm could not open this video. Try another channel.</string>
     <string name="send_denied">Swarm cannot look for TVs: Local Network is off for it. Turn it on in Settings › Privacy &amp; Security › Local Network.</string>
     <string name="send_none">No TV with Swarm open on this Wi-Fi. Open Swarm on the TV, or use AirPlay below.</string>
     <!-- iOS's question before the app first looks for TVs (InfoPlist.strings). -->
     <string name="ns_local_network">Swarm looks for TVs on your network to play a channel on them.</string>
+    <string name="share_failed">The list could not be shared.</string>
 </resources>

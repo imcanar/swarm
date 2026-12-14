@@ -237,6 +237,7 @@
     <string name="backup_done">Done: %1$d lists added, %2$d joined to yours, %3$d new channels.</string>
     <string name="source_code" tools:ignore="UnusedResources">Swarm\'s code on GitHub</string>
     <string name="file_unreadable">That file could not be read.</string>
+    <string name="file_too_big">That file is too big to be a channel list.</string>
     <string name="lists_full">There is no room for more lists (200 at most): delete one first.</string>
     <string name="guide_cant_open">the link cannot be opened</string>
     <string name="guide_bad_zip">the guide is a broken zip file</string>

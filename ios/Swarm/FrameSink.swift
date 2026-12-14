@@ -23,7 +23,7 @@ final class FrameSink {
     private var scratchPitch = 0
     // The pictures VLC holds, by the id it gets back. VLC unlocks a picture
     // before or after showing it, and drops some without showing them: each
-    // stays here until it is both unlocked and shown, or long past.
+    // stays here until it is both unlocked and shown, or past.
     private var frames: [Int: Frame] = [:]
     private var nextID = 1
     private var tv: AVSampleBufferDisplayLayer?
@@ -164,7 +164,9 @@ final class FrameSink {
         let id = nextID
         nextID += 1
         frames[id] = Frame(pb)
-        frames = frames.filter { $0.key > id - 32 || !$0.value.unlocked } // dropped long ago
+        // Dropped ones go: each is megabytes of memory. VLC shows a picture before
+        // it asks for the next, so the last few keep any that is still due.
+        frames = frames.filter { $0.key > id - 4 || !$0.value.unlocked }
         lock.unlock()
         return UnsafeMutableRawPointer(bitPattern: id)
     }

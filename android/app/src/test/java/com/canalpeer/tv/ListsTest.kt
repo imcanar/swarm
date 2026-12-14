@@ -72,6 +72,14 @@ class ListsTest {
         assertEquals("#EXTM3U\n#EXTINF:-1 group-title=\"G 'x'\",One - Two\nacestream://abc\n", s)
     }
 
+    @Test fun m3uKeepsTheGuideAndNoGroup() {
+        val s = m3u(ChannelList("L", listOf(ListChannel("abc", "One", group = "G"), ListChannel("def", "Two")),
+            epg = "https://example.com/g?a=1,2&b=\"x\""))
+        assertEquals("#EXTM3U url-tvg=\"https://example.com/g?a=1%2C2&b='x'\"\n" +
+            "#EXTINF:-1 group-title=\"G\",One\nacestream://abc\n" +
+            "#EXTINF:-1 group-title=\"\",Two\nacestream://def\n", s)
+    }
+
     @Test fun moved() {
         assertEquals(listOf(2, 1, 3), listOf(1, 2, 3).moved(1, 0))
         assertEquals(listOf(2, 3, 1), listOf(1, 2, 3).moved(0, 2))
