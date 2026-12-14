@@ -146,10 +146,10 @@ def main():
         {"out": "android/app/src/main/res/drawable-xhdpi/banner.png", "w": 320, "h": 180, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [25, 42, 96],
          "text": {"s": "swarm", "x": 133, "baseline": 105, "size": 50, "font": font, "color": TEXT}},
         # Fire TV ignores the banner of an app installed by hand and puts its
-        # icon in the same wide tile, grey at both sides of a square one: on a
-        # TV, the icon is the banner.
-        {"out": "android/app/src/main/res/mipmap-television-xhdpi/ic_launcher.png", "w": 640, "h": 360, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [50, 84, 192],
-         "text": {"s": "swarm", "x": 266, "baseline": 210, "size": 100, "font": font, "color": TEXT}},
+        # icon in the middle of the wide tile, always squeezed into a square:
+        # there the square holds the name too.
+        {"out": "android/app/src/main/res/mipmap-television-xhdpi/ic_launcher.png", "w": 512, "h": 512, "bg": NIGHT, "radius": 0, "mark": mark(False), "box": [66, 4, 380],
+         "text": {"s": "swarm", "x": 44, "baseline": 460, "size": 141, "font": font, "color": TEXT}},
         # GitHub: the README's banner (rounded, so it sits on light and dark
         # pages) and the repository's social preview (Settings > Social preview).
         {"out": "brand/banner.png", "w": 1280, "h": 400, "bg": NIGHT, "radius": 28, "mark": mark(False), "box": [96, 80, 240], "ghost": [880, -150, 700],
