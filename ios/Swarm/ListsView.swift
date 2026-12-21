@@ -6,6 +6,7 @@ import SwiftUI
 struct ListsView: View {
     @EnvironmentObject private var app: AppModel
     @State private var query = ""
+    @State private var search = Search()
     @State private var importing = false
     @State private var info = false
     @State private var editing = false
@@ -98,7 +99,7 @@ struct ListsView: View {
                 .listRowBackground(Color.bg).listRowSeparator(.hidden)
             } else if !q.isEmpty {
                 // A search shows every match, whatever group it is in.
-                let found = l.channels.filter { matches($0, q) }
+                let found = search.find(q, in: l.channels, now: app.now)
                 if found.isEmpty {
                     Text(t("no_matches")).font(.outfit(.body)).foregroundStyle(Color.muted)
                         .listRowBackground(Color.bg).listRowSeparator(.hidden)
@@ -125,9 +126,23 @@ struct ListsView: View {
         .refreshable { if l.source != nil { await app.update(l.id) } }
     }
 
-    private func matches(_ c: ListChannel, _ q: String) -> Bool {
-        c.name.lowercased().contains(q) || (c.group ?? "").lowercased().contains(q) || c.id.hasPrefix(q)
-            || app.now[c.id]?.t.lowercased().contains(q) == true
+    /// The last search, kept: the screen redraws often (the signal, the
+    /// guide), and a list can hold thousands.
+    private final class Search {
+        private var q = "", channels: [ListChannel] = [], now: [String: OnNow] = [:]
+        private var text: [String] = [] // each channel's name and group, in lower case
+        private var found: [ListChannel] = []
+
+        func find(_ q: String, in channels: [ListChannel], now: [String: OnNow]) -> [ListChannel] {
+            let same = channels == self.channels // the same array is equal at once
+            if same && q == self.q && now == self.now { return found }
+            if !same { text = channels.map { ($0.name + "\n" + ($0.group ?? "")).lowercased() } }
+            (self.q, self.channels, self.now) = (q, channels, now)
+            found = zip(channels, text).filter { c, text in
+                text.contains(q) || c.id.hasPrefix(q) || now[c.id]?.t.lowercased().contains(q) == true
+            }.map(\.0)
+            return found
+        }
     }
 
     private func groupHeader(_ g: ChannelGroup, open: Bool, list: ChannelList) -> some View {

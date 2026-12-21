@@ -80,6 +80,7 @@ func NewSwarm(cfg SwarmConfig) *Swarm {
 		coord: NewCoordinator(cfg.Out, int(cfg.Desc.PieceLength), int(cfg.Desc.ChunkLength), PieceSigLen, cfg.Tuning),
 	}
 	s.coord.reasm.check = pieceCheck(cfg.Desc.PubKey)
+	s.coord.shares = func() bool { return cfg.Peer.uploadLimit() != UploadOff }
 	return s
 }
 

@@ -58,6 +58,15 @@ class ListsTest {
         assertNull(ls[0].source) // it had channels: not the link's list
     }
 
+    /** What tells an unchanged link apart is kept with the list, and taken from the link that fills one. */
+    @Test fun markIsKept() {
+        val l = ChannelList("L", listOf(ch("a")), "https://example.com/l", mark = "m1")
+        assertEquals(listOf(l), listsFrom(listsJson(listOf(l)).toString()))
+        val found = FoundList(listOf(ch("b")), source = "https://example.com/x", mark = "m2")
+        assertEquals("m1", keepInto(listOf(l), found, 0).first[0].mark)
+        assertEquals("m2", keepInto(listOf(ChannelList("E", emptyList())), found, 0).first[0].mark)
+    }
+
     @Test fun updateKeepsNamesAndLogosGivenHere() {
         val old = listOf(ChannelList("L", listOf(ListChannel("a", "Mine", logo = "https://l"), ch("gone"))))
         val u = updated(old, 0, listOf(ListChannel("a", ""), ch("new")))

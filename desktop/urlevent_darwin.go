@@ -28,6 +28,16 @@ func goURLEvent(u *C.char) {
 	}
 }
 
+// byHand closes once macOS says the app was opened by hand, not for a link.
+var byHand = make(chan struct{})
+
+func openedByHand() <-chan struct{} { return byHand }
+
+// goOpenedByHand runs once, from Cocoa's main thread.
+//
+//export goOpenedByHand
+func goOpenedByHand() { close(byHand) }
+
 //export goTerminate
 func goTerminate() { endApp() }
 

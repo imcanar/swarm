@@ -134,8 +134,10 @@ func app() int {
 	if runtime.GOOS == "darwin" {
 		// A link that started the app arrives as an Apple Event just after launch:
 		// wait for it, so the launcher is not shown on the way to the player.
+		// Opened by hand, macOS says so sooner, and none is coming.
 		select {
 		case first = <-links:
+		case <-openedByHand():
 		case <-time.After(700 * time.Millisecond):
 		}
 	}

@@ -19,13 +19,17 @@ data class ListChannel(
     val tvg: String? = null,
 )
 
-/** One named list. [fav] marks the favourites: one list at most, the first. */
+/**
+ * One named list. [fav] marks the favourites: one list at most, the first.
+ * [mark] tells what its link held when its channels were last taken from it.
+ */
 data class ChannelList(
     val name: String,
     val channels: List<ListChannel>,
     val source: String? = null,
     val epg: String? = null,
     val fav: Boolean = false,
+    val mark: String? = null,
 )
 
 /** What a channel shows now and next, from the list's guide (Unix seconds). */
@@ -50,6 +54,8 @@ data class FoundList(
     val name: String? = null, // what the list calls itself, for one from a link
     val epg: String? = null,
     val source: String? = null, // the link it came from
+    val mark: String? = null, // what the link holds (ChannelList.mark)
+    val same: Boolean = false, // the link holds what the list has already: no channels here
 )
 
 /** A text for the viewer: a string resource and its arguments, [then] after it. */
@@ -120,7 +126,7 @@ fun channelsFrom(a: JSONArray?): List<ListChannel> =
 fun listsFrom(a: JSONArray?): List<ChannelList> =
     if (a == null) emptyList() else (0 until a.length()).mapNotNull { i ->
         a.optJSONObject(i)?.let { o ->
-            ChannelList(o.optString("name"), channelsFrom(o.optJSONArray("channels")), o.str("source"), o.str("epg"), o.optBoolean("fav"))
+            ChannelList(o.optString("name"), channelsFrom(o.optJSONArray("channels")), o.str("source"), o.str("epg"), o.optBoolean("fav"), o.str("mark"))
         }
     }
 
@@ -148,6 +154,7 @@ fun listsJson(ls: List<ChannelList>): JSONArray = JSONArray().apply {
         l.source?.let { put("source", it) }
         l.epg?.let { put("epg", it) }
         if (l.fav) put("fav", true)
+        l.mark?.let { put("mark", it) }
     })
 }
 
@@ -210,9 +217,11 @@ fun keepInto(lists: List<ChannelList>, found: FoundList, into: Int): Pair<List<C
     val l = lists[into]
     val had = l.channels.map { it.id }.toSet()
     val fresh = found.channels.filter { it.id !in had }.distinctBy { it.id }
+    val filled = l.source == null && had.isEmpty()
     val updated = l.copy(
         channels = l.channels + fresh,
-        source = if (l.source == null && had.isEmpty()) found.source else l.source,
+        source = if (filled) found.source else l.source,
+        mark = if (filled) found.mark else l.mark,
         epg = l.epg ?: found.epg,
     )
     return lists.toMutableList().also { it[into] = updated } to fresh.size

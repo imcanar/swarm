@@ -215,7 +215,8 @@ func TestGuideCounts(t *testing.T) {
 	if g.First != time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).Unix() || g.Last != time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC).Unix() {
 		t.Errorf("first %d, last %d", g.First, g.Last)
 	}
-	if !g.knows("", "Canal A") || !g.knows("A", "") || g.knows("c", "Canal C") {
+	knows := func(tvg, name string) bool { _, ok := g.progs(tvg, name); return ok }
+	if !knows("", "Canal A") || !knows("A", "") || knows("c", "Canal C") {
 		t.Error("knows is wrong")
 	}
 }
@@ -245,5 +246,22 @@ func TestReadXMLTVWebGrabSettings(t *testing.T) {
 </site>`), time.Now())
 	if err == nil || !strings.Contains(err.Error(), "WebGrab+Plus settings") {
 		t.Errorf("WebGrab+Plus settings read as %v", err)
+	}
+}
+
+// The text between the fields read is skipped undecoded, whatever is in it.
+func TestReadXMLTVSkipsSynopses(t *testing.T) {
+	now := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
+	long := strings.Repeat("a synopsis & more; ", 8000) // past the read buffer
+	doc := `<?xml version="1.0"?><tv><channel id="a"><display-name>Canal A</display-name></channel>
+<programme start="20261208200000 +0000" stop="20261208210000 +0000" channel="a"><title>One</title><desc>` + long + `</desc></programme>
+<programme start="20261208210000 +0000" stop="20261208220000 +0000" channel="a"><desc><![CDATA[<title>no</title>]]>` + long + `</desc><title>T&amp;wo</title><icon src="x"/></programme>
+<channel id="b"><display-name>Canal B</display-name></channel></tv>`
+	g, err := readXMLTV(strings.NewReader(doc), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := g.Progs["a"]; len(ps) != 2 || ps[0].Title != "One" || ps[1].Title != "T&wo" || g.Names["canalb"] != "b" {
+		t.Fatalf("%+v %+v", g.Progs, g.Names)
 	}
 }

@@ -26,11 +26,13 @@ struct ChannelList: Codable, Identifiable {
     var source: String?
     var epg: String?
     var fav: Bool?
+    /// What the link held when the channels were last taken from it (core/lists).
+    var mark: String?
     /// Tells the list from the others while the app runs, wherever it moves
     /// and whatever it is called. Not stored: the core would drop it.
     var id = UUID()
 
-    private enum CodingKeys: String, CodingKey { case name, channels, source, epg, fav }
+    private enum CodingKeys: String, CodingKey { case name, channels, source, epg, fav, mark }
 
     var isFav: Bool { fav == true }
 }
@@ -154,6 +156,8 @@ private struct PollReply: Decodable {
     let channels: [ListChannel]?
     let name: String?
     let epg: String?
+    let mark: String?
+    let same: Bool?
     let error: String?
 }
 private struct GuideReply: Decodable {
@@ -169,6 +173,7 @@ struct FoundList {
     var name: String? // what the list calls itself, for one from a link
     var epg: String?
     var source: String? // the link it came from
+    var mark: String? // what the link holds (ChannelList.mark)
 }
 
 /// Calls the core off the main thread: what it does may take a moment (a
@@ -188,7 +193,10 @@ private func decode<T: Decodable>(_ type: T.Type, _ data: Data) async -> T? { tr
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var lists: [ChannelList] = [] {
-        didSet { groupCache = [:] }
+        didSet {
+            let ids = Set(lists.map(\.id))
+            groupCache = groupCache.filter { ids.contains($0.key) }
+        }
     }
     @Published var open: Int {
         didSet { UserDefaults.standard.set(open, forKey: "open_list") }
@@ -237,8 +245,9 @@ final class AppModel: ObservableObject {
 
     func groups(_ l: ChannelList) -> [ChannelGroup] {
         // The same array is equal at once, without looking at its channels.
-        if let g = groupCache[l.id], g.of == l.channels { return g.groups }
-        let g = grouped(l.channels)
+        // One read again with nothing changed keeps its groups, under the new array.
+        let kept = groupCache[l.id]
+        let g = kept?.of == l.channels ? kept!.groups : grouped(l.channels)
         groupCache[l.id] = (l.channels, g)
         return g
     }
@@ -474,16 +483,22 @@ final class AppModel: ObservableObject {
 
     /// Downloads the list at link; throws a message in the viewer's language.
     func fetch(_ link: String) async throws -> FoundList {
-        struct Req: Encodable { let fetch: String }
+        try await fetch(link, unless: nil) ?? FoundList(channels: [])
+    }
+
+    /// The same; nil if the link still holds what mark (a list's) says.
+    private func fetch(_ link: String, unless mark: String?) async throws -> FoundList? {
+        struct Req: Encodable { let fetch: String; let mark: String? }
         struct Poll: Encodable { let poll: Int }
-        let start = await decode(TicketReply.self, core(Req(fetch: link)))
+        let start = await decode(TicketReply.self, core(Req(fetch: link, mark: mark)))
         guard let ticket = start?.ticket else { throw ListError(listError(start?.error ?? "")) }
         while true {
             try await Task.sleep(nanoseconds: 400_000_000) // throws when the screen asking goes away
             guard let r = await decode(PollReply.self, core(Poll(poll: ticket))) else { continue }
             if r.pending == true { continue }
             if let e = r.error { throw ListError(listError(e)) }
-            return FoundList(channels: r.channels ?? [], name: r.name, epg: r.epg, source: link)
+            if r.same == true { return nil }
+            return FoundList(channels: r.channels ?? [], name: r.name, epg: r.epg, source: link, mark: r.mark)
         }
     }
 
@@ -498,7 +513,7 @@ final class AppModel: ObservableObject {
                 let new = found.channels.filter { !ids.contains($0.id) }
                 (had, fresh) = (l.channels.count, new.count)
                 l.channels += new
-                if l.source == nil, ids.isEmpty { l.source = found.source }
+                if l.source == nil, ids.isEmpty { (l.source, l.mark) = (found.source, found.mark) }
                 if l.epg == nil { l.epg = found.epg }
             }
             guard let l = now?.first(where: { $0.id == into }) else { throw ListError(t("lists_not_saved")) }
@@ -507,7 +522,7 @@ final class AppModel: ObservableObject {
             return fresh == 0 ? t("all_there") : t("added", Int64(l.channels.count - had), all, l.name)
         }
         let name = found.name.flatMap { $0.isEmpty ? nil : $0 } ?? t("list_default", Int64(lists.count + 1))
-        let new = ChannelList(name: name, channels: found.channels, source: found.source, epg: found.epg)
+        let new = ChannelList(name: name, channels: found.channels, source: found.source, epg: found.epg, mark: found.mark)
         guard let now = await edit({ $0.append(new) }) else { throw ListError(t("lists_not_saved")) }
         guard let l = now.first(where: { $0.id == new.id }) else { throw ListError(t("lists_full")) } // the core keeps 200 at most
         open(l.id)
@@ -516,13 +531,15 @@ final class AppModel: ObservableObject {
 
     /// Downloads a list's link again and takes its channels as they are there
     /// now, keeping a name or logo given here to a channel the link leaves without.
-    /// quiet, as for many at once: only what changed is said. Returns why it failed.
+    /// quiet, as for many at once: only what changed is said, and a list whose
+    /// link holds what it held is left alone, with what the viewer changed in
+    /// it. Returns why it failed.
     @discardableResult
     func update(_ id: ChannelList.ID, quiet: Bool = false) async -> String? {
         guard let l = list(id), let src = l.source else { return nil }
         if !quiet { say(t("updating", l.name)) }
         do {
-            let r = try await fetch(src)
+            guard let r = try await fetch(src, unless: quiet ? l.mark : nil) else { return nil }
             guard !r.channels.isEmpty else { throw ListError(t("update_empty")) }
             // The download takes a while: the list may have gone, or have another link, since.
             guard list(id)?.source == src else { return nil }
@@ -538,6 +555,7 @@ final class AppModel: ObservableObject {
                                        logo: c.logo ?? old?.logo, tvg: c.tvg ?? old?.tvg)
                 }
                 if l.epg == nil { l.epg = r.epg }
+                l.mark = r.mark
             }
             guard let l = now?.first(where: { $0.id == id }) else { return nil }
             if !quiet || fresh + gone > 0 { say(t("updated", l.name, Int64(fresh), Int64(gone), Int64(l.channels.count))) }
@@ -551,13 +569,25 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Updates every list that has a link, one after another, as after a
-    /// backup: its channels are as old as the file. A list whose link fails
-    /// stays as it is, and that is said once.
+    /// Updates every list that has a link, one after another: when the app
+    /// starts, and after a backup, whose channels are as old as the file. A
+    /// list whose link fails stays as it is, and that is said once.
     private func updateAll() async {
         var bad: String?
-        for l in lists where l.source != nil { bad = await update(l.id, quiet: true) ?? bad }
+        for l in lists where l.source != nil {
+            if let why = await update(l.id, quiet: true), bad == nil { bad = l.name + ": " + why }
+        }
         if let bad { say(bad) }
+    }
+
+    private var started = false
+
+    /// The app came to the front: the first time since it was opened anew, its
+    /// lists are updated. In a task of its own, which outlives a change of app.
+    func start() {
+        if started { return }
+        started = true
+        Task { await updateAll() }
     }
 
     // MARK: Backup
@@ -635,8 +665,9 @@ final class AppModel: ObservableObject {
 
     /// Keeps the guide and the signal of a list fresh while the caller's task
     /// lives (a screen's .task): every few seconds while they load, then
-    /// every half minute.
-    func watch(_ list: @escaping () -> ChannelList?) async {
+    /// every half minute. With only, the guide is asked about that channel
+    /// alone: the player shows no other, and a list can hold thousands.
+    func watch(only: String? = nil, _ list: @escaping () -> ChannelList?) async {
         // Each at its own pace: the signal checks every 2 s while it asks,
         // the guide (which sends the whole list) only while it loads.
         var guideAt = Date.distantPast, guideBusy = false
@@ -646,7 +677,7 @@ final class AppModel: ObservableObject {
             let now = Date()
             let askGuide = guideBusy || now.timeIntervalSince(guideAt) >= 30
             let askLive = liveBusy || liveSoon || now.timeIntervalSince(liveAt) >= 30
-            if askGuide { guideAt = now; guideBusy = await refreshGuide(l) }
+            if askGuide { guideAt = now; guideBusy = await refreshGuide(l, only) }
             if Task.isCancelled { return }
             if askLive {
                 liveAt = now
@@ -657,8 +688,8 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Asks the guide of list l; true while it loads.
-    private func refreshGuide(_ l: ChannelList?) async -> Bool {
+    /// Asks the guide of list l, of one channel or all; true while it loads.
+    private func refreshGuide(_ l: ChannelList?, _ only: String?) async -> Bool {
         struct G: Encodable { let url: String; let channels: [ListChannel] }
         struct Req: Encodable { let guide: G }
         guard let l, let epg = l.epg, !epg.isEmpty else {
@@ -668,15 +699,19 @@ final class AppModel: ObservableObject {
             guideLoading = false
             return false
         }
-        guard let r = await decode(GuideReply.self, core(Req(guide: G(url: epg, channels: l.channels)))) else { return false }
+        // While it loads, the question goes without the channels, which can be a megabyte.
+        if guideLoading, await decode(GuideReply.self, core(Req(guide: G(url: epg, channels: []))))?.pending == true { return true }
+        let channels = only == nil ? l.channels : l.channels.filter { $0.id == only }
+        guard let r = await decode(GuideReply.self, core(Req(guide: G(url: epg, channels: channels)))) else { return false }
         // The screen asking went away (another list now): this answer is not for it.
         if Task.isCancelled { return false }
         guideLoading = r.pending == true
         if guideLoading { return true }
         guideError = r.error.map(guideErrorText)
-        guideInfo = r.info
-        var m: [String: OnNow] = [:]
-        for (c, n) in zip(l.channels, r.now ?? []) { if let n { m[c.id] = n } }
+        if only == nil { guideInfo = r.info }
+        var m = only == nil ? [:] : now // of one channel: the rest stays as last known
+        if let only { m[only] = nil }
+        for (c, n) in zip(channels, r.now ?? []) { if let n { m[c.id] = n } }
         if m != now { now = m }
         return false
     }

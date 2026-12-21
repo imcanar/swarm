@@ -45,6 +45,7 @@ func groupOrder(chs []listChannel) ([]int, map[string]string) { return lists.Gro
 // lists.Reply, and
 //
 //	{"open": i}        -> the launcher shows list i
+//	{"updated": true}  -> the lists were updated from their links: enough for this run
 //	{"logos": [links]} -> {"logos": {link: data link or ""}, "pending": bool} (logo.go)
 //	{"backup": true}   -> {"file": name, "folder": its folder} or {"error": "..."}:
 //	                      every list saved in a file to take to another device
@@ -52,10 +53,11 @@ func groupOrder(chs []listChannel) ([]int, map[string]string) { return lists.Gro
 //	                      a file the viewer opened, as text (decodeText)
 func listsReply(dir, request string) string {
 	var req struct {
-		Open   *int      `json:"open"`
-		Logos  *[]string `json:"logos"`
-		Backup *bool     `json:"backup"`
-		File   *string   `json:"file"`
+		Open    *int      `json:"open"`
+		Updated *bool     `json:"updated"`
+		Logos   *[]string `json:"logos"`
+		Backup  *bool     `json:"backup"`
+		File    *string   `json:"file"`
 	}
 	json.Unmarshal([]byte(request), &req)
 	switch {
@@ -72,6 +74,9 @@ func listsReply(dir, request string) string {
 		return string(b)
 	case req.Open != nil:
 		openList.Store(int64(*req.Open))
+		return `{"ok":true}`
+	case req.Updated != nil:
+		listsUpdated.Store(true)
 		return `{"ok":true}`
 	case req.Logos != nil:
 		b, _ := json.Marshal(logosReply(dir, *req.Logos))

@@ -214,6 +214,7 @@ type player struct {
 	vpnShown    string            // what the controls were last told
 
 	panel     panelData // the channel panel last sent (panel.go)
+	panelOpen bool      // on screen
 	panelSent string    // it, as sent
 	panelAt   int64     // when it was made
 	panelVer  [3]int    // the guides, logos and statuses it was made with
@@ -713,6 +714,8 @@ func (p *player) key(k string) {
 		p.tellMini()
 	case "channels-state": // the same, for the channel panel
 		p.sendPanel(true)
+	case "channels-open", "channels-close":
+		p.panelShown(k == "channels-open")
 	case "chan-next":
 		p.zap(1)
 	case "chan-prev":

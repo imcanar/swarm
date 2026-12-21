@@ -174,7 +174,15 @@ func Sync(cacheDir string) {
 	go newChain(cacheDir).syncInBackground()
 }
 
+// syncEvery spaces the syncs: Start asks for one with every channel change.
+const syncEvery = 30 * time.Minute
+
+var synced sync.Map // when each cache folder last synced well
+
 func (rc resolveChain) syncInBackground() {
+	if at, ok := synced.Load(rc.cacheDir); ok && time.Since(at.(time.Time)) < syncEvery {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	if err := rc.sync(ctx); err != nil {
@@ -386,8 +394,8 @@ func (s *Session) run(ctx context.Context, id string) {
 			DHT:        true,
 			StartPiece: startPiece,
 			Out: func(b []byte) {
-				s.pipe.Write(b)
 				s.meter.Write(b)
+				s.pipe.Write(b)
 				s.lastWrite.Store(int64(s.clock()))
 			},
 		})

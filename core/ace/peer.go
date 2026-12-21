@@ -28,7 +28,6 @@ type PeerConfig struct {
 	ConnectTimeout time.Duration
 	ReadTimeout    time.Duration // the peer is dropped after this long silent
 	RequestEvery   time.Duration
-	ChokedPoll     time.Duration
 	RequestBatch   int
 	// OnHandshake, when set, runs once the peer has completed the handshake.
 	OnHandshake func()
@@ -48,9 +47,6 @@ func (c *PeerConfig) defaults() {
 	}
 	if c.RequestEvery == 0 {
 		c.RequestEvery = 400 * time.Millisecond
-	}
-	if c.ChokedPoll == 0 {
-		c.ChokedPoll = 300 * time.Millisecond
 	}
 	if c.RequestBatch == 0 {
 		c.RequestBatch = 128
@@ -115,7 +111,7 @@ func RunPeer(ctx context.Context, d Dialer, addr netip.AddrPort, cfg PeerConfig,
 	conn.SetDeadline(time.Time{})
 	conn = &lockedConn{Conn: conn, timeout: cfg.ReadTimeout}
 
-	p := &peerState{min: -1, max: -1, uploads: make(chan ChunkRef, uploadQueue), unchoke: make(chan struct{}, 1)}
+	p := &peerState{min: -1, max: -1, uploads: make(chan ChunkRef, uploadQueue), unchoke: make(chan struct{}, 1), wake: make(chan struct{}, 1)}
 	p.choked.Store(true)
 	var wg sync.WaitGroup
 	wg.Add(3)
@@ -152,6 +148,7 @@ const uploadQueue = 32
 type peerState struct {
 	uploads  chan ChunkRef // REQUESTs read, waiting for uploadLoop
 	unchoke  chan struct{} // an INTERESTED read, waiting for uploadLoop's UNCHOKE
+	wake     chan struct{} // there is more to request: unchoked, or its window known
 	choked   atomic.Bool
 	extSeen  bool // the ext-handshake was read (readLoop only)
 	mu       sync.Mutex
@@ -164,12 +161,22 @@ func (p *peerState) window() (int64, int64) {
 	return p.min, p.max
 }
 
+func (p *peerState) wakeRequests() {
+	select {
+	case p.wake <- struct{}{}:
+	default: // one is pending already
+	}
+}
+
 func (p *peerState) requestLoop(ctx context.Context, src string, conn net.Conn, cfg PeerConfig, coord *Coordinator) {
+	tick := time.NewTimer(cfg.RequestEvery)
+	defer tick.Stop()
 	for {
-		wait := cfg.RequestEvery
-		if p.choked.Load() { // a choked peer ignores REQUESTs
-			wait = cfg.ChokedPoll
+		again := tick.C
+		if p.choked.Load() { // a choked peer ignores REQUESTs: wait for its UNCHOKE
+			again = nil
 		} else {
+			tick.Reset(cfg.RequestEvery)
 			lo, hi := p.window()
 			var batch []byte
 			for _, r := range coord.WantedBy(src, lo, hi, cfg.RequestBatch) {
@@ -185,7 +192,8 @@ func (p *peerState) requestLoop(ctx context.Context, src string, conn net.Conn, 
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-p.wake:
+		case <-again:
 		}
 	}
 }
@@ -233,11 +241,7 @@ func (p *peerState) uploadLoop(ctx context.Context, conn net.Conn, cfg PeerConfi
 func haveLoop(ctx context.Context, conn net.Conn, coord *Coordinator) {
 	n := coord.DoneCount()
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(300 * time.Millisecond):
-		}
+		more := coord.nextDone()
 		var news []int64
 		news, n = coord.DoneSince(n)
 		var batch []byte
@@ -249,6 +253,11 @@ func haveLoop(ctx context.Context, conn net.Conn, coord *Coordinator) {
 				conn.Close()
 				return
 			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-more:
 		}
 	}
 }
@@ -289,6 +298,7 @@ func (p *peerState) readLoop(addr netip.AddrPort, conn net.Conn, cfg PeerConfig,
 			}
 		case MsgUnchoke:
 			p.choked.Store(false)
+			p.wakeRequests()
 		case MsgChoke:
 			p.choked.Store(true)
 		case MsgHave: // the peer advertises a new live piece it holds
@@ -297,9 +307,13 @@ func (p *peerState) readLoop(addr netip.AddrPort, conn net.Conn, cfg PeerConfig,
 				return err
 			}
 			p.mu.Lock()
+			first := p.max < 0
 			p.max = max(p.max, pi)
 			p.mu.Unlock()
 			coord.NoteEdge(addr.String(), pi)
+			if first {
+				p.wakeRequests()
+			}
 		case MsgExtended:
 			// Only the first ext-handshake, and only one of a sane size: each
 			// is a full bencode decode, and a peer may send them without end.
@@ -335,4 +349,5 @@ func (p *peerState) learnWindow(src string, dict []byte, coord *Coordinator) {
 	if okMax {
 		coord.NoteEdge(src, mx)
 	}
+	p.wakeRequests()
 }

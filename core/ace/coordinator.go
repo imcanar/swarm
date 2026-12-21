@@ -89,6 +89,7 @@ type Coordinator struct {
 	assigned map[ChunkRef]assignment
 
 	seed     *seedStore   // the recent pieces, raw, to pass on
+	shares   func() bool  // whether anything is passed on; nil for always
 	uploaded atomic.Int64 // PIECE payload bytes sent to peers
 	up       upBucket     // the upload budget all peers share, when limited
 }

@@ -100,6 +100,7 @@ func statusWorker(dir string, batch []string) {
 		got := statuses.probe(dir, batch)
 		now := time.Now()
 		statuses.Lock()
+		news := false
 		for _, id := range batch {
 			e := &statusEntry{at: now, peers: -1}
 			if n, ok := got[id]; ok && n >= 0 {
@@ -108,10 +109,15 @@ func statusWorker(dir string, batch []string) {
 					e.state = "on"
 				}
 			}
+			if old := statuses.m[id]; old == nil || old.state != e.state {
+				news = true
+			}
 			statuses.m[id] = e
 			delete(statuses.queued, id)
 		}
-		statuses.changed++
+		if news {
+			statuses.changed++
+		}
 		if len(statuses.queue) == 0 {
 			statuses.busy--
 			statuses.Unlock()

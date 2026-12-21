@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.0.4",
+    "date": "2026-12-22",
+    "en": [
+      "Opening Swarm from scratch updates every list that has a link. Coming back to it from another app does not, and a list whose link has not changed keeps what you edited.",
+      "Lighter everywhere: it uses less processor, memory and data, above all with long lists.",
+      "Windows, Mac and Linux: the graphics card decodes the video, so a channel needs far less processor.",
+      "Mac: it opens sooner, and going back to the lists no longer leaves memory taken.",
+      "iPhone: the download is about a third of the size."
+    ],
+    "es": [
+      "Al abrir Swarm de cero se actualizan todas las listas que tienen enlace. Al volver desde otra app no, y una lista cuyo enlace no ha cambiado conserva lo que hayas editado.",
+      "Más ligera en todas partes: gasta menos procesador, memoria y datos, sobre todo con listas largas.",
+      "Windows, Mac y Linux: el vídeo lo decodifica la tarjeta gráfica, así que un canal necesita mucho menos procesador.",
+      "Mac: se abre antes, y volver a las listas ya no deja memoria ocupada.",
+      "iPhone: la descarga ocupa alrededor de un tercio."
+    ]
+  },
+  {
     "version": "1.0.3",
     "date": "2026-12-14",
     "en": [

@@ -10,7 +10,21 @@ import SwiftUI
 actor LogoStore {
     static let shared = LogoStore()
 
-    private let memory = NSCache<NSString, UIImage>()
+    private static let memory = { // safe from any thread
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 600
+        return c
+    }()
+
+    /// A logo already in memory, for a row to draw at once.
+    nonisolated static func cached(_ link: String?) -> UIImage? { link.flatMap { memory.object(forKey: $0 as NSString) } }
+
+    /// The picture, decoded here and not on the main thread as its row draws.
+    private static func ready(_ png: Data) async -> UIImage? {
+        guard let img = UIImage(data: png) else { return nil }
+        return await img.byPreparingForDisplay() ?? img
+    }
+
     private var failed: [String: Date] = [:] // a logo that failed is tried again after a while
     private var loading: [String: Task<Loaded, Never>] = [:] // the shrunk logo, as PNG
     private let dir: URL = {
@@ -22,15 +36,13 @@ actor LogoStore {
     private static let px: CGFloat = 120 // drawn at 44 pt, at up to 3×
     private static let maxAge: TimeInterval = 7 * 86_400
 
-    init() { memory.countLimit = 600 }
-
     func image(_ link: String) async -> UIImage? {
-        if let img = memory.object(forKey: link as NSString) { return img }
+        if let img = Self.cached(link) { return img }
         let file = dir.appendingPathComponent(Self.name(link))
         // A stored copy shows at once: it never waits behind downloads.
         if let png = await Task.detached(priority: .userInitiated, operation: { Self.stored(file, fresh: true) }).value,
-           let img = UIImage(data: png) {
-            memory.setObject(img, forKey: link as NSString)
+           let img = await Self.ready(png) {
+            Self.memory.setObject(img, forKey: link as NSString)
             return img
         }
         if let at = failed[link], Date().timeIntervalSince(at) < 600 { return nil }
@@ -55,8 +67,8 @@ actor LogoStore {
         if loading[link] == task { loading[link] = nil }
         switch got {
         case let .png(png):
-            guard let img = UIImage(data: png) else { failed[link] = Date(); return nil }
-            memory.setObject(img, forKey: link as NSString)
+            guard let img = await Self.ready(png) else { failed[link] = Date(); return nil }
+            Self.memory.setObject(img, forKey: link as NSString)
             return img
         case .failed:
             failed[link] = Date()
@@ -169,7 +181,7 @@ struct LogoView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.22).fill(Color.tile)
-            if let image {
+            if let image = LogoStore.cached(link) ?? image {
                 Image(uiImage: image).resizable().scaledToFit().padding(size * 0.1)
             } else {
                 Text(initial).font(.outfit(.headline, .semibold)).foregroundStyle(Color.muted)
@@ -186,8 +198,8 @@ struct LogoView: View {
             }
         }
         .task(id: link) {
-            image = nil
-            guard let link, !link.isEmpty else { return }
+            image = LogoStore.cached(link)
+            guard image == nil, let link, !link.isEmpty else { return }
             image = await LogoStore.shared.image(link)
         }
     }

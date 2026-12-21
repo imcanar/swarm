@@ -59,7 +59,7 @@ func TestChannelPanel(t *testing.T) {
 	}}}); err != nil {
 		t.Fatal(err)
 	}
-	p := channelPanel(dir, id2, time.Now())
+	p := channelPanel(dir, id2, time.Now(), true)
 	if p.List != "Mine" || p.Current != id2 || p.Px != logoPx || len(p.Items) != 2 {
 		t.Fatalf("panel = %+v", p)
 	}
@@ -71,7 +71,7 @@ func TestChannelPanel(t *testing.T) {
 		t.Errorf("json = %s", b)
 	}
 	// No lists: an empty panel, still sent, so it says how to make one.
-	if p := channelPanel(t.TempDir(), id1, time.Now()); p.Items == nil || len(p.Items) != 0 {
+	if p := channelPanel(t.TempDir(), id1, time.Now(), true); p.Items == nil || len(p.Items) != 0 {
 		t.Errorf("no lists: %+v", p)
 	}
 }

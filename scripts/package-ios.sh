@@ -47,6 +47,9 @@ build() {
 		CURRENT_PROJECT_VERSION="$BUILD")
 	mkdir -p "$STAGE/Payload" dist
 	cp -R "$ARCHIVE/Products/Applications/Swarm.app" "$STAGE/Payload/"
+	# VLCKit carries two 32-bit copies too, for phones iOS 16 left behind: over half its size.
+	local vlc=$STAGE/Payload/Swarm.app/Frameworks/MobileVLCKit.framework/MobileVLCKit
+	lipo "$vlc" -thin arm64 -output "$vlc.arm64" && mv "$vlc.arm64" "$vlc"
 	# VLCKit is LGPL-2.1: its notice ships with the app (Outfit's OFL is in Fonts/).
 	cp ios/Vendor/COPYING.txt "$STAGE/Payload/Swarm.app/VLCKit-COPYING.txt"
 	privacy_check "$STAGE/Payload"

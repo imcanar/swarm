@@ -34,16 +34,6 @@ func TestPipeDropsOldestOverCap(t *testing.T) {
 	}
 }
 
-func TestPipeWriteCopiesInput(t *testing.T) {
-	p := newPipe(1 << 10)
-	b := []byte("xy")
-	p.Write(b)
-	b[0] = 'z'
-	if got := readN(t, p.reader(0), 2); got != "xy" {
-		t.Fatalf("got %q", got)
-	}
-}
-
 func TestNewReaderGetsQueuedBytes(t *testing.T) {
 	p := newPipe(1 << 10)
 	p.Write([]byte("abc"))

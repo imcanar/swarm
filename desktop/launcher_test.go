@@ -35,6 +35,20 @@ func TestLauncherEscapesBanner(t *testing.T) {
 
 // After updating itself, the launcher opens What's new by itself, once a run;
 // the notes are text, not markup.
+// The lists are updated from their links once a run, not after each channel.
+func TestLauncherUpdatesListsOnce(t *testing.T) {
+	defer listsUpdated.Store(false)
+	listsUpdated.Store(false)
+	const call = "if ( true ) updateAll()" // as html/template writes it
+	if !strings.Contains(launcherHTML(launcherView{}), call) || !strings.Contains(launcherHTML(launcherView{}), call) {
+		t.Error("the lists are not updated until the page says they were")
+	}
+	listsReply(t.TempDir(), `{"updated":true}`)
+	if strings.Contains(launcherHTML(launcherView{}), call) {
+		t.Error("the lists are updated again after a channel")
+	}
+}
+
 func TestLauncherShowsNotes(t *testing.T) {
 	notesShown.Store(false)
 	defer notesShown.Store(false)

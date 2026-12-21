@@ -747,6 +747,7 @@ local CHAN_KEYS = {
 set_chan = function(open)
     if open == chan_open then return end
     chan_open = open
+    send(open and "channels-open" or "channels-close") -- the app looks for signal only while it shows
     for n, k in ipairs(CHAN_KEYS) do
         local name = "canalpeer-chan-" .. n
         if open then

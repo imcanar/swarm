@@ -24,6 +24,9 @@ fun zapTarget(all: List<ListChannel>, current: String, step: Int): String? {
     return all[((i + step) % n + n) % n].id.takeIf { it != current }
 }
 
+/** The channels whose rows (tagged with their id) are on screen. */
+fun RecyclerView.channels(): List<String> = (0 until childCount).mapNotNull { getChildAt(it).tag as? String }
+
 /** What a channel shows now, and what comes next, for the player's line under its name. */
 fun Activity.nowLine(n: OnNow): String = n.title + (n.next?.let { next ->
     " · " + getString(R.string.guide_next, next, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date((n.nextStart ?: 0) * 1000)))
@@ -45,6 +48,7 @@ class ChannelPanel(
     private val title = root.findViewById<TextView>(R.id.panel_title)
     private val adapter = Adapter()
     val isOpen get() = view.visibility == View.VISIBLE
+    val visible get() = if (isOpen) recycler.channels() else emptyList()
 
     private sealed class Item {
         data class Group(val name: String) : Item()
@@ -64,6 +68,7 @@ class ChannelPanel(
     fun open() {
         view.visibility = View.VISIBLE
         render()
+        Lists.poke() // closed, only the channel playing was asked about
         val at = adapter.items.indexOfFirst { it is Item.Row && it.c.id == current() }
         if (at >= 0) (recycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(at, recycler.height / 3)
         // The remote starts on the channel playing.
@@ -113,6 +118,7 @@ class ChannelPanel(
     }
 
     private fun bind(v: View, c: ListChannel) {
+        v.tag = c.id
         val row = v.findViewById<View>(R.id.channel)
         val name = a.title(c)
         v.findViewById<TextView>(R.id.name).text = name

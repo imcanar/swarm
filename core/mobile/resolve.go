@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -111,11 +110,14 @@ func (rc resolveChain) resolve(ctx context.Context, id string) (ace.Descriptor, 
 	}
 	// Movies live apart: sync reports every live channel the site lacks, and the
 	// site has no use for movies.
-	path, moviePath := "", ""
+	path, moviePath, knownPath := "", "", ""
 	if rc.cacheDir != "" {
 		path = filepath.Join(rc.cacheDir, "descriptors", id+".json")
 		moviePath = filepath.Join(rc.cacheDir, "descriptors", "movies", id+".json")
-		for _, p := range []string{path, moviePath} {
+		// Played before and found in the archive, so not to be reported: found
+		// again without decoding it, which takes a TV a while.
+		knownPath = filepath.Join(rc.cacheDir, "descriptors", "known", id+".json")
+		for _, p := range []string{path, moviePath, knownPath} {
 			if b, err := os.ReadFile(p); err == nil {
 				var d ace.Descriptor
 				if json.Unmarshal(b, &d) == nil && usable(d) {
@@ -125,6 +127,9 @@ func (rc resolveChain) resolve(ctx context.Context, id string) (ace.Descriptor, 
 		}
 	}
 	if d, ok := rc.fromCopies(id); ok {
+		if !rc.probing && knownPath != "" {
+			keep(knownPath, d)
+		}
 		return d, nil
 	}
 	if rc.probing && unknowns.has(id) {
@@ -447,55 +452,74 @@ func (rc resolveChain) sync(ctx context.Context) error {
 	defer syncing.Unlock()
 	dir := filepath.Join(rc.cacheDir, "descriptors")
 	allPath, tagPath := filepath.Join(dir, "all.json.gz"), filepath.Join(dir, "all.etag")
-	all, _ := os.ReadFile(allPath)
-	all, err := rc.syncSite(ctx, allPath, tagPath, all)
-	if err != nil {
+	if err := rc.syncSite(ctx, allPath, tagPath); err != nil {
 		// The site is down or blocked: a mirror may still bring new channels.
 		// Reporting needs the site, so that waits for the next start.
 		rc.syncMirrors(ctx, allPath)
 		return err
 	}
 
-	known := map[string]bool{}
-	eachEntry(bytes.NewReader(all), func(raw []byte) bool {
-		var e struct {
-			CID string `json:"cid"`
-		}
-		json.Unmarshal(raw, &e)
-		known[e.CID] = true
-		return true
-	})
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	for _, f := range files {
 		id := strings.TrimSuffix(filepath.Base(f), ".json")
-		if known[id] {
+		// The index the lookups share: reading the archive takes a TV seconds.
+		if _, known := deviceCopy(allPath).peek(id); known {
 			continue
 		}
 		if err := rc.report(ctx, id); err != nil && !errors.Is(err, ace.ErrNotFound) {
 			return fmt.Errorf("report %s: %w", id, err)
 		}
 	}
+	synced.Store(rc.cacheDir, time.Now())
 	return nil
 }
 
-// syncSite refreshes the device's copy from the site, by ETag, and returns it.
-func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, all []byte) ([]byte, error) {
+// fileStamp tells a file from any later one at the same path; "" if there is none.
+func fileStamp(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d %d", fi.Size(), fi.ModTime().UnixNano())
+}
+
+// copyReads reports whether the device's copy is whole. Reading its 25 MB
+// takes a TV seconds, so a copy that was is remembered (all.ok) by its stamp.
+func copyReads(allPath, okPath string) bool {
+	stamp := fileStamp(allPath)
+	if stamp == "" {
+		return false
+	}
+	if ok, err := os.ReadFile(okPath); err == nil && string(ok) == stamp {
+		return true
+	}
+	all, err := os.ReadFile(allPath)
+	if err != nil || checkArchive(all) != nil {
+		return false
+	}
+	writeFile(okPath, []byte(stamp))
+	return true
+}
+
+// syncSite refreshes the device's copy from the site, by ETag.
+func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string) error {
+	okPath := filepath.Join(filepath.Dir(allPath), "all.ok")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rc.site+"/api/descriptors", nil)
 	if err != nil {
-		return all, err
+		return err
 	}
 	// Set by hand, so the transport leaves the body gzipped: it is kept as is.
 	req.Header.Set("Accept-Encoding", "gzip")
 	// Only for a copy that reads: a torn one must be downloaded again, not
 	// kept by a 304.
 	if tag, err := os.ReadFile(tagPath); err == nil && len(tag) > 0 {
-		if checkArchive(all) == nil {
+		if copyReads(allPath, okPath) {
 			req.Header.Set("If-None-Match", string(tag))
 		}
 	}
 	resp, err := rc.client.Do(req)
 	if err != nil {
-		return all, err
+		return err
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
@@ -503,23 +527,23 @@ func (rc resolveChain) syncSite(ctx context.Context, allPath, tagPath string, al
 	case http.StatusOK:
 		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 		if err != nil {
-			return all, fmt.Errorf("sync: %w", err)
+			return fmt.Errorf("sync: %w", err)
 		}
 		if resp.Header.Get("Content-Encoding") != "gzip" {
-			return all, errors.New("sync: archive not gzipped")
+			return errors.New("sync: archive not gzipped")
 		}
 		if err := checkArchive(body); err != nil {
-			return all, fmt.Errorf("sync: %w", err)
+			return fmt.Errorf("sync: %w", err)
 		}
 		if err := deviceCopy(allPath).replace(body); err != nil {
-			return all, err
+			return err
 		}
-		all = body
+		writeFile(okPath, []byte(fileStamp(allPath)))
 		writeFile(tagPath, []byte(resp.Header.Get("ETag")))
 	default:
-		return all, fmt.Errorf("sync: HTTP %d", resp.StatusCode)
+		return fmt.Errorf("sync: HTTP %d", resp.StatusCode)
 	}
-	return all, nil
+	return nil
 }
 
 // syncMirrors takes the newest mirror copy that is ahead of the device's: a

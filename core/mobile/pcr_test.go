@@ -73,3 +73,22 @@ func TestRateMeterOnCapture(t *testing.T) {
 	feed(m, b)
 	t.Logf("%s: %d B/s (%.2f Mbit/s)", path, m.Bitrate(), float64(m.Bitrate())*8/1e6)
 }
+
+// However the writes cut the packets, the meter reads the same.
+func TestRateMeterAnySplit(t *testing.T) {
+	ts := append([]byte("junk"), stream(8, 100_000, 7*pcrHz)...)
+	whole := newRateMeter()
+	whole.Write(ts)
+	if whole.Bitrate() == 0 {
+		t.Fatal("not measured")
+	}
+	for _, n := range []int{1, 100, 187, 188, 189, 375, 5000} {
+		m := newRateMeter()
+		for b := ts; len(b) > 0; b = b[min(n, len(b)):] {
+			m.Write(b[:min(n, len(b))])
+		}
+		if m.Bitrate() != whole.Bitrate() || m.off+int64(len(m.carry)) != int64(len(ts)) {
+			t.Fatalf("writes of %d: rate %d, want %d; %d bytes counted of %d", n, m.Bitrate(), whole.Bitrate(), m.off+int64(len(m.carry)), len(ts))
+		}
+	}
+}

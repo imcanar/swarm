@@ -252,6 +252,8 @@ func webViewOpener(string) windowOpener {
 
 func urlEvents() <-chan string { return nil }
 
+func openedByHand() <-chan struct{} { return nil }
+
 // runMain gives the main thread to GTK when there is a launcher to show.
 func runMain(app func()) {
 	if gtk.ok = loadGtk(); !gtk.ok {

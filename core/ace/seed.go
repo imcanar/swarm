@@ -27,14 +27,15 @@ type seedStore struct {
 	mu       sync.Mutex
 	npp      int
 	pieces   map[int64]*seedPiece
-	order    []int64 // pieces in arrival order, oldest first: the eviction queue
-	bytes    int     // chunk bytes held, at most SeedCap
-	done     []int64 // completed pieces in completion order, the newest maxDone
-	doneBase int     // completions dropped from the front of done
+	order    []int64       // pieces in arrival order, oldest first: the eviction queue
+	bytes    int           // chunk bytes held, at most SeedCap
+	done     []int64       // completed pieces in completion order, the newest maxDone
+	doneBase int           // completions dropped from the front of done
+	next     chan struct{} // closed at the next completion
 }
 
 func newSeedStore(npp int) *seedStore {
-	return &seedStore{npp: npp, pieces: map[int64]*seedPiece{}}
+	return &seedStore{npp: npp, pieces: map[int64]*seedPiece{}, next: make(chan struct{})}
 }
 
 // keep stores one received chunk. The data is not copied: it is the frame
@@ -59,6 +60,8 @@ func (s *seedStore) keep(p Piece) {
 			s.done = s.done[1:]
 			s.doneBase++
 		}
+		close(s.next)
+		s.next = make(chan struct{})
 	}
 	for s.bytes > SeedCap {
 		old := s.order[0]
@@ -120,9 +123,23 @@ func (s *seedStore) doneSince(i int) ([]int64, int) {
 	return append([]int64(nil), s.done[i:]...), s.doneBase + len(s.done)
 }
 
+// clear lets everything held go: the viewer stopped sharing.
+func (s *seedStore) clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.order) > 0 {
+		s.pieces, s.order, s.bytes = map[int64]*seedPiece{}, nil, 0
+	}
+}
+
 // Keep stores a received chunk to pass on. Chunks no honest peer sends (wrong
-// size or index) are not kept.
+// size or index) are not kept, nor any while the viewer shares nothing: they
+// would take SeedCap for nobody.
 func (c *Coordinator) Keep(p Piece) {
+	if c.shares != nil && !c.shares() {
+		c.seed.clear()
+		return
+	}
 	if len(p.Data) != c.chunkLen || p.Chunk < 0 || p.Chunk >= c.npp {
 		return
 	}
@@ -134,6 +151,13 @@ func (c *Coordinator) Serve(piece int64, chunk int) ([]byte, bool) { return c.se
 
 // DoneSince returns the pieces completed after the first i, and the next i.
 func (c *Coordinator) DoneSince(i int) ([]int64, int) { return c.seed.doneSince(i) }
+
+// nextDone returns a channel closed when a piece completes after this call.
+func (c *Coordinator) nextDone() <-chan struct{} {
+	c.seed.mu.Lock()
+	defer c.seed.mu.Unlock()
+	return c.seed.next
+}
 
 // DoneCount is how many pieces have completed so far: DoneSince's next i,
 // without copying the log.
