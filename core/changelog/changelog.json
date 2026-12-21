@@ -1,6 +1,7 @@
 [
   {
     "version": "1.0.4",
+    "date": "2026-12-22",
     "en": [
       "Opening Swarm from scratch updates every list that has a link. Coming back to it from another app does not, and a list whose link has not changed keeps what you edited.",
       "Lighter everywhere: it uses less processor, memory and data, above all with long lists.",
