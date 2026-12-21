@@ -37,6 +37,7 @@ func newPipe(capBytes int) *pipe {
 	return p
 }
 
+// It keeps b, which nobody may change afterwards.
 func (p *pipe) Write(b []byte) {
 	if len(b) == 0 {
 		return
@@ -46,7 +47,7 @@ func (p *pipe) Write(b []byte) {
 	if p.closed {
 		return
 	}
-	p.chunks = append(p.chunks, append([]byte(nil), b...))
+	p.chunks = append(p.chunks, b)
 	p.end += int64(len(b))
 	for p.end-p.start > p.cap {
 		head := p.chunks[0]

@@ -109,7 +109,11 @@ class PlayerActivity : Activity() {
     private var contentId = "" // what Send to TV sends
     private lateinit var panel: ChannelPanel
     private lateinit var media: MediaControls
-    private val panelList = { Lists.panelList(contentId) }
+    private val watched = object : Lists.Watch {
+        override val list get() = Lists.panelList(contentId)
+        override val visible get() = panel.visible
+        override val only get() = contentId.takeIf { !panel.isOpen }
+    }
     private val onLists = {
         renderNow()
         panel.render()
@@ -203,7 +207,7 @@ class PlayerActivity : Activity() {
         startSession()
         // The panel's list stays fresh while it plays: its guide and signal.
         Lists.observe(onLists)
-        Lists.watch(panelList)
+        Lists.watch(watched)
     }
 
     /** Plays the channel [step] places from this one in its list, wrapping round. */
@@ -263,6 +267,7 @@ class PlayerActivity : Activity() {
         }
         contentId = id
         renderNow()
+        Lists.poke() // its programme: with the panel closed, only one channel's is asked
         val options = Options().apply {
             contentID = id
             cacheDir = this@PlayerActivity.cacheDir.absolutePath
@@ -373,7 +378,7 @@ class PlayerActivity : Activity() {
         TvReceiver.stop()
         EngineService.unobserve(onEngine)
         Lists.unobserve(onLists)
-        Lists.unwatch(panelList)
+        Lists.unwatch(watched)
     }
 
     // The player goes first: a paused player that stopped reading must not keep the server busy.
@@ -551,7 +556,7 @@ class PlayerActivity : Activity() {
                 buffering -> PlaybackState.STATE_BUFFERING
                 else -> PlaybackState.STATE_PLAYING
             },
-            canZap = neighbours(Lists.panelList(contentId)).isNotEmpty(),
+            canZap = (Lists.panelList(contentId)?.channels?.size ?: 0) > 1, // as neighbours
             durationMs = if (movie) p.duration else 0,
         ), p?.currentPosition ?: 0)
     }
@@ -812,7 +817,10 @@ class PlayerActivity : Activity() {
 
     private fun renderControls() {
         // A picture in picture window is too small to touch anything in.
-        controlsView.visibility = if ((controls.visible(paused()) || settings.isOpen) && !isInPictureInPictureMode) View.VISIBLE else View.GONE
+        val on = (controls.visible(paused()) || settings.isOpen) && !isInPictureInPictureMode
+        controlsView.visibility = if (on) View.VISIBLE else View.GONE
+        main.removeCallbacks(hideCheck)
+        if (!on) return // drawn each second: what does not show is filled in when it does
         // While a message is up (finding, loading, failed) there is nothing to seek: the message wins.
         findViewById<View>(R.id.centre).visibility = if (statusView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         findViewById<ImageButton>(R.id.playPause).apply {
@@ -845,8 +853,7 @@ class PlayerActivity : Activity() {
             findViewById<TextView>(R.id.duration).text = clock(p.duration)
         }
         // Hide on time even when nothing else redraws the screen.
-        main.removeCallbacks(hideCheck)
-        if (controlsView.visibility == View.VISIBLE) main.postDelayed(hideCheck, HIDE_AFTER_MS + 100)
+        main.postDelayed(hideCheck, HIDE_AFTER_MS + 100)
     }
 
     private val hideCheck = Runnable { renderControls() }

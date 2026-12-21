@@ -24,6 +24,8 @@ import android.widget.TextView
 import android.widget.Toast
 import mobile.Mobile
 
+private var listsUpdated = false // since the process started
+
 /**
  * Launcher screen, as the iPhone's: the Channels tab (the viewer's lists) and the
  * Watch tab (type or paste an id when there is no link to click).
@@ -81,6 +83,11 @@ class MainActivity : Activity() {
         if (!touchDevice(packageManager) && !onLists) input.requestFocus()
         Updater.check(this) { offerUpdate(it) }
         Mobile.sync(cacheDir.absolutePath)
+        // Opened anew: not back from another app, nor redrawn by a rotation.
+        if (savedInstanceState == null || !listsUpdated) {
+            listsUpdated = true
+            Lists.updateAll()
+        }
         offerNotes()
     }
 
@@ -201,7 +208,10 @@ class MainActivity : Activity() {
             t.findViewById<TextView>(R.id.tab_label).setTextColor(color)
             t.isSelected = on
         }
-        if (started) channels.show(lists)
+        if (started) {
+            channels.show(lists)
+            if (!lists) renderWatch()
+        }
         if (!focus || touchDevice(packageManager)) return
         // On a TV the remote moves into the page it opened.
         findViewById<View>(R.id.pages).post { if (lists) channels.focusFirst() else input.requestFocus() }
@@ -238,7 +248,6 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         TvReceiver.start(this)
-        renderPhone()
         // Back after a reboot or after the system ended it: the service does not restart itself.
         if (engineOn) EngineService.start(this)
         EngineService.observe(onEngine)
@@ -271,7 +280,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        renderRecent() // the player may have just added one
+        if (!onLists) renderWatch() // the player may have just added a channel
+    }
+
+    // The Watch tab's own, filled in only when it shows.
+    private fun renderWatch() {
+        renderPhone()
+        renderRecent()
     }
 
     // The channels this device played, under Watch. focusAt: the row to put the

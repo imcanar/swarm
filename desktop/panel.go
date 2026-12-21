@@ -58,8 +58,9 @@ func panelList(ls []channelList, open int, id string) (channelList, bool) {
 	return ls[open], true
 }
 
-// channelPanel is what the panel shows while id plays.
-func channelPanel(dir, id string, now time.Time) panelData {
+// channelPanel is what the panel shows while id plays. Closed (not open), it
+// asks for no signal, and for no logo but those where it will open.
+func channelPanel(dir, id string, now time.Time, open bool) panelData {
 	p := panelData{Current: id, Px: logoPx, Items: []panelItem{}}
 	l, ok := panelList(loadLists(dir), int(openList.Load()), id)
 	if !ok {
@@ -73,7 +74,11 @@ func channelPanel(dir, id string, now time.Time) panelData {
 	}
 	// As the launcher shows them: a group's channels together, one name each.
 	order, groups := groupOrder(l.Channels)
-	live := panelLive(dir, ids, order, id)
+	near := panelNear(ids, order, id)
+	if open {
+		liveStates(dir, near)
+	}
+	live := liveSeen(ids)
 	for _, i := range order {
 		c := l.Channels[i]
 		if len(p.Items) == panelMaxItems {
@@ -83,21 +88,24 @@ func channelPanel(dir, id string, now time.Time) panelData {
 		if name == "" {
 			name = txtUnnamed + shortID(c.ID)
 		}
-		p.Items = append(p.Items, panelItem{ID: c.ID, Name: name, Group: groups[strings.ToLower(strings.TrimSpace(c.Group))], Logo: logoFile(dir, c.Logo), Now: showsAt(g, c, now), Live: live[c.ID]})
+		logo := storedLogo(dir, c.Logo)
+		if logo == "" && (open || slices.Contains(near, c.ID)) {
+			logo = logoFile(dir, c.Logo)
+		}
+		p.Items = append(p.Items, panelItem{ID: c.ID, Name: name, Group: groups[strings.ToLower(strings.TrimSpace(c.Group))], Logo: logo, Now: showsAt(g, c, now), Live: live[c.ID]})
 	}
 	return p
 }
 
-// panelLive is the signal of the list's channels, asking only about the ones
-// around the channel playing, which is where the panel opens.
-func panelLive(dir string, ids []string, order []int, id string) map[string]string {
+// panelNear are the channels around the one playing, which is where the panel
+// opens: only their signal is asked.
+func panelNear(ids []string, order []int, id string) []string {
 	at := max(0, slices.IndexFunc(order, func(i int) bool { return ids[i] == id }))
 	var near []string
 	for _, i := range order[max(0, at-panelLiveNear):min(len(order), at+panelLiveNear)] {
 		near = append(near, ids[i])
 	}
-	liveStates(dir, near)
-	return liveSeen(ids)
+	return near
 }
 
 // neighbour is the channel step places after id in the panel's list
@@ -123,11 +131,14 @@ func (p *player) sendPanel(force bool) {
 		return
 	}
 	ver := [3]int{guideVersion(), logoVersion(), statusVersion()}
+	if !p.panelOpen { // nobody sees its logos and dots: with the next one
+		ver[1], ver[2] = p.panelVer[1], p.panelVer[2]
+	}
 	if !force && ver == p.panelVer && p.now()-p.panelAt < panelEvery.Milliseconds() {
 		return
 	}
 	p.panelVer, p.panelAt = ver, p.now()
-	p.panel = channelPanel(p.settingsDir, p.id, time.UnixMilli(p.now()))
+	p.panel = channelPanel(p.settingsDir, p.id, time.UnixMilli(p.now()), p.panelOpen)
 	b, _ := json.Marshal(p.panel)
 	if s := string(b); s != p.panelSent || force {
 		p.panelSent = s
@@ -135,10 +146,19 @@ func (p *player) sendPanel(force bool) {
 	}
 }
 
+// panelShown: the controls opened or closed the panel.
+func (p *player) panelShown(open bool) {
+	p.panelOpen = open
+	if open {
+		p.panelAt = 0 // made again now: closed, it was let grow old
+		p.sendPanel(false)
+	}
+}
+
 // zap plays the channel step places from the one playing in the panel's list.
 func (p *player) zap(step int) {
 	if p.panel.Items == nil {
-		p.panel = channelPanel(p.settingsDir, p.id, time.UnixMilli(p.now()))
+		p.panel = channelPanel(p.settingsDir, p.id, time.UnixMilli(p.now()), p.panelOpen)
 	}
 	if next := neighbour(p.panel, p.id, step); next != "" {
 		p.switchTo(next)

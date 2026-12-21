@@ -72,6 +72,7 @@ button:active { opacity: 0.8; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 8px -6px 0 0; padding-right: 6px; }
 .recent .scroll { display: flex; flex-direction: column; gap: 6px; }
 .row { display: flex; gap: 4px; }
+#listrows .row { content-visibility: auto; contain-intrinsic-size: auto 84px; } /* out of sight, not laid out */
 .row .play {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; min-height: 52px;
   background: var(--panel); color: var(--text); font-weight: 400; text-align: left; border: 2px solid transparent;
@@ -415,8 +416,9 @@ function roomForList() {
 }
 // fetchList has the app download a list: it starts the download, then asks
 // how it went until it is done.
-async function fetchList(link) {
-  let r = await ask({fetch: link});
+// With a list's mark, only {same: true} if the link still holds that.
+async function fetchList(link, mark) {
+  let r = await ask({fetch: link, mark: mark || ""});
   if (r.error) return {error: listError(r.error)};
   const ticket = r.ticket;
   for (;;) {
@@ -573,6 +575,7 @@ function rawLink(u) {
 // refuses the page, a picture it does not show): a data: link, or "" when the
 // app cannot either. Asked in batches, again while the app downloads them.
 const appLogos = new Map();
+const noLogos = new Map(); // when each one neither could load was tried: again in a while
 let logoBatch = new Map(), logoTimer = 0;
 function appLogo(link) {
   if (!appLogos.has(link)) {
@@ -585,7 +588,7 @@ function appLogo(link) {
 async function askLogos(batch, tries) {
   const r = await ask({logos: [...batch.keys()]}), got = r.logos || {};
   for (const [link, done] of batch) {
-    if (link in got || !r.pending || tries >= 20) { done(got[link] || ""); batch.delete(link); }
+    if (link in got || !r.pending || tries >= 20) { if (got[link] === "") noLogos.set(link, Date.now()); done(got[link] || ""); batch.delete(link); }
   }
   if (batch.size) setTimeout(() => askLogos(batch, tries + 1), 2000);
 }
@@ -593,6 +596,7 @@ function logoOf(link, name) {
   const box = el("span", "logo"), letter = ((name || "").match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase();
   box.setAttribute("aria-hidden", "true");
   if (!link) { box.textContent = letter; return box; }
+  if (Date.now() - noLogos.get(link) < 300000) { box.textContent = letter; return box; }
   const img = new Image();
   img.alt = ""; img.loading = "lazy"; img.decoding = "async"; img.referrerPolicy = "no-referrer";
   img.onerror = () => {
@@ -615,7 +619,10 @@ function logoOf(link, name) {
 let guide = {list: null, at: 0, byId: new Map()}, guideTimer = 0, sentOpen = -1;
 // stale has the guide and the signal asked again: the open list's channels changed.
 function stale() { guide.at = 0; live.at = 0; }
-const hm = s => new Date(s * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+const clock = new Intl.DateTimeFormat([], {hour: "2-digit", minute: "2-digit"}); // kept: making one per row was slow
+const hm = s => clock.format(s * 1000);
+// whenSeen does job now, or once the window shows again: nobody reads it before.
+const whenSeen = job => document.hidden ? document.addEventListener("visibilitychange", job, {once: true}) : job();
 function guideNote(text) { $("listguide").textContent = text; }
 // guideError says in the page's language the app's reasons it knows.
 function guideError(e) {
@@ -642,7 +649,7 @@ function guideError(e) {
 async function refreshGuide(force) {
   const l = lists[cur];
   if (!l || !l.epg) { guide = {list: l, at: 0, byId: new Map()}; guideNote(""); paintGuide(); return; }
-  if (!force && guide.list === l && guide.epg === l.epg && Date.now() - guide.at < 60000) { paintGuide(); return; }
+  if (!force && guide.list === l && guide.epg === l.epg && Date.now() - guide.at < 60000) return; // the rows were made with it
   const link = l.epg, asked = l.channels.map(c => c.id); // the answer is in this order, whatever moves meanwhile
   const r = await ask({guide: {url: link, channels: l.channels.map(c => ({id: c.id, name: c.name, tvg: c.tvg || ""}))}});
   if (lists[cur] !== l || l.epg !== link) return;
@@ -651,14 +658,15 @@ async function refreshGuide(force) {
   if (r.error) { guideNote(f(T.guideFailed, guideError(r.error))); guideTimer = setTimeout(() => refreshGuide(true), 600000); return; }
   guideNote("");
   guide = {list: l, epg: link, at: Date.now(), info: r.info, byId: new Map(asked.map((id, i) => [id, (r.now || [])[i]]))};
-  guideTimer = setTimeout(() => refreshGuide(true), 60000);
+  guideTimer = setTimeout(() => whenSeen(() => refreshGuide(true)), 60000);
   paintGuide();
 }
 // paintGuide writes "21:00–22:30 · Title" and a bar of how far it is under
-// each channel the guide knows.
-function paintGuide() {
+// each channel the guide knows: in rows, or in all there are.
+const allRows = () => rowsEl.querySelectorAll(".row[data-id]");
+function paintGuide(rows = allRows()) {
   const t = Date.now() / 1000;
-  rowsEl.querySelectorAll(".row[data-id]").forEach(row => {
+  rows.forEach(row => {
     const span = row.querySelector(".now"), n = guide.byId.get(row.dataset.id);
     span.replaceChildren();
     span.title = "";
@@ -687,18 +695,18 @@ addEventListener("scroll", () => { clearTimeout(scrolled); scrolled = setTimeout
 async function refreshLive(force) {
   const l = lists[cur];
   if (!l || !l.channels.length) return;
-  if (!force && live.list === l && Date.now() - live.at < 60000 && onScreen().every(id => live.byId.has(id))) { paintLive(); return; }
+  if (!force && live.list === l && Date.now() - live.at < 60000 && onScreen().every(id => live.byId.has(id))) return; // the rows were made with it
   const r = await ask({status: onScreen()});
   if (lists[cur] !== l) return;
   clearTimeout(liveTimer);
   if (live.list !== l) live.byId = new Map();
   for (const [id, v] of Object.entries(r.st || {})) live.byId.set(id, v);
   live.list = l; live.at = Date.now();
-  liveTimer = setTimeout(() => refreshLive(true), r.pending ? 3000 : 60000);
+  liveTimer = setTimeout(() => whenSeen(() => refreshLive(true)), r.pending ? 3000 : 60000);
   paintLive();
 }
-function paintLive() {
-  rowsEl.querySelectorAll(".row[data-id]").forEach(row => {
+function paintLive(rows = allRows()) {
+  rows.forEach(row => {
     const box = row.querySelector(".logo"), v = live.byId.get(row.dataset.id);
     if (!box) return;
     let dot = box.querySelector(".dot");
@@ -761,18 +769,18 @@ const moreSeen = "IntersectionObserver" in window ? new IntersectionObserver(es 
 }) : null;
 function fill() {
   moreEl.remove();
-  const frag = document.createDocumentFragment();
+  const frag = document.createDocumentFragment(), rows = [];
   while (made < items.length && (madeRows < wantRows || !items[made].row)) { // closed groups' heads cost nothing
     const it = items[made++];
     if (it.head) frag.append(groupHead(...it.head));
-    else { frag.append(channelRow(...it.row)); madeRows++; }
+    else { rows.push(channelRow(...it.row)); frag.append(rows.at(-1)); madeRows++; }
   }
   if (made < items.length) {
     moreEl.textContent = f(T.showMore, rowsLeft - madeRows);
     frag.append(moreEl);
   }
+  paintGuide(rows); paintLive(rows);
   rowsEl.append(frag);
-  paintGuide(); paintLive();
   if (moreEl.isConnected && moreSeen) { moreSeen.unobserve(moreEl); moreSeen.observe(moreEl); } // seen again if still in view
 }
 function render() {
@@ -874,14 +882,17 @@ $("listnew").addEventListener("click", () => roomForList() && nameEditor(T.newLi
 }));
 // update downloads the list's link again and takes its channels as they are
 // there now, keeping a name given here to a channel the link leaves unnamed.
-// quiet, as for many at once: only what changed is said. Answers why it failed.
+// quiet, as for many at once: only what changed is said, and a list whose link
+// holds what it held is left alone, with what the viewer changed in it.
+// Answers why it failed.
 async function update(l, quiet) {
   if (!quiet) say(f(T.updating, l.name));
   const btn = $("listupdate");
   btn.disabled = true;
-  const r = await fetchList(l.source);
+  const src = l.source, r = await fetchList(src, quiet && l.mark);
   btn.disabled = false;
-  if (!lists.includes(l)) return; // deleted, or replaced by a backup, meanwhile
+  if (r.same) return;
+  if (!lists.includes(l) || l.source !== src) return; // deleted, replaced by a backup or given another link meanwhile
   const found = r.channels || [], bad = r.error || (found.length ? "" : T.updateEmpty);
   if (bad) { if (!quiet) say(bad, true); return bad; }
   const before = new Map(l.channels.map(c => [c.id, c]));
@@ -891,15 +902,19 @@ async function update(l, quiet) {
   l.channels = found.map(c => ({id: c.id, name: c.name || before.get(c.id)?.name || "", group: c.group || "",
     logo: c.logo || before.get(c.id)?.logo || "", tvg: c.tvg || before.get(c.id)?.tvg || ""}));
   if (r.epg && !l.epg) l.epg = r.epg;
+  l.mark = r.mark;
   stale(); render(); persist();
   if (!quiet || fresh + gone) say(f(T.updated, l.name, fresh, gone, found.length));
 }
-// updateAll updates every list that has a link, one after another, as after
-// a backup: its channels are as old as the file. A list whose link fails
-// stays as it is, and that is said once.
+// updateAll updates every list that has a link, one after another: when the
+// app starts, and after a backup, whose channels are as old as the file. A
+// list whose link fails stays as it is, and that is said once.
 async function updateAll() {
   let bad = "";
-  for (const l of lists.filter(l => l.source)) if (lists.includes(l)) bad = await update(l, true) || bad;
+  for (const l of lists.filter(l => l.source)) {
+    const why = lists.includes(l) && await update(l, true);
+    if (why && !bad) bad = l.name + ": " + why;
+  }
   if (bad) say(bad, true);
 }
 // guideCoverage says how much of a list of n channels the guide covers, and
@@ -1079,7 +1094,7 @@ function openImport(l) {
     if (src && r.name && wasEmpty && defaultName.test(l.name)) l.name = tidy(r.name);
     // The list remembers its link, so Update can fetch it again; one that
     // had channels of its own keeps the link it had. Favourites keep none.
-    if (src && !l.fav && (wasEmpty || !l.source)) l.source = src;
+    if (src && !l.fav && (wasEmpty || !l.source)) { l.source = src; if (wasEmpty) l.mark = r.mark; }
     if (r.epg && !l.epg) l.epg = r.epg; // its programme guide
     const have = new Set(l.channels.map(c => c.id));
     let n = 0, full = false;
@@ -1365,6 +1380,9 @@ document.addEventListener("keydown", e => { // first, so no other Esc acts under
   }
 }, true);
 if ({{.AutoNotes}}) showNotes(true);
+// The app was just opened: not back from a channel, unless one was played
+// before the lists were done.
+if ({{.UpdateLists}}) updateAll().then(() => ask({updated: true}));
 function copyText(text) {
   const ta = document.createElement("textarea");
   ta.value = text;

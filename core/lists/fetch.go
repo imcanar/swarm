@@ -1,6 +1,9 @@
 package lists
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +36,8 @@ type fetchResult struct {
 	channels []listChannel
 	name     string // what the list calls itself, or its link's file name
 	epg      string // the list's programme guide, if it names one
+	mark     string // what the link holds now (markOf)
+	same     bool   // that is what the app has already: no channels here
 	err      string
 }
 
@@ -42,8 +47,18 @@ var fetches = struct {
 	jobs map[int]fetchResult
 }{jobs: map[int]fetchResult{}}
 
-// startFetch begins downloading link and returns its ticket.
-func startFetch(link string) (int, error) {
+// markOf tells one content of a link from another: its channels and guide,
+// not its bytes, as some links stamp the time on every download.
+func markOf(channels []listChannel, epg string) string {
+	h := sha256.New()
+	json.NewEncoder(h).Encode(channels)
+	io.WriteString(h, epg)
+	return hex.EncodeToString(h.Sum(nil)[:16])
+}
+
+// startFetch begins downloading link and returns its ticket. mark is what the
+// list was last filled with, "" to have the channels in any case.
+func startFetch(link, mark string) (int, error) {
 	u, err := url.Parse(strings.TrimSpace(link))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return 0, errors.New("That is not an http:// or https:// link.")
@@ -69,6 +84,10 @@ func startFetch(link string) (int, error) {
 		} else {
 			r.channels, r.epg = parseList(text)
 			r.name = listName(text, u)
+			r.mark = markOf(r.channels, r.epg)
+			if mark == r.mark {
+				r = fetchResult{ready: true, at: r.at, same: true}
+			}
 		}
 		fetches.Lock()
 		fetches.jobs[ticket] = r

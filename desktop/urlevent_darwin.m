@@ -2,6 +2,7 @@
 
 extern void goURLEvent(char *url);
 extern void goTerminate(void);
+extern void goOpenedByHand(void);
 
 @interface CPURLHandler : NSObject <NSApplicationDelegate>
 @end
@@ -10,6 +11,11 @@ extern void goTerminate(void);
 - (void)handle:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
 	NSString *url = [[event paramDescriptorForKeyword:keyDirectObject] stringValue];
 	if (url) goURLEvent((char *)[url UTF8String]);
+}
+
+// The key says NO when a link, a file or a notification started the app.
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+	if ([n.userInfo[NSApplicationLaunchIsDefaultLaunchKey] boolValue]) goOpenedByHand();
 }
 
 // The Dock's Quit ends the app through Cocoa, not a signal: mpv goes with it.

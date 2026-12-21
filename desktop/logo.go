@@ -56,17 +56,33 @@ var logos = struct {
 
 type logoJob struct{ dir, link, path string }
 
+func logoPath(dir, link string) string {
+	sum := sha1.Sum([]byte(link))
+	return filepath.Join(dir, "logos", fmt.Sprintf("%s-%d.bgra", hex.EncodeToString(sum[:8]), logoPx))
+}
+
+// storedLogo is the stored picture for link, or "" when there is none.
+func storedLogo(dir, link string) string {
+	if link == "" {
+		return ""
+	}
+	path := logoPath(dir, link)
+	if fi, err := os.Stat(path); err != nil || fi.Size() != logoPx*logoPx*4 {
+		return ""
+	}
+	return path
+}
+
 // logoFile is the stored picture for link, or "" while it is not there yet
 // (it is then fetched apart) or cannot be.
 func logoFile(dir, link string) string {
 	if link == "" {
 		return ""
 	}
-	sum := sha1.Sum([]byte(link))
-	path := filepath.Join(dir, "logos", fmt.Sprintf("%s-%d.bgra", hex.EncodeToString(sum[:8]), logoPx))
-	if fi, err := os.Stat(path); err == nil && fi.Size() == logoPx*logoPx*4 {
+	if path := storedLogo(dir, link); path != "" {
 		return path
 	}
+	path := logoPath(dir, link)
 	logos.Lock()
 	defer logos.Unlock()
 	if logos.busy[link] || failedNow(link, time.Now()) {

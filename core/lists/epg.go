@@ -65,20 +65,6 @@ type guide struct {
 	Last  int64 `json:"last,omitempty"`  // the latest end
 }
 
-// knows tells whether the guide names the channel, shows or not.
-func (g *guide) knows(tvg, name string) bool {
-	if tvg != "" {
-		if _, ok := g.Progs[strings.ToLower(tvg)]; ok {
-			return true
-		}
-		if _, ok := g.Names[nameKey(tvg)]; ok {
-			return true
-		}
-	}
-	_, ok := g.Names[nameKey(name)]
-	return ok && name != ""
-}
-
 // onNow is what a channel shows now and next.
 type onNow struct {
 	Title     string `json:"t"`
@@ -93,7 +79,12 @@ func (g *guide) at(tvg, name string, t int64) *onNow {
 	if g == nil {
 		return nil
 	}
-	ps := g.progs(tvg, name)
+	ps, _ := g.progs(tvg, name)
+	return showAt(ps, t)
+}
+
+// showAt is what is on at t among a channel's shows, nil for none.
+func showAt(ps []programme, t int64) *onNow {
 	i := sort.Search(len(ps), func(i int) bool { return ps[i].Stop > t })
 	if i == len(ps) || ps[i].Start > t {
 		return nil
@@ -105,19 +96,20 @@ func (g *guide) at(tvg, name string, t int64) *onNow {
 	return n
 }
 
-func (g *guide) progs(tvg, name string) []programme {
+// progs is a channel's shows, and whether the guide names it, shows or not.
+func (g *guide) progs(tvg, name string) (ps []programme, known bool) {
 	if tvg != "" {
 		if ps, ok := g.Progs[strings.ToLower(tvg)]; ok {
-			return ps
+			return ps, true
 		}
 		if id, ok := g.Names[nameKey(tvg)]; ok {
-			return g.Progs[id]
+			return g.Progs[id], true
 		}
 	}
 	if id, ok := g.Names[nameKey(name)]; ok && name != "" {
-		return g.Progs[id]
+		return g.Progs[id], true
 	}
-	return nil
+	return nil, false
 }
 
 // qualityWords say how a channel is sent, not which it is.
@@ -478,11 +470,13 @@ func readXMLTV(r io.Reader, now time.Time) (*guide, error) {
 	head = append([]byte(nil), head...) // Peek's bytes change as the reader goes on
 	d := xml.NewDecoder(br)
 	d.Strict = false
+	raw := true // d reads br itself, a byte at a time
 	d.CharsetReader = func(label string, in io.Reader) (io.Reader, error) {
 		switch strings.ToLower(label) {
 		case "utf-8", "utf8", "":
 			return in, nil
 		case "iso-8859-1", "latin1", "latin-1", "iso8859-1", "windows-1252", "cp1252", "iso-8859-15":
+			raw = false
 			return latin1Reader{bufio.NewReader(in)}, nil
 		}
 		return nil, fmt.Errorf("the guide is in %s, which is not read", label)
@@ -499,6 +493,12 @@ func readXMLTV(r io.Reader, now time.Time) (*guide, error) {
 	// hand may call it otherwise, or write the names in capitals.
 	sawTV, root, gen := false, "", "" // gen: the root's generator-info-name
 	for {
+		// A guide is mostly synopses nobody reads here: past them without
+		// decoding. Once a show was met no error is told, so its line, which
+		// this leaves uncounted, does not matter.
+		if raw && field == "" && g.Total > 0 {
+			skipText(br)
+		}
 		tok, err := d.Token()
 		if err == io.EOF {
 			break
@@ -631,6 +631,21 @@ func readXMLTV(r io.Reader, now time.Time) (*guide, error) {
 	return g, nil
 }
 
+// skipText moves br to the next tag.
+func skipText(br *bufio.Reader) {
+	for {
+		b, err := br.Peek(max(1, br.Buffered()))
+		if i := bytes.IndexByte(b, '<'); i >= 0 {
+			br.Discard(i)
+			return
+		}
+		br.Discard(len(b))
+		if err != nil {
+			return
+		}
+	}
+}
+
 func attrOf(e xml.StartElement, name string) string {
 	for _, a := range e.Attr {
 		if strings.EqualFold(a.Name.Local, name) { // some guides write them in capitals
@@ -696,11 +711,12 @@ func guideReply(dir, link string, channels []listChannel) map[string]any {
 	out := make([]*onNow, len(channels))
 	known, shows := 0, 0
 	for i, c := range channels {
-		out[i] = g.at(c.Tvg, c.Name, now)
-		if g.knows(c.Tvg, c.Name) {
+		ps, ok := g.progs(c.Tvg, c.Name)
+		out[i] = showAt(ps, now)
+		if ok {
 			known++
 		}
-		if len(g.progs(c.Tvg, c.Name)) > 0 {
+		if len(ps) > 0 {
 			shows++
 		}
 	}

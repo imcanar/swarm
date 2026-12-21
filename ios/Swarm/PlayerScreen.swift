@@ -108,9 +108,10 @@ struct PlayerScreen: View {
             if !on && UIApplication.shared.applicationState == .background && !model.pip { dismiss() }
         }
         // The panel's list stays fresh while it plays: its guide and signal.
-        .task {
+        // With the panel closed only the channel playing shows its programme.
+        .task(id: "\(panel) \(current)") {
             let a = app
-            await a.watch { a.panelList(for: current) }
+            await a.watch(only: panel ? nil : current) { a.panelList(for: current) }
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
@@ -225,7 +226,7 @@ struct PlayerScreen: View {
                     } else {
                         nowPlaying.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
                     }
-                    if !neighbours.isEmpty {
+                    if (app.panelList(for: current)?.channels.count ?? 0) > 1 { // as neighbours
                         button("list.bullet", t("channels")) { withAnimation(.easeInOut(duration: 0.2)) { panel = true } }
                     }
                     // Live channels and movies alike: shown once there is a choice to make.
@@ -245,12 +246,7 @@ struct PlayerScreen: View {
                 }
                 Spacer()
                 if info {
-                    Text(t("info", model.peers, model.cuts, model.bufferedMs / 1000, appVersion)
-                        + String(format: " · ↑ %.1f Mbps", Double(model.upBps) * 8 / 1e6)
-                        + (model.warp ? " · " + t("via_warp") : "")
-                        + (model.pipPossible ? " · PiP ✓" : " · PiP ✗"))
-                        .font(.outfit(.footnote).monospacedDigit()).foregroundStyle(Color.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    InfoLine(stats: model.stats, cuts: model.cuts, warp: model.warp, pip: model.pipPossible)
                 }
                 if model.vod && model.durationMs > 0 { movieBar }
             }
@@ -330,6 +326,30 @@ struct AudioTrack: Identifiable, Equatable {
     let name: String
 }
 
+/// What changes every second, apart from the player's model: only the info
+/// line redraws with it, not the whole screen over the picture.
+final class PlayerStats: ObservableObject {
+    @Published var peers: Int64 = 0
+    @Published var bufferedMs: Int64 = 0
+    @Published var upBps: Int64 = 0
+}
+
+private struct InfoLine: View {
+    @ObservedObject var stats: PlayerStats
+    let cuts: Int64
+    let warp: Bool
+    let pip: Bool
+
+    var body: some View {
+        Text(t("info", stats.peers, cuts, stats.bufferedMs / 1000, appVersion)
+            + String(format: " · ↑ %.1f Mbps", Double(stats.upBps) * 8 / 1e6)
+            + (warp ? " · " + t("via_warp") : "")
+            + (pip ? " · PiP ✓" : " · PiP ✗"))
+            .font(.outfit(.footnote).monospacedDigit()).foregroundStyle(Color.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let sink = FrameSink()
     let vlc: VLCMediaPlayer
@@ -338,9 +358,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     @Published var pipPossible = false // iOS would open the window now (shown in the info line)
     private var pipWatch: NSKeyValueObservation?
     @Published var overlay: String? = t("resolving")
-    @Published var peers: Int64 = 0
-    @Published var bufferedMs: Int64 = 0
-    @Published var upBps: Int64 = 0
+    let stats = PlayerStats()
     @Published var cuts: Int64 = 0 // times the picture stopped after it had started
     @Published var warp = false // this session's swarm goes through WARP
     @Published var vod = false // a movie: it has a length and an end
@@ -540,8 +558,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         vod = false
         positionMs = 0
         durationMs = 0
-        peers = 0
-        bufferedMs = 0
+        stats.peers = 0
+        stats.bufferedMs = 0
         ended = false
         start(id, title: title)
     }
@@ -590,13 +608,18 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         vlc.currentAudioTrackIndex = id
     }
 
+    /// Every assignment to a published property redraws the screen, the same value too.
+    private func set<T: Equatable>(_ key: ReferenceWritableKeyPath<PlayerModel, T>, _ value: T) {
+        if self[keyPath: key] != value { self[keyPath: key] = value }
+    }
+
     private func poll() {
         guard let s = session, let st = s.status() else { return }
-        peers = st.peers
-        bufferedMs = st.queuedMs
-        upBps = st.upBps
-        warp = st.outbound == "warp"
-        vod = st.vod
+        stats.peers = st.peers
+        stats.bufferedMs = st.queuedMs
+        stats.upBps = st.upBps
+        set(\.warp, st.outbound == "warp")
+        set(\.vod, st.vod)
         if st.phase == "failed" {
             let text = switch st.err {
             case "not_found": t("err_not_found")
@@ -620,8 +643,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         if vod {
             // Until it moves the clock says 0, or the last stream's time: the
             // place to resume at must outlast that.
-            if everReady && time > 0 { positionMs = time }
-            durationMs = Int64(vlc.media?.length.intValue ?? 0)
+            if everReady && time > 0 { set(\.positionMs, time) }
+            set(\.durationMs, Int64(vlc.media?.length.intValue ?? 0))
         }
         // The picture stands still when the player's clock does: VLC reports
         // "playing" all through a stall.
@@ -644,7 +667,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
             cuts += 1
         }
         audio()
-        overlay = message(st, stalledMs)
+        set(\.overlay, message(st, stalledMs))
     }
 
     /// The data arrives and VLC makes nothing of it, only while nothing has

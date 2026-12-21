@@ -27,7 +27,6 @@ func testPeerConfig(t *testing.T, ih [20]byte) PeerConfig {
 			return BuildExtHandshake(8621, ip, key)
 		},
 		RequestEvery: 20 * time.Millisecond,
-		ChokedPoll:   10 * time.Millisecond,
 	}
 }
 

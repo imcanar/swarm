@@ -184,6 +184,23 @@ func TestSyncKeepsTheSiteCopyAndReports(t *testing.T) {
 	if !reflect.DeepEqual(asked, want) {
 		t.Fatalf("asked %q", asked)
 	}
+	// The copy, found whole once, is not read again; damaged since, it is, and downloaded.
+	allPath := filepath.Join(dir, "descriptors", "all.json.gz")
+	okPath := filepath.Join(dir, "descriptors", "all.ok")
+	if ok, _ := os.ReadFile(okPath); len(ok) == 0 || string(ok) != fileStamp(allPath) {
+		t.Fatalf("copy remembered as %q, is %q", ok, fileStamp(allPath))
+	}
+	if !copyReads(allPath, okPath) {
+		t.Fatal("a whole copy does not read")
+	}
+	writeFile(allPath, all[:len(all)/2])
+	if copyReads(allPath, okPath) {
+		t.Fatal("a torn copy reads")
+	}
+	asked = nil
+	if err := rc.sync(ctx); err != nil || len(asked) == 0 || asked[0] != "" {
+		t.Fatalf("a torn copy was kept: %v, asked %q", err, asked)
+	}
 	site.Close()
 	if d, err := rc.resolve(ctx, otherID); err != nil || d.Name != "one" {
 		t.Fatalf("from the site's copy: %+v %v", d, err)
@@ -449,5 +466,32 @@ func TestDescriptorWithoutLengthsIsNotUsed(t *testing.T) {
 		direct: func(context.Context, string) (ace.Descriptor, error) { return ace.Descriptor{}, errors.New("blocked") }}
 	if d, err := rc.resolve(context.Background(), id); err == nil {
 		t.Fatalf("the cached file was used: %+v", d)
+	}
+}
+
+// A channel found in the archive is kept apart: found again without the
+// archive, and not reported as one the site lacks.
+func TestResolveKeepsWhatTheArchiveKnew(t *testing.T) {
+	want := ace.Descriptor{Name: "one", Trackers: []string{"udp://t:1/announce"}, PieceLength: 16384, ChunkLength: 16384}
+	dir := t.TempDir()
+	rc := resolveChain{cacheDir: dir, client: http.DefaultClient, probing: true,
+		builtIn: &archive{gz: gz(t, batch{Items: []entry{{Seq: 3, CID: testID, Desc: want}}, Next: 3})}}
+	known := filepath.Join(dir, "descriptors", "known", testID+".json")
+	if _, err := rc.resolve(context.Background(), testID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(known); err == nil {
+		t.Fatal("kept by the signal check: a list would write a file per channel")
+	}
+	rc.probing = false
+	if _, err := rc.resolve(context.Background(), testID); err != nil {
+		t.Fatal(err)
+	}
+	rc.builtIn = nil
+	if d, err := rc.resolve(context.Background(), testID); err != nil || d.Name != "one" {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "descriptors", "*.json")); len(left) != 0 {
+		t.Fatalf("to be reported: %q", left)
 	}
 }

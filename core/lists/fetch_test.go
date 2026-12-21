@@ -50,6 +50,44 @@ func TestListsReplyFetch(t *testing.T) {
 	}
 }
 
+// A list whose link holds what it held is told so, without its channels.
+func TestFetchSame(t *testing.T) {
+	serveLocally(t)
+	body := "#EXTM3U\n#EXTINF:-1,Uno\nacestream://" + idA + "\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, body) }))
+	defer srv.Close()
+	get := func(mark string) fetchResult {
+		ticket, err := startFetch(srv.URL, mark)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if r, _ := pollFetch(ticket); r.ready {
+				return r
+			}
+		}
+		t.Fatal("the download never finished")
+		return fetchResult{}
+	}
+	first := get("")
+	if first.same || len(first.channels) != 1 || first.mark == "" {
+		t.Fatalf("first: %+v", first)
+	}
+	body = "#EXTM3U\n# made at 10:01\n#EXTINF:-1,Uno\nacestream://" + idA + "\n"
+	if r := get(first.mark); !r.same || r.channels != nil {
+		t.Errorf("unchanged: %+v", r)
+	}
+	body = strings.Replace(body, "Uno", "Dos", 1)
+	if r := get(first.mark); r.same || len(r.channels) != 1 || r.mark == first.mark {
+		t.Errorf("changed: %+v", r)
+	}
+	// It is kept with the list, while that has a link.
+	ls := cleanLists([]channelList{{Name: "a", Source: "https://example.com/l", Mark: first.mark}, {Name: "b", Mark: first.mark}})
+	if ls[0].Mark != first.mark || ls[1].Mark != "" {
+		t.Errorf("stored: %+v", ls)
+	}
+}
+
 func TestListName(t *testing.T) {
 	for _, c := range []struct{ text, link, want string }{
 		{"#EXTM3U\n#PLAYLIST: Deportes  varios\n", "https://example.com/x.m3u", "Deportes varios"},

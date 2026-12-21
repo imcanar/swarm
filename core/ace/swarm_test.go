@@ -30,7 +30,7 @@ func TestSwarmEndToEnd(t *testing.T) {
 		Dialer: &net.Dialer{},
 		Out:    out.write,
 		Tuning: fastTuning(),
-		Peer:   PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond},
+		Peer:   PeerConfig{RequestEvery: 20 * time.Millisecond},
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -69,7 +69,7 @@ func TestSwarmRedialsWhenPoolRunsDry(t *testing.T) {
 		Dialer:     &net.Dialer{},
 		Out:        out.write,
 		Tuning:     fastTuning(),
-		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond, ReadTimeout: 300 * time.Millisecond},
+		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond, ReadTimeout: 300 * time.Millisecond},
 		ExtraPeers: []netip.AddrPort{extra.addr()},
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -114,7 +114,7 @@ func TestSwarmDoesNotWaitForSilentTracker(t *testing.T) {
 		Dialer: &net.Dialer{},
 		Out:    out.write,
 		Tuning: fastTuning(),
-		Peer:   PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond},
+		Peer:   PeerConfig{RequestEvery: 20 * time.Millisecond},
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	runSwarm(t, sw)
@@ -137,7 +137,7 @@ func TestSwarmDoesNotRedialLivePeer(t *testing.T) {
 		Dialer:     &net.Dialer{},
 		Out:        out.write,
 		Tuning:     fastTuning(),
-		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond},
+		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond},
 		Reannounce: 30 * time.Millisecond,
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})

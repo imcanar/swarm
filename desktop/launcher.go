@@ -51,6 +51,10 @@ type launcherView struct {
 // launcher comes back after each channel, and the notes are shown once a run.
 var notesShown atomic.Bool
 
+// listsUpdated is set once the launcher has updated the lists from their
+// links: once a run, as the notes.
+var listsUpdated atomic.Bool
+
 // launcherHTML is the whole launcher page: fonts and mark inline, so it shows
 // without network and from any web view.
 func launcherHTML(v launcherView) string {
@@ -63,11 +67,11 @@ func launcherHTML(v launcherView) string {
 	launcherTmpl.Execute(&b, struct {
 		launcherView
 		NoteItems                           []noteItem
-		AutoNotes                           bool
+		AutoNotes, UpdateLists              bool
 		Mark                                template.HTML
 		FontRegular, FontSemiBold, FontBold string
 		T                                   map[string]string
-	}{v, noteItems(notes), auto, template.HTML(markSVG),
+	}{v, noteItems(notes), auto, !listsUpdated.Load(), template.HTML(markSVG),
 		base64.StdEncoding.EncodeToString(fontRegular),
 		base64.StdEncoding.EncodeToString(fontSemiBold),
 		base64.StdEncoding.EncodeToString(fontBold),

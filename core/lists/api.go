@@ -74,5 +74,5 @@ func States(dir string, ids []string) (states map[string]string, pending bool) {
 // Seen is "on" or "off" for each channel already known; it asks nothing.
 func Seen(ids []string) map[string]string { return statusSeen(ids) }
 
-// StatusVersion changes whenever answers arrive.
+// StatusVersion changes whenever a channel turns out on, or off.
 func StatusVersion() int { return statusVersion() }

@@ -26,6 +26,9 @@ static NSString *const bridge =
 @property BOOL loaded; // the launcher page went in: nothing else ever may
 @end
 
+static CPLauncher *launcher; // the one on screen
+
+// Built without ARC: what is made with alloc or new here is released here.
 @implementation CPLauncher
 // text is v when the page sent a string, else "": a number or null from the
 // page must not reach -UTF8String, which only strings answer.
@@ -53,7 +56,7 @@ static NSString *text(id v) { return [v isKindOfClass:[NSString class]] ? v : @"
 	if ([fn isEqualToString:@"watch"] || [fn isEqualToString:@"setEngine"] ||
 	    [fn isEqualToString:@"lists"]) {
 		NSData *json = [NSJSONSerialization dataWithJSONObject:@[[NSString stringWithUTF8String:reply]] options:0 error:nil];
-		NSString *arg = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+		NSString *arg = [[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding] autorelease];
 		[self.web evaluateJavaScript:[NSString stringWithFormat:@"window._cpResolve(%@[0])", arg] completionHandler:nil];
 	}
 	free(reply);
@@ -76,27 +79,42 @@ static NSString *text(id v) { return [v isKindOfClass:[NSString class]] ? v : @"
 	// Out of the Dock again: while a channel plays, the player is the app's only icon.
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 	goLauncherClosed();
+	// Not here: Cocoa is still using the window it closes.
+	dispatch_async(dispatch_get_main_queue(), ^{ [self end]; });
+}
+
+// end lets the page go: kept, each return to the launcher left another web
+// process of 60 MB behind. The handler holds the launcher, and it the web view.
+- (void)end {
+	[self.web stopLoading];
+	[self.web.configuration.userContentController removeScriptMessageHandlerForName:@"cp"];
+	self.web.UIDelegate = nil;
+	self.web.navigationDelegate = nil;
+	self.window.delegate = nil;
+	self.window.contentView = nil;
+	self.web = nil;
+	self.window = nil;
+	if (launcher == self) launcher = nil;
+	[self release]; // cpShowLauncher's
 }
 @end
-
-static CPLauncher *launcher;
 
 void cpShowLauncher(char *html) {
 	NSString *page = [NSString stringWithUTF8String:html];
 	free(html);
 	dispatch_async(dispatch_get_main_queue(), ^{
 		launcher = [CPLauncher new];
-		WKWebViewConfiguration *cfg = [WKWebViewConfiguration new];
+		WKWebViewConfiguration *cfg = [[WKWebViewConfiguration new] autorelease];
 		[cfg.userContentController addScriptMessageHandler:launcher name:@"cp"];
-		[cfg.userContentController addUserScript:[[WKUserScript alloc] initWithSource:bridge
-			injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+		[cfg.userContentController addUserScript:[[[WKUserScript alloc] initWithSource:bridge
+			injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES] autorelease]];
 		NSRect frame = NSMakeRect(0, 0, 1040, 680); // launcherWidth, launcherHeight in launch.go
-		launcher.web = [[WKWebView alloc] initWithFrame:frame configuration:cfg];
+		launcher.web = [[[WKWebView alloc] initWithFrame:frame configuration:cfg] autorelease];
 		launcher.web.UIDelegate = launcher;
 		launcher.web.navigationDelegate = launcher;
-		launcher.window = [[NSWindow alloc] initWithContentRect:frame
+		launcher.window = [[[NSWindow alloc] initWithContentRect:frame
 			styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
-			backing:NSBackingStoreBuffered defer:NO];
+			backing:NSBackingStoreBuffered defer:NO] autorelease];
 		launcher.window.title = @"Swarm";
 		launcher.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
 		launcher.window.releasedWhenClosed = NO;

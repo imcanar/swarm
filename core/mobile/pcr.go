@@ -8,7 +8,7 @@ import "sync/atomic"
 // time-to-bytes conversion (resuming where the viewer was, the queue shown)
 // went wrong by as much. Delivery bursts and stalls don't affect it.
 type rateMeter struct {
-	carry   []byte // the tail of a packet split across writes
+	carry   []byte // the tail of a packet split across writes, under one packet
 	off     int64  // stream offset of carry[0]
 	pid     int    // the PID whose PCR is followed; -1 until one is seen
 	refOff  int64  // offset and PCR (27 MHz) of the reference packet
@@ -33,9 +33,28 @@ func (m *rateMeter) Bitrate() int64 { return m.rate.Load() }
 // Write feeds the bytes that go to the player, in order. Not safe for
 // concurrent writers (the swarm has one).
 func (m *rateMeter) Write(b []byte) {
-	buf := append(m.carry, b...)
+	if n := len(m.carry); n > 0 {
+		// The packet that began in the last write, with as much of b as it can
+		// take; the rest of b is read in place.
+		buf := append(m.carry, b[:min(len(b), tsPacket-1)]...)
+		i := m.scan(buf, n)
+		m.off += int64(i)
+		if i < n {
+			m.carry = append(m.carry[:0], buf[i:]...)
+			return
+		}
+		b = b[i-n:]
+	}
+	i := m.scan(b, len(b))
+	m.off += int64(i)
+	m.carry = append(m.carry[:0], b[i:]...)
+}
+
+// scan reads the packets of buf that start before end and are whole, and
+// returns where it stopped.
+func (m *rateMeter) scan(buf []byte, end int) int {
 	i := 0
-	for i+tsPacket <= len(buf) {
+	for i < end && i+tsPacket <= len(buf) {
 		if buf[i] != 0x47 { // resync after a skipped piece
 			i++
 			continue
@@ -43,9 +62,7 @@ func (m *rateMeter) Write(b []byte) {
 		m.packet(buf[i:i+tsPacket], m.off+int64(i))
 		i += tsPacket
 	}
-	// Keep at most one partial packet; drop the scanned part.
-	m.carry = append(m.carry[:0:0], buf[i:]...)
-	m.off += int64(i)
+	return i
 }
 
 func (m *rateMeter) packet(p []byte, at int64) {

@@ -104,10 +104,14 @@ class ChannelsPage(
     private var dragging = false // the order shown is ahead of the stored one
     private var shown = false
     private val onChange = { if (!dragging) render() }
-    private val watched = { Lists.current }
+    private val watched = object : Lists.Watch {
+        override val list get() = Lists.current
+        override val visible get() = recycler.channels()
+    }
 
     private sealed class Item {
         abstract val key: String
+        fun sameAs(o: Item) = if (this is Row) o is Row && c.id == o.c.id else o is Header && (this as Header).g.key == o.g.key
         data class Header(val g: ChannelGroup, val open: Boolean) : Item() {
             override val key get() = "g\u0001" + g.key
         }
@@ -255,7 +259,7 @@ class ChannelsPage(
 
         @SuppressLint("NotifyDataSetChanged") // another list, search or groups: the rows change wholesale
         fun set(new: List<Item>) {
-            val same = new.size == items.size && new.indices.all { new[it].key == items[it].key }
+            val same = new.size == items.size && new.indices.all { new[it].sameAs(items[it]) }
             items = new
             if (same) notifyItemRangeChanged(0, new.size) else notifyDataSetChanged()
         }
@@ -291,6 +295,7 @@ class ChannelsPage(
 
     private fun bindRow(h: RecyclerView.ViewHolder, c: ListChannel) {
         val v = h.itemView
+        v.tag = c.id
         val row = v.findViewById<View>(R.id.channel)
         val title = a.title(c)
         v.findViewById<TextView>(R.id.name).text = title

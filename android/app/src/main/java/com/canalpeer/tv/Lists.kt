@@ -56,14 +56,9 @@ object Lists {
         private set
     var liveChecking = false
         private set
-    private val drawn = HashMap<String, Long>() // when each channel was last on screen
-
-    /** [id]'s signal, for a row being drawn. Finding it out dials peers, so only the channels drawn lately are asked about. */
-    fun signal(id: String): Live? {
-        if (drawn.put(id, System.currentTimeMillis()) == null) liveSoon = true
-        return live[id]
-    }
-    private var liveSoon = false // a channel came on screen: ask at the next tick
+    /** [id]'s signal, for a row being drawn. Finding it out dials peers, so only the channels on screen are asked about. */
+    fun signal(id: String): Live? = live[id].also { if (it == null) liveSoon = true }
+    private var liveSoon = false // a channel not known came on screen: ask at the next tick
 
     private var changes = 0 // a save's answer shows only if nothing changed since
     private var openGroups = mutableSetOf<String>()
@@ -94,6 +89,7 @@ object Lists {
 
     private fun setLists(ls: List<ChannelList>) {
         lists = ls
+        favIds = favs?.channels?.mapTo(HashSet()) { it.id } ?: emptySet()
         groupCache.clear()
         if (open !in lists.indices) open = maxOf(0, minOf(open, lists.size - 1))
     }
@@ -115,19 +111,19 @@ object Lists {
         val mine = ++changes
         setLists(new)
         changed()
-        val body = JSONObject().put("save", listsJson(new)).toString()
-        writes.execute {
-            val r = reply(Mobile.lists(dir, body))
+        writes.execute { // the JSON too: every list is megabytes
+            val r = reply(Mobile.lists(dir, JSONObject().put("save", listsJson(new)).toString()))
+            val stored = r?.optJSONArray("lists")?.let(::listsFrom)
+            val same = stored == new
             main.post {
-                val stored = r?.optJSONArray("lists")
                 if (stored == null) {
                     say(Msg(R.string.lists_not_saved)) // the core's reason is in English, and technical
                     if (mine == changes) reload()
                     then(false)
                     return@post
                 }
-                if (mine == changes) {
-                    setLists(listsFrom(stored))
+                if (mine == changes && !same) {
+                    setLists(stored)
                     changed()
                 }
                 then(true)
@@ -199,7 +195,9 @@ object Lists {
 
     // Channels.
 
-    fun isFav(id: String) = favs?.channels?.any { it.id == id } == true
+    private var favIds: Set<String> = emptySet()
+
+    fun isFav(id: String) = id in favIds
 
     fun toggleFav(c: ListChannel, from: ChannelList? = null) {
         val ch = toggleFav(lists, c, open, app.getString(R.string.favorites), from?.epg)
@@ -257,10 +255,13 @@ object Lists {
         fun cancel() { cancelled = true }
     }
 
-    /** Downloads the list at [link]; [then] gets it, or why it failed. Nothing after a cancel. */
-    fun fetch(link: String, then: (FoundList?, Msg?) -> Unit): Fetch {
+    /**
+     * Downloads the list at [link]; [then] gets it, or why it failed. Nothing after
+     * a cancel. With a list's [mark], only [FoundList.same] if the link holds that still.
+     */
+    fun fetch(link: String, mark: String? = null, then: (FoundList?, Msg?) -> Unit): Fetch {
         val f = Fetch()
-        val start = JSONObject().put("fetch", link).toString()
+        val start = JSONObject().put("fetch", link).put("mark", mark).toString()
         reads.execute {
             val r = reply(Mobile.lists(dir, start))
             val ticket = r?.takeIf { it.has("ticket") }?.optInt("ticket")
@@ -273,13 +274,14 @@ object Lists {
                 if (f.cancelled) return
                 reads.execute {
                     val p = reply(Mobile.lists(dir, poll))
+                    val found = channelsFrom(p?.optJSONArray("channels"))
                     main.post {
                         if (f.cancelled) return@post
                         when {
                             p == null || p.optBoolean("pending") -> main.postDelayed(::ask, 400)
                             p.has("error") -> then(null, listError(p.optString("error")))
-                            else -> then(FoundList(channelsFrom(p.optJSONArray("channels")), p.optString("name").ifEmpty { null },
-                                p.optString("epg").ifEmpty { null }, link), null)
+                            else -> then(FoundList(found, p.optString("name").ifEmpty { null },
+                                p.optString("epg").ifEmpty { null }, link, p.optString("mark").ifEmpty { null }, p.optBoolean("same")), null)
                         }
                     }
                 }
@@ -304,7 +306,7 @@ object Lists {
         }
         val name = found.name ?: app.getString(R.string.list_default, lists.size + 1)
         val had = lists.size
-        save(lists + ChannelList(name, found.channels, found.source, found.epg)) { ok ->
+        save(lists + ChannelList(name, found.channels, found.source, found.epg, mark = found.mark)) { ok ->
             if (!ok) return@save then(Msg(R.string.lists_not_saved))
             if (lists.size <= had) return@save then(Msg(R.string.lists_full))
             open = lists.size - 1
@@ -321,21 +323,33 @@ object Lists {
         val l = lists.getOrNull(i) ?: return
         if (l.source == null) return
         say(Msg(R.string.updating, listOf(l.name)))
-        download(l) { m, _ -> m?.let(::say) }
+        download(l, always = true) { m, _ -> m?.let(::say) }
     }
 
+    private var updating = false
+    private var again = false // a backup came in meanwhile: its lists too
+
     /**
-     * Updates every list that has a link, one after another, as after a backup:
-     * its channels are as old as the file. Only what changed is said, and a
-     * failure once; a list whose link fails stays as it is.
+     * Updates every list that has a link, one after another: when the app starts,
+     * and after a backup, whose channels are as old as the file. A list whose link
+     * holds what it held is left alone, with what the viewer changed in it. Only
+     * what changed is said, and a failure once; a list whose link fails stays as it is.
      */
-    private fun updateAll() {
+    fun updateAll() {
+        if (updating) return run { again = true }
+        updating = true
+        again = false
         val left = ArrayDeque(lists.filter { it.source != null })
-        var failed: Msg? = null
+        var failed: String? = null
         fun next() {
-            val l = left.removeFirstOrNull() ?: return failed?.let(::say) ?: Unit
-            download(l) { m, u ->
-                if (u == null) failed = failed ?: m
+            val l = left.removeFirstOrNull() ?: run {
+                updating = false
+                failed?.let(::say)
+                if (again) updateAll()
+                return
+            }
+            download(l, always = false) { m, u ->
+                if (u == null) failed = failed ?: m?.let { l.name + ": " + app.text(it) }
                 else if (u.fresh + u.gone > 0) m?.let(::say)
                 next()
             }
@@ -343,18 +357,22 @@ object Lists {
         next()
     }
 
-    /** Downloads [l]'s link and stores its channels. [then] gets a message, and what changed if it was stored. */
-    private fun download(l: ChannelList, then: (Msg?, Updated?) -> Unit) {
+    /**
+     * Downloads [l]'s link and stores its channels; unless [always], only if they are
+     * others than last time. [then] gets a message, and what changed if it was stored.
+     */
+    private fun download(l: ChannelList, always: Boolean, then: (Msg?, Updated?) -> Unit) {
         val src = l.source ?: return then(null, null)
-        fetch(src) { r, err ->
+        fetch(src, if (always) null else l.mark) { r, err ->
             if (r == null) return@fetch then(err ?: Msg(R.string.fetch_failed), null)
+            if (r.same) return@fetch then(null, null)
             if (r.channels.isEmpty()) return@fetch then(Msg(R.string.update_empty), null)
             // The download takes a while: the list may have moved, or gone, since.
             val at = lists.indexOfFirst { it.name == l.name && it.source == src }
             if (at < 0) return@fetch then(null, null)
             val u = updated(lists, at, r.channels)
             val ls = lists.toMutableList()
-            ls[at] = ls[at].copy(channels = u.channels, epg = ls[at].epg ?: r.epg)
+            ls[at] = ls[at].copy(channels = u.channels, epg = ls[at].epg ?: r.epg, mark = r.mark)
             save(ls) { ok ->
                 // save says itself that it failed
                 if (ok) then(Msg(R.string.updated, listOf(l.name, u.fresh, u.gone, r.channels.size)), u) else then(null, null)
@@ -384,14 +402,14 @@ object Lists {
                 main.post { then(Msg(R.string.fetch_too_big)) }
                 return@execute
             }
+            val stored = r?.optJSONArray("lists")?.let(::listsFrom)
             main.post {
-                val stored = r?.optJSONArray("lists")
                 if (stored == null) {
                     val e = r?.optString("error") ?: ""
                     // Not a backup, or one that could not be stored: they are told apart.
                     return@post then(Msg(if (r == null || e.isEmpty() || e.startsWith("That file is not")) R.string.backup_bad else R.string.lists_not_saved))
                 }
-                setLists(listsFrom(stored))
+                setLists(stored)
                 // The same list stays open, though favourites coming first move the rest.
                 open = lists.indexOfFirst { it.name == opened }.takeIf { it >= 0 } ?: open.coerceIn(0, maxOf(0, lists.size - 1))
                 changed()
@@ -416,11 +434,30 @@ object Lists {
 
     /** The list the player's panel shows while [id] plays: the open list if it has it, else the first that has it. */
     fun panelList(id: String): ChannelList? {
-        current?.takeIf { l -> l.channels.any { it.id == id } }?.let { return it }
-        return lists.firstOrNull { l -> l.channels.any { it.id == id } } ?: current
+        // The player asks every second, and the lists hold thousands.
+        if (id == panelId && lists === panelLists && open == panelOpen) return panelFound
+        val has = { l: ChannelList -> l.channels.any { it.id == id } }
+        panelFound = current?.takeIf(has) ?: lists.firstOrNull(has) ?: current
+        panelId = id
+        panelLists = lists
+        panelOpen = open
+        return panelFound
+    }
+    private var panelId: String? = null
+    private var panelLists: List<ChannelList>? = null
+    private var panelOpen = -1
+    private var panelFound: ChannelList? = null
+
+    /** What a screen keeps fresh: a list, and which of its channels the viewer sees. */
+    interface Watch {
+        val list: ChannelList?
+        /** The channels whose rows are on screen: only their signal is asked. */
+        val visible: Collection<String>
+        /** The one channel whose programme shows; null for the whole list's. */
+        val only: String? get() = null
     }
 
-    private var watched: (() -> ChannelList?)? = null
+    private var watched: Watch? = null
     private var guideAt = 0L
     private var liveAt = 0L
     private var guideBusy = false
@@ -429,12 +466,12 @@ object Lists {
     private var chain = 0 // bumped by every (re)start: an answer from an older one does not schedule again
 
     /**
-     * Keeps the guide and the signal of [list] fresh until [unwatch]: every few
+     * Keeps the guide and the signal of [w] fresh until [unwatch]: every few
      * seconds while they load, then every half minute. One list at a time: the
      * screen on top watches.
      */
-    fun watch(list: () -> ChannelList?) {
-        watched = list
+    fun watch(w: Watch) {
+        watched = w
         guideAt = 0
         liveAt = 0
         chain++
@@ -442,15 +479,15 @@ object Lists {
         main.post(tick)
     }
 
-    fun unwatch(list: () -> ChannelList?) {
-        if (watched !== list) return
+    fun unwatch(w: Watch) {
+        if (watched !== w) return
         watched = null
         chain++
         main.removeCallbacks(tick)
     }
 
-    /** Asks again now, as after a new guide link. */
-    private fun poke() {
+    /** Asks again now, as after a new guide link or when a panel opens. */
+    fun poke() {
         if (watched == null) return
         guideAt = 0
         chain++
@@ -462,30 +499,34 @@ object Lists {
         override fun run() {
             val get = watched ?: return
             if (asking) return run { main.postDelayed(this, 500) }
-            val l = get()
+            val l = get.list
             val t = System.currentTimeMillis()
             val askGuide = guideBusy || t - guideAt >= 30_000
             val askLive = liveBusy || liveSoon || t - liveAt >= 30_000
             if (askGuide) guideAt = t
             if (askLive) liveAt = t
             if (askLive) liveSoon = false
-            drawn.values.removeAll { t - it > 15_000 }
             asking = true
-            val epg = l?.epg
-            val guideBody = if (askGuide && l != null && !epg.isNullOrEmpty())
-                JSONObject().put("guide", JSONObject().put("url", epg).put("channels", channelsJson(l.channels))).toString() else null
-            val ids = l?.channels?.map { it.id }?.filter { it in drawn } ?: emptyList()
-            val liveBody = if (askLive && ids.isNotEmpty()) JSONObject().put("status", JSONArray(ids)).toString() else null
+            val only = get.only
+            val loading = guideBusy
+            val ids = if (askLive && l != null) get.visible.distinct() else emptyList()
+            val had = live
             val mine = chain
-            reads.execute {
-                val g = guideBody?.let { reply(Mobile.lists(dir, it)) }
-                val s = liveBody?.let { reply(Mobile.lists(dir, it)) }
+            reads.execute { // the JSON here too: the guide's holds the whole list
+                val g = if (askGuide && l != null) askGuide(l, only, loading) else null
+                val s = if (ids.isEmpty()) null else askLive(ids, had)
                 main.post {
                     asking = false
                     if (watched !== get) return@post // another screen watches now: not for it
-                    if (askGuide) guideBusy = applyGuide(l, g)
-                    if (askLive) liveBusy = liveBody != null && applyLive(ids, s)
-                    changed()
+                    if (askGuide) guideBusy = applyGuide(l, only, g)
+                    if (askLive) liveBusy = s?.second == true
+                    val lit = s != null && (s.first != live || s.second != liveChecking)
+                    if (s != null) {
+                        live = s.first
+                        liveChecking = s.second
+                    }
+                    // Redrawn for news, and with each guide answer, which moves the programmes' bars.
+                    if (askGuide && l != null || lit) changed()
                     // Restarted while this was out: the new start is already waiting to ask (above);
                     // scheduling here too would run two ticks from then on.
                     if (mine == chain) main.postDelayed(this, if (guideBusy || liveBusy || liveSoon) 2000 else 5000)
@@ -494,8 +535,26 @@ object Lists {
         }
     }
 
+    private class GuideAnswer(val pending: Boolean, val error: String?, val info: GuideInfo?, val now: Map<String, OnNow>)
+
+    /** What [l]'s guide says, of one channel or all; null without a guide. Off the main thread. */
+    private fun askGuide(l: ChannelList, only: String?, loading: Boolean): GuideAnswer? {
+        val epg = l.epg
+        if (epg.isNullOrEmpty()) return null
+        fun ask(chs: List<ListChannel>) =
+            reply(Mobile.lists(dir, JSONObject().put("guide", JSONObject().put("url", epg).put("channels", channelsJson(chs))).toString()))
+        // While it loads, the question goes without the channels, which can be a megabyte.
+        if (loading && ask(emptyList())?.optBoolean("pending") == true) return GuideAnswer(true, null, null, emptyMap())
+        val chs = if (only == null) l.channels else l.channels.filter { it.id == only }
+        val r = ask(chs) ?: return null
+        val a = r.optJSONArray("now")
+        val m = HashMap<String, OnNow>()
+        if (a != null) chs.forEachIndexed { i, c -> onNowFrom(a.optJSONObject(i))?.let { m[c.id] = it } }
+        return GuideAnswer(r.optBoolean("pending"), r.optString("error").ifEmpty { null }, guideInfoFrom(r.optJSONObject("info")), m)
+    }
+
     /** True while the guide loads. */
-    private fun applyGuide(l: ChannelList?, r: JSONObject?): Boolean {
+    private fun applyGuide(l: ChannelList?, only: String?, r: GuideAnswer?): Boolean {
         if (l == null || l.epg.isNullOrEmpty()) {
             now = emptyMap()
             guideInfo = null
@@ -504,29 +563,28 @@ object Lists {
             return false
         }
         if (r == null) return false
-        guideLoading = r.optBoolean("pending")
+        guideLoading = r.pending
         if (guideLoading) return true
-        guideError = r.optString("error").ifEmpty { null }?.let(::guideError)
-        guideInfo = guideInfoFrom(r.optJSONObject("info"))
-        val a = r.optJSONArray("now")
-        val m = HashMap<String, OnNow>()
-        if (a != null) l.channels.forEachIndexed { i, c -> onNowFrom(a.optJSONObject(i))?.let { m[c.id] = it } }
-        now = m
+        guideError = r.error?.let(::guideError)
+        if (only != null) { // the rest stays as it was last known
+            now = if (only in r.now) now + r.now else now - only
+            return false
+        }
+        guideInfo = r.info
+        now = r.now
         return false
     }
 
-    /** True while some are being asked. */
-    private fun applyLive(ids: List<String>, r: JSONObject?): Boolean {
-        if (r == null) return false
-        val m = HashMap(live)
+    /** The signals with [ids]'s as they are now, and whether some are still being asked. Off the main thread. */
+    private fun askLive(ids: List<String>, had: Map<String, Live>): Pair<Map<String, Live>, Boolean>? {
+        val r = reply(Mobile.lists(dir, JSONObject().put("status", JSONArray(ids)).toString())) ?: return null
+        val m = HashMap(had)
         val st = r.optJSONObject("st") ?: JSONObject()
         // A channel asked about and not in the answer is not known now: no dot.
         for (id in ids) {
             val v = st.optJSONArray(id)
             if (v == null || v.length() != 2) m.remove(id) else m[id] = Live(v.optString(0) == "on", v.optInt(1))
         }
-        live = m
-        liveChecking = r.optBoolean("pending")
-        return liveChecking
+        return m to r.optBoolean("pending")
     }
 }

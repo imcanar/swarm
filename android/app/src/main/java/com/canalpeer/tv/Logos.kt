@@ -24,6 +24,7 @@ object Logos {
     private const val PX = 120 // drawn at 44 dp, at up to ~2.75×
     private const val MAX_AGE_MS = 7 * 86_400_000L
     private const val RETRY_MS = 600_000L
+    private const val DOWNLOADS = 6 // at once
 
     private val main = Handler(Looper.getMainLooper())
     // In bytes, an eighth of the heap: 600 logos of 57 KB would crowd a small TV heap.
@@ -31,9 +32,10 @@ object Logos {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val failed = HashMap<String, Long>() // a logo that failed is tried again after a while
-    private val waiting = HashMap<String, MutableList<(Bitmap?) -> Unit>>()
+    private val waiting = HashMap<String, MutableList<Want>>()
+    private class Want(val image: ImageView, val then: (Bitmap?) -> Unit)
     private val disk = Executors.newFixedThreadPool(2)
-    private val downloads = Executors.newFixedThreadPool(6)
+    private val downloads = Executors.newFixedThreadPool(DOWNLOADS)
 
     /** Shows [link]'s logo in [image], or [initial] while there is none. Rows reuse views: the last call wins. */
     fun show(context: Context, link: String?, name: String, image: ImageView, initial: TextView) {
@@ -44,7 +46,7 @@ object Logos {
         image.visibility = if (cached != null) View.VISIBLE else View.INVISIBLE
         initial.visibility = if (cached != null) View.GONE else View.VISIBLE
         if (link.isNullOrEmpty() || cached != null) return
-        get(context, link) { bmp ->
+        get(context, link, image) { bmp ->
             if (bmp == null || image.tag != link) return@get
             image.setImageBitmap(bmp)
             image.visibility = View.VISIBLE
@@ -52,23 +54,53 @@ object Logos {
         }
     }
 
-    private fun get(context: Context, link: String, then: (Bitmap?) -> Unit) {
+    private fun get(context: Context, link: String, image: ImageView, then: (Bitmap?) -> Unit) {
         failed[link]?.let { if (System.currentTimeMillis() - it < RETRY_MS) return then(null) }
-        waiting[link]?.let { it += then; return }
-        waiting[link] = mutableListOf(then)
-        val file = File(File(context.cacheDir, "logos").apply { mkdirs() }, name(link))
+        waiting[link]?.let { it += Want(image, then); return }
+        waiting[link] = mutableListOf(Want(image, then))
+        val dir = File(context.cacheDir, "logos")
         // A stored copy shows at once: it never waits behind downloads.
         disk.execute {
+            dir.mkdirs()
+            val file = File(dir, name(link))
             val fresh = file.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < MAX_AGE_MS }
             val bmp = fresh?.let { BitmapFactory.decodeFile(it.path) }
             if (bmp != null) return@execute done(link, bmp)
-            downloads.execute { done(link, download(link, file)) }
+            main.post { queue(link, file) }
+        }
+    }
+
+    // The rows scrolled past are many: a logo is downloaded only if one still
+    // shows it when its turn comes, so the ones on screen do not wait behind.
+    private val queued = ArrayDeque<Pair<String, File>>()
+    private var running = 0
+
+    private fun queue(link: String, file: File) {
+        queued += link to file
+        next()
+    }
+
+    private fun next() {
+        while (running < DOWNLOADS) {
+            val (link, file) = queued.removeFirstOrNull() ?: return
+            if (waiting[link]?.any { it.image.tag == link } != true) {
+                waiting.remove(link) // asked again when it is drawn again
+                continue
+            }
+            running++
+            downloads.execute {
+                done(link, download(link, file))
+                main.post {
+                    running--
+                    next()
+                }
+            }
         }
     }
 
     private fun done(link: String, bmp: Bitmap?) { main.post {
         if (bmp != null) memory.put(link, bmp) else failed[link] = System.currentTimeMillis()
-        waiting.remove(link)?.forEach { it(bmp) }
+        waiting.remove(link)?.forEach { it.then(bmp) }
     } }
 
     /** The logo downloaded and shrunk; an old stored copy still serves when the download fails. */

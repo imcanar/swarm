@@ -41,6 +41,9 @@ type List struct {
 	Source string `json:"source,omitempty"`
 	// Epg is the list's programme guide, an XMLTV link (the M3U's url-tvg).
 	Epg string `json:"epg,omitempty"`
+	// Mark is what Source held when its channels were last taken (markOf): the
+	// same again brings nothing, and the viewer's own changes stay.
+	Mark string `json:"mark,omitempty"`
 	// Fav marks the viewer's favourites: one list at most, the first, made of
 	// channels starred anywhere, never updated from a link.
 	Fav bool `json:"fav,omitempty"`
@@ -51,6 +54,7 @@ const (
 	maxListChannels = 5000
 	maxNameRunes    = 120
 	maxLineBytes    = 1 << 20 // a list line past it is skipped
+	maxMark         = 64
 	listsFile       = "lists.json"
 )
 
@@ -99,6 +103,9 @@ func cleanLists(in []channelList) []channelList {
 		c := channelList{Name: cleanName(l.Name), Channels: []listChannel{}, Source: cleanSource(l.Source), Epg: cleanSource(l.Epg)}
 		if l.Fav && !fav {
 			c.Fav, c.Source, fav = true, "", true
+		}
+		if c.Source != "" && len(l.Mark) <= maxMark {
+			c.Mark = l.Mark
 		}
 		if c.Name == "" {
 			c.Name = fmt.Sprintf("List %d", len(out)+1)
@@ -411,8 +418,10 @@ func cutPrefixFold(s, prefix string) (string, bool) {
 //
 //	{"parse": "<pasted text>"} -> {"channels": [...]}
 //	{"save": [<lists>]}        -> {"lists": [<as stored>]} or {"error": "..."}
-//	{"fetch": "<link>"}        -> {"ticket": n}: a download started (lists_fetch.go)
-//	{"poll": n}                -> {"pending": true}, {"channels": [...], "name": "..."} or {"error": "..."}
+//	{"fetch": "<link>"}        -> {"ticket": n}: a download started (fetch.go)
+//	{"fetch": "<link>", "mark": "<a list's>"} -> the same, for a list that has it already
+//	{"poll": n}                -> {"pending": true}, {"channels": [...], "name": "...", "mark": "..."},
+//	                              {"same": true} when the link still holds what mark says, or {"error": "..."}
 //	{"guide": {"url", "channels"}} -> {"now": [...]}, {"pending": true} or {"error": "..."} (epg.go)
 //	{"export": true}           -> {"backup": "<every list, as a file to keep>"} (backup.go)
 //	{"restore": "<that file>"} -> {"lists", "added", "joined", "channels"} or {"error": "..."}
@@ -422,6 +431,7 @@ func listsReply(dir, request string) string {
 		Parse *string        `json:"parse"`
 		Save  *[]channelList `json:"save"`
 		Fetch *string        `json:"fetch"`
+		Mark  string         `json:"mark"`
 		Poll  *int           `json:"poll"`
 		Guide *struct {
 			URL      string        `json:"url"`
@@ -442,7 +452,7 @@ func listsReply(dir, request string) string {
 			reply["epg"] = epg
 		}
 	case req.Fetch != nil:
-		if ticket, err := startFetch(*req.Fetch); err != nil {
+		if ticket, err := startFetch(*req.Fetch, req.Mark); err != nil {
 			reply["error"] = err.Error()
 		} else {
 			reply["ticket"] = ticket
@@ -455,8 +465,10 @@ func listsReply(dir, request string) string {
 			reply["pending"] = true
 		case r.err != "":
 			reply["error"] = r.err
+		case r.same:
+			reply["same"] = true
 		default:
-			reply["channels"], reply["name"], reply["epg"] = r.channels, r.name, r.epg
+			reply["channels"], reply["name"], reply["epg"], reply["mark"] = r.channels, r.name, r.epg, r.mark
 		}
 	case req.Guide != nil:
 		reply = guideReply(dir, cleanSource(req.Guide.URL), req.Guide.Channels)

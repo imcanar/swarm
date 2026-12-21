@@ -131,7 +131,7 @@ func startUploadSwarmWith(t *testing.T, d Dialer, peers ...netip.AddrPort) *Swar
 		Dialer:     d,
 		Out:        func([]byte) {},
 		Tuning:     fastTuning(),
-		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond, ChokedPoll: 10 * time.Millisecond},
+		Peer:       PeerConfig{RequestEvery: 20 * time.Millisecond},
 		ExtraPeers: peers,
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
@@ -256,5 +256,25 @@ func TestSeedDropFreesEvictionPlace(t *testing.T) {
 	keepPiece(s, 1, 2, 1, 0)
 	if len(s.order) != 1 {
 		t.Fatalf("order %v", s.order)
+	}
+}
+
+func TestNothingKeptWhileNotSharing(t *testing.T) {
+	c := NewCoordinator(func([]byte) {}, 1, 1, 0, DefaultTuning())
+	on := true
+	c.shares = func() bool { return on }
+	c.Keep(Piece{Index: 1, Data: []byte{1}})
+	if _, ok := c.Serve(1, 0); !ok {
+		t.Fatal("not kept while sharing")
+	}
+	on = false
+	c.Keep(Piece{Index: 2, Data: []byte{1}})
+	if c.seed.bytes != 0 || len(c.seed.pieces) != 0 {
+		t.Fatalf("%d bytes kept for nobody", c.seed.bytes)
+	}
+	on = true
+	c.Keep(Piece{Index: 3, Data: []byte{1}})
+	if _, ok := c.Serve(3, 0); !ok {
+		t.Fatal("not kept once sharing again")
 	}
 }

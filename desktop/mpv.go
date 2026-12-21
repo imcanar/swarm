@@ -31,6 +31,13 @@ func mpvArgs(ipcPath, inputConfPath, controlsPath string) []string {
 		"--input-ipc-server=" + ipcPath,
 		"--network-timeout=300", "--stream-lavf-o=reconnect=1,reconnect_streamed=1",
 		"--cache=yes", "--demuxer-max-bytes=64MiB", "--demuxer-readahead-secs=10",
+		// What was played is the core's to keep: mpv held over 100 MB of it for
+		// nothing. A little stays, for a change of audio track.
+		"--demuxer-max-back-bytes=8MiB", "--demuxer-donate-buffer=no",
+		// The video card decodes: in software (mpv's default) a channel took
+		// over three times the processor. Only the decoders mpv trusts,
+		// and in software again if one fails. -copy: every filter still works.
+		"--hwdec=auto-copy",
 		"--osd-font-size=40", "--osd-bar=no", "--volume-max=100",
 		// The messages start under the controls' top bar (controls.lua: its
 		// buttons reach 66 of the 720 OSD units), not on top of it.

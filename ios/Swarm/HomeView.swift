@@ -60,7 +60,11 @@ struct RootView: View {
         // Without lists yet, the tab to paste a link in comes first.
         .onAppear { if app.lists.isEmpty { tab = .watch } }
         .task { if app.playing == nil { notes = notesToShow() } } // else at the next start
-        .task(id: phase) { if phase == .active { await updates.watch() } }
+        .task(id: phase) {
+            if phase != .active { return }
+            app.start()
+            await updates.watch()
+        }
     }
 
     /// Plays a link's channel. The player cannot open over a sheet (a list's, the
