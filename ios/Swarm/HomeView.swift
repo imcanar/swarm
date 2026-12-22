@@ -216,13 +216,15 @@ struct HomeView: View {
     }
 }
 
-/// The Settings tab: the VPN, the backup of the lists, and what this app is.
+/// The Settings tab: the choices, the backup of the lists, updates, and what this app is.
 struct SettingsTab: View {
     @EnvironmentObject private var app: AppModel
     @EnvironmentObject private var updates: UpdateCheck
     @State private var exported: ShareFile?
     @State private var picking = false
     @State private var backupNote: String?
+    @State private var updateNote: String?
+    @State private var checking = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -231,10 +233,10 @@ struct SettingsTab: View {
                 VStack(alignment: .leading, spacing: 24) {
                     SettingsView(inUse: MobileVpnInUse()) { MobileSetVpn($0, dataDir) }
                     backup.padding(.horizontal, 24)
+                    update.padding(.horizontal, 24)
                     VStack(alignment: .leading, spacing: 8) {
                         Text(t("about")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
                         Text(t("about_text")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
-                        if let update = updates.found { UpdateBanner(update: update) }
                         VersionLine()
                         Link(destination: repoURL) {
                             Label(t("source_code"), systemImage: "chevron.left.forwardslash.chevron.right")
@@ -259,6 +261,30 @@ struct SettingsTab: View {
                 case .tooBig: backupNote = t("backup_bad")
                 case let .text(text, _): backupNote = await app.restoreBackup(text) // the core judges it
                 }
+            }
+        }
+    }
+
+    // Asked now, besides the look the app takes by itself.
+    private var update: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(t("updates")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
+            if let found = updates.found {
+                UpdateBanner(update: found)
+            } else {
+                Button {
+                    updateNote = t("updates_checking")
+                    checking = true
+                    Task {
+                        let reached = await updates.check()
+                        checking = false
+                        updateNote = reached ? t("updates_latest", appVersion) : t("updates_offline")
+                    }
+                } label: { Label(t("updates_check"), systemImage: "arrow.clockwise") }
+                    .buttonStyle(AccentButton())
+                    .disabled(checking)
+                Text(updateNote ?? t("updates_help")).font(.outfit(.footnote))
+                    .foregroundStyle(updateNote == nil ? Color.muted : Color.accent)
             }
         }
     }
@@ -316,13 +342,16 @@ func shortId(_ id: String) -> String {
     id.count <= 8 ? id : String(id.prefix(4)) + "…" + id.suffix(4)
 }
 
-/// The settings, in the launcher and over the player: the VPN, as on Android
-/// (the decoder choice there is Android's own). inUse: this app goes through
+/// The settings, in the launcher and over the player: the VPN, sharing and
+/// statistics, as on Android. Its other two stay there: the decoder is Android's
+/// own, and iOS stops an app that would serve the others from behind. inUse: this app goes through
 /// WARP as the screen opens; it then follows the core, as the tunnel comes and goes.
 struct SettingsView: View {
     let inUse: Bool
     let onVpn: (String) -> Void
     @AppStorage(vpnModeKey) private var mode = "auto"
+    @AppStorage(uploadModeKey) private var upload = "normal"
+    @AppStorage(statsKey) private var stats = true
     @State private var inUseNow: Bool?
 
     var body: some View {
@@ -332,17 +361,18 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(t("settings")).font(.outfit(.title2, .semibold)).foregroundStyle(Color.ink)
                     .padding(.bottom, 8)
-                Text(t("vpn")).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
-                Picker(t("vpn"), selection: $mode) {
-                    Text(t("vpn_auto")).tag("auto")
-                    Text(t("vpn_on")).tag("on")
-                    Text(t("vpn_off")).tag("off")
-                }
-                .pickerStyle(.segmented)
-                Text(t("vpn_\(mode)_help")).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                Choice(title: t("vpn"), options: [("auto", t("vpn_auto")), ("on", t("vpn_on")), ("off", t("vpn_off"))],
+                       help: t("vpn_\(mode)_help"), selection: $mode)
                 if inUseNow ?? inUse {
                     Text(t("vpn_in_use")).font(.outfit(.footnote)).foregroundStyle(Color.accent)
                 }
+                Choice(title: t("sharing"),
+                       options: [("normal", t("sharing_normal")), ("limited", t("sharing_limited")), ("off", t("sharing_off"))],
+                       help: t("sharing_\(upload)_help"), selection: $upload)
+                    .padding(.top, 20)
+                Choice(title: t("stats"), options: [(true, t("stats_on")), (false, t("stats_off"))],
+                       help: t(stats ? "stats_on_help" : "stats_off_help"), selection: $stats)
+                    .padding(.top, 20)
             }
             .padding(24)
             }
@@ -351,6 +381,8 @@ struct SettingsView: View {
             onVpn($0)
             inUseNow = MobileVpnInUse()
         }
+        .onChange(of: upload) { _ in applySharing() }
+        .onChange(of: stats) { _ in applySharing() }
         .task {
             while !Task.isCancelled {
                 inUseNow = MobileVpnInUse()
@@ -358,6 +390,26 @@ struct SettingsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// One setting: its title, the options side by side, and what the chosen one does.
+struct Choice<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, label: String)]
+    let help: String
+    @Binding var selection: Value
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.outfit(.subheadline, .semibold)).foregroundStyle(Color.muted)
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+            }
+            .pickerStyle(.segmented)
+            Text(help).font(.outfit(.footnote)).foregroundStyle(Color.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -565,17 +617,21 @@ func newerVersion() async throws -> Update? {
     @Published private(set) var found: Update?
     private var next = Date.distantPast
 
+    /// Looks now; false when GitHub gave no answer (watch asks again later).
+    @discardableResult func check() async -> Bool {
+        do {
+            found = try await newerVersion()
+            next = Date(timeIntervalSinceNow: 12 * 3600)
+            return true
+        } catch { return false }
+    }
+
     func watch() async {
         while !Task.isCancelled {
             if Date() >= next {
                 next = Date(timeIntervalSinceNow: 15 * 60)
                 // Apart from this loop, which ends each time the app leaves the front.
-                Task {
-                    do {
-                        found = try await newerVersion()
-                        next = Date(timeIntervalSinceNow: 12 * 3600)
-                    } catch {} // asked again later
-                }
+                Task { await check() }
             }
             try? await Task.sleep(nanoseconds: 60_000_000_000)
         }

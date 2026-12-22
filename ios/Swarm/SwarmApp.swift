@@ -11,6 +11,7 @@ struct SwarmApp: App {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         clearShared() // what a closed app could not delete
         MobileSetVpn(vpnMode, dataDir) // before anything goes out
+        applySharing() // before the report
         MobileReportOpen("ios", appVersion, vpnMode, dataDir)
         MobileSync(cacheDir)
     }
@@ -68,6 +69,28 @@ func clearShared() {
 /// How the app reaches the network: "auto" (direct, WARP if nothing connects), "on" or "off".
 let vpnModeKey = "vpn_mode"
 var vpnMode: String { UserDefaults.standard.string(forKey: vpnModeKey) ?? "auto" }
+
+/// What this phone serves to the others watching: "normal", "limited" or "off".
+let uploadModeKey = "upload_mode"
+/// Whether the app tells canalpeer.com it was opened and what starts playing.
+let statsKey = "stats_on"
+
+/// A sharing choice in the core's terms: kB/s, 0 for no limit, negative for
+/// nothing. Limited is 1 Mbit/s, as in the other apps.
+func uploadKbps(_ mode: String) -> Int64 {
+    switch mode {
+    case "off": return -1
+    case "limited": return 125
+    default: return 0
+    }
+}
+
+/// Hands the core both choices; a channel that is playing follows at once.
+func applySharing() {
+    let stored = UserDefaults.standard
+    MobileSetUpload(uploadKbps(stored.string(forKey: uploadModeKey) ?? "normal"))
+    MobileSetStats(stored.object(forKey: statsKey) as? Bool ?? true)
+}
 
 /// The core's own parsing: a content id or any acestream:// link, nil if neither.
 func normalize(_ s: String) -> String? {

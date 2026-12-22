@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.5",
+    "en": [
+      "iPhone: Settings now has sharing with others, usage statistics and a button to look for updates, as on Android."
+    ],
+    "es": [
+      "iPhone: en Ajustes están ahora compartir con otros, las estadísticas de uso y un botón para buscar actualizaciones, como en Android."
+    ]
+  },
+  {
     "version": "1.0.4",
     "date": "2026-12-22",
     "en": [
