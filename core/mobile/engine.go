@@ -271,7 +271,7 @@ func (e *engine) leave() {
 	})
 }
 
-// waitPlaying returns 0 once s has played (reconnecting included: the player
+// waitPlaying returns 0 once s has played (reconnecting and stalled included: the player
 // gets what is queued), or the status to answer if it failed, was replaced or
 // the client left.
 func (e *engine) waitPlaying(ctx context.Context, s *Session) int {
@@ -287,7 +287,7 @@ func (e *engine) waitPlaying(ctx context.Context, s *Session) int {
 		}
 		st := s.Status()
 		switch st.Phase {
-		case "playing", "reconnecting":
+		case "playing", "reconnecting", "stalled":
 			return 0
 		case "failed":
 			e.drop(s)

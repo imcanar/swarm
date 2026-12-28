@@ -11,6 +11,7 @@ const (
 	OverlaySearching
 	OverlayLoading
 	OverlayPaused
+	OverlayStalled
 	OverlayReconnecting
 	OverlayFailed
 )
@@ -26,6 +27,9 @@ func overlayFor(phase string, paused, buffering, everReady bool, bufferingMs int
 		return OverlaySearching
 	case paused:
 		return OverlayPaused
+	// Before loading: a channel that had already stopped when it was opened never gets ready.
+	case buffering && phase == "stalled":
+		return OverlayStalled
 	case buffering && !everReady:
 		return OverlayLoading
 	// Only while the picture is stopped, and not for sub-second hiccups.

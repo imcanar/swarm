@@ -262,14 +262,35 @@ private final class Frame {
     }
 }
 
+/// How the picture fills the screen: whole with bars, cropped, or deformed. In the button's order.
+enum Picture: String, CaseIterable {
+    case fit, fill, stretch
+
+    var next: Picture { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % Self.allCases.count] }
+
+    fileprivate var gravity: AVLayerVideoGravity {
+        switch self {
+        case .fit: .resizeAspect
+        case .fill: .resizeAspectFill
+        case .stretch: .resize
+        }
+    }
+}
+
 /// Hosts the sink's layer, sized to the view.
 final class SampleView: UIView {
     private let video: AVSampleBufferDisplayLayer
+    /// Only sideways: a phone held upright shows the picture whole, as filling
+    /// would leave a strip of its centre.
+    var picture = Picture.fit {
+        didSet { if picture != oldValue { setNeedsLayout() } }
+    }
 
     init(_ video: AVSampleBufferDisplayLayer) {
         self.video = video
         super.init(frame: .zero)
         backgroundColor = .black
+        clipsToBounds = true
         isUserInteractionEnabled = false
         layer.addSublayer(video)
     }
@@ -281,6 +302,7 @@ final class SampleView: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         video.frame = bounds
+        video.videoGravity = (bounds.width > bounds.height ? picture : .fit).gravity
         CATransaction.commit()
     }
 }

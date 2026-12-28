@@ -4,6 +4,11 @@
     <string name="searching">Ricerca dei peers… (%d connessi)</string>
     <string name="loading">Caricamento…</string>
     <string name="reconnecting">Riconnessione… (%d connessi)</string>
+    <string name="stalled">La trasmissione si è interrotta. In attesa che riprenda…</string>
+    <string name="picture">Formato immagine</string>
+    <string name="picture_fit">Adatta</string>
+    <string name="picture_fill">Riempi</string>
+    <string name="picture_stretch">Allunga</string>
     <string name="err_not_found">Questo canale non esiste o non è più in onda.</string>
     <string name="err_network">Nessuna connessione a Internet.</string>
     <string name="err_no_peers">Al momento nessuno sta trasmettendo questo canale.</string>

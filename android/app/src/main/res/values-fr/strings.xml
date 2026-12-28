@@ -4,6 +4,11 @@
     <string name="searching">Recherche de peers… (%d connectés)</string>
     <string name="loading">Chargement…</string>
     <string name="reconnecting">Reconnexion… (%d connectés)</string>
+    <string name="stalled">La diffusion s\'est arrêtée. En attente de son retour…</string>
+    <string name="picture">Format d\'image</string>
+    <string name="picture_fit">Adapter</string>
+    <string name="picture_fill">Remplir</string>
+    <string name="picture_stretch">Étirer</string>
     <string name="err_not_found">Cette chaîne n\'existe pas ou n\'est plus diffusée.</string>
     <string name="err_network">Pas de connexion Internet.</string>
     <string name="err_no_peers">Personne ne diffuse cette chaîne pour le moment.</string>

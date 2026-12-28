@@ -4,6 +4,11 @@
     <string name="searching">Peers werden gesucht… (%d verbunden)</string>
     <string name="loading">Wird geladen…</string>
     <string name="reconnecting">Neuverbindung… (%d verbunden)</string>
+    <string name="stalled">Die Übertragung ist unterbrochen. Warten, bis sie weitergeht…</string>
+    <string name="picture">Bildformat</string>
+    <string name="picture_fit">Anpassen</string>
+    <string name="picture_fill">Füllen</string>
+    <string name="picture_stretch">Strecken</string>
     <string name="err_not_found">Dieser Kanal existiert nicht oder wird nicht mehr gesendet.</string>
     <string name="err_network">Keine Internetverbindung.</string>
     <string name="err_no_peers">Derzeit sendet niemand diesen Kanal.</string>

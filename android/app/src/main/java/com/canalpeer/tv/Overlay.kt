@@ -1,6 +1,6 @@
 package com.canalpeer.tv
 
-enum class Overlay { NONE, RESOLVING, SEARCHING, LOADING, PAUSED, RECONNECTING, FAILED, HUNG }
+enum class Overlay { NONE, RESOLVING, SEARCHING, LOADING, PAUSED, STALLED, RECONNECTING, FAILED, HUNG }
 
 /** What the player screen tells the viewer, from the core phase and the player state. */
 fun overlayFor(phase: String, paused: Boolean, buffering: Boolean, everReady: Boolean, bufferingMs: Long, unansweredMs: Long = 0): Overlay = when {
@@ -9,6 +9,8 @@ fun overlayFor(phase: String, paused: Boolean, buffering: Boolean, everReady: Bo
     phase == "resolving" -> Overlay.RESOLVING
     phase == "searching" -> Overlay.SEARCHING
     paused -> Overlay.PAUSED
+    // Before LOADING: a channel that had already stopped when it was opened never gets ready.
+    buffering && phase == "stalled" -> Overlay.STALLED
     buffering && !everReady -> Overlay.LOADING
     // Only while the picture is actually stopped, and not for sub-second hiccups:
     // the message would alarm more than the blip.

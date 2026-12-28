@@ -91,8 +91,10 @@ private struct TVView: View {
 }
 
 private struct TVLayerView: UIViewRepresentable {
+    @AppStorage("picture") private var picture = Picture.fit
+
     func makeUIView(context: Context) -> SampleView { SampleView(TVScreen.shared.layer) }
-    func updateUIView(_ uiView: SampleView, context: Context) {}
+    func updateUIView(_ uiView: SampleView, context: Context) { uiView.picture = picture }
 }
 
 /// On the phone while the channel plays on the TV: the phone is the remote.

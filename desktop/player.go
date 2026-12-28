@@ -23,6 +23,7 @@ var (
 	txtSearching    = "Looking for peers… (%d connected)"
 	txtUnsigned     = "This channel carries no signature: its video is not checked against the source."
 	txtLoading      = "Loading…"
+	txtStalled      = "The broadcast has stopped. Waiting for it to come back…"
 	txtReconnecting = "Reconnecting… (%d connected)"
 	txtPaused       = "Paused · press Space to resume"
 	txtNotFound     = "This channel does not exist or is no longer broadcasting."
@@ -557,6 +558,8 @@ func (p *player) render() {
 		text = txtPaused
 	case OverlayLoading:
 		text = txtLoading
+	case OverlayStalled:
+		text = txtStalled
 	case OverlayReconnecting:
 		text = fmt.Sprintf(txtReconnecting, st.Peers) + via(st)
 	default:

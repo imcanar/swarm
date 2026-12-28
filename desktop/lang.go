@@ -47,6 +47,7 @@ func useLanguage(lang string) {
 	txtSearching = "Buscando peers… (%d conectados)"
 	txtUnsigned = "Este canal no lleva firma: su vídeo no se comprueba contra el origen."
 	txtLoading = "Cargando…"
+	txtStalled = "La emisión se ha parado. Esperando a que vuelva…"
 	txtReconnecting = "Reconectando… (%d conectados)"
 	txtPaused = "En pausa · pulsa Espacio para continuar"
 	txtNotFound = "Este canal no existe o ya no se está emitiendo."

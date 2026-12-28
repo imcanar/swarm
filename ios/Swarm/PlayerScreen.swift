@@ -13,6 +13,7 @@ struct PlayerScreen: View {
     @EnvironmentObject private var app: AppModel
     @StateObject private var model = PlayerModel()
     @ObservedObject private var tv = TVScreen.shared // a TV mirrored over AirPlay
+    @AppStorage("picture") private var picture = Picture.fit
     @State private var current = "" // the channel playing: the panel and a swipe change it
     @State private var panel = false
     @State private var controls = true
@@ -39,7 +40,7 @@ struct PlayerScreen: View {
                     OnTVCard().frame(maxHeight: .infinity, alignment: .center).offset(y: -130)
                 } else {
                     // A UIKit view takes the touches before SwiftUI sees them: taps go to the screen.
-                    VideoView(sink: model.sink).ignoresSafeArea().allowsHitTesting(false)
+                    VideoView(sink: model.sink, picture: model.pip ? .fit : picture).ignoresSafeArea().allowsHitTesting(false)
                 }
                 if let message {
                     Text(message).font(.outfit(.body)).multilineTextAlignment(.center)
@@ -49,7 +50,7 @@ struct PlayerScreen: View {
                         .foregroundStyle(Color.text)
                         .padding(24)
                 }
-                if controls { controlsLayer.transition(.opacity) }
+                if controls { GeometryReader { g in controlsLayer(wide: g.size.width > g.size.height) }.transition(.opacity) }
                 if panel {
                     ChannelPanel(list: app.panelList(for: current), current: current) { zap(to: $0) } close: {
                         withAnimation(.easeInOut(duration: 0.2)) { panel = false }
@@ -205,7 +206,7 @@ struct PlayerScreen: View {
         return model.overlay
     }
 
-    private var controlsLayer: some View {
+    private func controlsLayer(wide: Bool) -> some View {
         ZStack {
             Color.bg.opacity(0.45).ignoresSafeArea().allowsHitTesting(false)
             // While a message is up (finding, loading, failed) there is nothing to seek: the message wins.
@@ -231,6 +232,13 @@ struct PlayerScreen: View {
                     }
                     // Live channels and movies alike: shown once there is a choice to make.
                     if model.audioTracks.count > 1 { button("waveform", t("audio_track")) { audio = true } }
+                    if wide || tv.connected { // upright the picture is always whole; a TV is always wide
+                        button("rectangle.arrowtriangle.2.outward", t("picture")) {
+                            picture = picture.next
+                            model.say(t("picture_" + picture.rawValue))
+                        }
+                        .accessibilityValue(t("picture_" + picture.rawValue))
+                    }
                     button("airplayvideo", t("send_to_tv")) { sending = true }
                     // What is used less waits in a menu: the bar fits a narrow phone.
                     Menu {
@@ -315,10 +323,11 @@ private func clock(_ ms: Int64) -> String {
 
 struct VideoView: UIViewRepresentable {
     let sink: FrameSink
+    let picture: Picture
 
     func makeUIView(context: Context) -> SampleView { SampleView(sink.layer) }
 
-    func updateUIView(_ uiView: SampleView, context: Context) {}
+    func updateUIView(_ uiView: SampleView, context: Context) { uiView.picture = picture }
 }
 
 struct AudioTrack: Identifiable, Equatable {
@@ -688,6 +697,8 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         default: break
         }
         if paused { return nil }
+        // Before loading: a channel that had already stopped when it was opened never gets ready.
+        if st.phase == "stalled" && (!everReady || stalledMs > 0) { return t("stalled") }
         if !everReady { return t("loading") }
         // Only while the picture is actually stopped.
         if stalledMs > 2_000 || (stalledMs > 0 && st.phase == "reconnecting") { return t("reconnecting", st.peers) + via }
@@ -768,7 +779,7 @@ final class PlayerModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
         return (num, den)
     }
 
-    private func say(_ text: String) {
+    func say(_ text: String) {
         toast = text
         toastTask?.cancel()
         toastTask = Task { @MainActor in
