@@ -1,6 +1,7 @@
 [
   {
     "version": "1.0.6",
+    "date": "2026-12-29",
     "en": [
       "When a broadcast stops, Swarm says so and waits for it, instead of reconnecting over and over.",
       "The VPN connects sooner: a server that does not answer no longer holds the others back.",
