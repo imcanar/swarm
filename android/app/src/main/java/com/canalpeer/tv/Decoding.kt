@@ -54,3 +54,10 @@ fun Context.applySharing() {
 var Context.engineOn: Boolean
     get() = getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENGINE, false)
     set(on) = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENGINE, on).apply()
+
+private const val PICTURE = "picture"
+
+/** How the full-screen picture fills the screen, for every channel; [Picture.FIT] by default. */
+var Context.picture: Picture
+    get() = pictureOf(getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PICTURE, null))
+    set(p) = getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PICTURE, p.id).apply()

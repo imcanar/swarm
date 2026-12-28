@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Rect
 import android.media.AudioManager
 import android.media.session.MediaSession
@@ -20,7 +21,9 @@ import android.util.Log
 import android.util.Rational
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -50,9 +53,12 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.util.EventLogger
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -186,6 +192,7 @@ class PlayerActivity : Activity() {
         Lists.init(this)
         panel = ChannelPanel(this, findViewById(android.R.id.content), { contentId }, ::zapTo)
         media = MediaControls(this, mediaKeys)
+        useCutout()
         setUpControls()
         // The small window opens from where the picture is, which a rotation moves.
         view.videoSurfaceView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updatePip() }
@@ -334,6 +341,7 @@ class PlayerActivity : Activity() {
     private fun enterPip() {
         if (Build.VERSION.SDK_INT < 26 || !pipAllowed() || isInPictureInPictureMode) return
         settings.close() // it would cover the whole small window
+        showPicture(Picture.FIT) // before the window shrinks, not after
         enterPictureInPictureMode(pipParams())
     }
 
@@ -496,7 +504,7 @@ class PlayerActivity : Activity() {
                 pausedFromRemote()
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> player?.playWhenReady = true
-            KeyEvent.KEYCODE_MENU -> chooseAudio()
+            KeyEvent.KEYCODE_MENU -> openMenu()
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> jump(-SEEK_STEP_MS)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> jump(SEEK_STEP_MS)
             KeyEvent.KEYCODE_DPAD_DOWN -> if (last?.vod == true) jump(-MOVIE_STEP_MS) else zap(-1)
@@ -590,6 +598,27 @@ class PlayerActivity : Activity() {
 
     private fun audioOptions(p: Player) = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         .flatMap { g -> (0 until g.length).filter(g::isTrackSupported).map { g to it } }
+
+    // The remote's MENU: the picture format, or a list where there is a choice of audio too.
+    private fun openMenu() {
+        if ((player?.let { audioOptions(it).size } ?: 0) < 2) return nextPicture()
+        AlertDialog.Builder(this)
+            .setItems(arrayOf(getString(R.string.picture), getString(R.string.audio_track))) { _, i ->
+                if (i == 0) nextPicture() else chooseAudio()
+            }
+            .show()
+    }
+
+    private fun nextPicture() {
+        picture = picture.next()
+        renderControls()
+        seekToast?.cancel()
+        seekToast = Toast.makeText(this, when (picture) {
+            Picture.FIT -> R.string.picture_fit
+            Picture.FILL -> R.string.picture_fill
+            Picture.STRETCH -> R.string.picture_stretch
+        }, Toast.LENGTH_SHORT).also { it.show() }
+    }
 
     private fun chooseAudio() {
         val p = player ?: return
@@ -750,6 +779,7 @@ class PlayerActivity : Activity() {
         if (!touch) findViewById<View>(R.id.fullscreen).visibility = View.GONE
         if (audio.isVolumeFixed) findViewById<View>(R.id.volumeRow).visibility = View.GONE
         button(R.id.audioButton) { chooseAudio() }
+        button(R.id.pictureButton) { nextPicture() }
         button(R.id.volumeButton) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0) }
         findViewById<SeekBar>(R.id.volumeBar).apply {
             max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -798,6 +828,7 @@ class PlayerActivity : Activity() {
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
         layBottom()
+        renderControls() // the picture format is for sideways only
     }
 
     // What is used less, as on the iPhone.
@@ -815,7 +846,47 @@ class PlayerActivity : Activity() {
 
     private fun paused() = player?.playWhenReady == false
 
+    private var cutout = Insets.NONE // the camera's side of the window, unless a system bar covers it
+
+    // A phone's window reaches both ends of the screen. Everything in it stays clear of the
+    // camera, except a picture that fills the screen (showPicture).
+    private fun useCutout() {
+        if (Build.VERSION.SDK_INT < 28 || !touch) return
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        content.clipToPadding = false
+        content.clipChildren = false
+        content.setBackgroundColor(Color.BLACK) // beside the camera
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { v, i ->
+            val c = i.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val bars = i.getInsets(WindowInsetsCompat.Type.systemBars())
+            cutout = Insets.of(if (bars.left == 0) c.left else 0, if (bars.top == 0) c.top else 0,
+                if (bars.right == 0) c.right else 0, if (bars.bottom == 0) c.bottom else 0)
+            content.setPadding(cutout.left, cutout.top, cutout.right, cutout.bottom)
+            renderControls()
+            ViewCompat.onApplyWindowInsets(v, i.inset(cutout)) // Android 11 would pad for the camera again
+        }
+    }
+
+    private fun showPicture(p: Picture) {
+        view.resizeMode = when (p) {
+            Picture.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+            Picture.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            Picture.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL // Media3's "fill" deforms
+        }
+        val over = if (p == Picture.FIT) Insets.NONE else cutout
+        val lp = view.layoutParams as FrameLayout.LayoutParams
+        if (lp.leftMargin == -over.left && lp.topMargin == -over.top && lp.rightMargin == -over.right && lp.bottomMargin == -over.bottom) return
+        lp.setMargins(-over.left, -over.top, -over.right, -over.bottom)
+        view.layoutParams = lp
+    }
+
     private fun renderControls() {
+        val portrait = touch && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        showPicture(shownPicture(picture, isInPictureInPictureMode, portrait))
+        findViewById<View>(R.id.pictureButton).visibility = if (portrait) View.GONE else View.VISIBLE
         // A picture in picture window is too small to touch anything in.
         val on = (controls.visible(paused()) || settings.isOpen) && !isInPictureInPictureMode
         controlsView.visibility = if (on) View.VISIBLE else View.GONE
@@ -889,6 +960,7 @@ class PlayerActivity : Activity() {
             Overlay.SEARCHING -> show(getString(R.string.searching, st.peers) + via)
             Overlay.PAUSED -> show(getString(R.string.paused))
             Overlay.LOADING -> show(getString(R.string.loading))
+            Overlay.STALLED -> show(getString(R.string.stalled))
             Overlay.RECONNECTING -> show(getString(R.string.reconnecting, st.peers) + via)
             Overlay.NONE -> statusView.visibility = View.GONE
         }

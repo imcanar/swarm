@@ -4,6 +4,11 @@
     <string name="searching">A procurar peers… (%d ligados)</string>
     <string name="loading">A carregar…</string>
     <string name="reconnecting">A restabelecer ligação… (%d ligados)</string>
+    <string name="stalled">A emissão parou. A aguardar que volte…</string>
+    <string name="picture">Formato da imagem</string>
+    <string name="picture_fit">Ajustar</string>
+    <string name="picture_fill">Preencher</string>
+    <string name="picture_stretch">Esticar</string>
     <string name="err_not_found">Este canal não existe ou já não está a transmitir.</string>
     <string name="err_network">Sem ligação à Internet.</string>
     <string name="err_no_peers">Neste momento ninguém está a transmitir este canal.</string>
