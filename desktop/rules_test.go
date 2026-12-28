@@ -16,6 +16,18 @@ func TestOverlayReconnectingIsHiddenWhileVideoPlays(t *testing.T) {
 	}
 }
 
+func TestOverlayStoppedBroadcastIsSaidOnceThePictureStops(t *testing.T) {
+	if got := overlayFor("stalled", false, false, true, 0); got != OverlayNone {
+		t.Errorf("not buffering: %v", got)
+	}
+	if got := overlayFor("stalled", false, true, true, 100); got != OverlayStalled {
+		t.Errorf("buffering: %v", got)
+	}
+	if got := overlayFor("stalled", false, true, false, 100); got != OverlayStalled {
+		t.Errorf("stopped before it ever played: %v", got)
+	}
+}
+
 func TestOverlaySubSecondHiccupIsNotAnnounced(t *testing.T) {
 	if got := overlayFor("playing", false, true, true, 500); got != OverlayNone {
 		t.Errorf("500 ms: %v", got)

@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.6",
+    "en": [
+      "When a broadcast stops, Swarm says so and waits for it, instead of reconnecting over and over.",
+      "The VPN connects sooner: a server that does not answer no longer holds the others back.",
+      "Swarm no longer switches to the VPN when the channel already had people connected.",
+      "Android: a new button changes how the picture fills the screen: fit, fill or stretch. On a phone, sideways.",
+      "iPhone: a new button changes how the picture fills the screen, with the phone sideways: fit, fill or stretch."
+    ],
+    "es": [
+      "Cuando una emisión se para, Swarm lo dice y espera a que vuelva, en vez de reconectar una y otra vez.",
+      "La VPN conecta antes: un servidor que no responde ya no hace esperar a los demás.",
+      "Swarm ya no cambia a la VPN cuando el canal tenía gente conectada.",
+      "Android: un botón nuevo cambia cómo llena la imagen la pantalla: ajustar, rellenar o estirar. En el móvil, en horizontal.",
+      "iPhone: un botón nuevo cambia cómo llena la imagen la pantalla, con el móvil en horizontal: ajustar, rellenar o estirar."
+    ]
+  },
+  {
     "version": "1.0.5",
     "date": "2026-12-22",
     "en": [
